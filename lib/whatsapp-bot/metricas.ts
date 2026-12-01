@@ -69,8 +69,8 @@ export function resumenCostoIa(filas: FilaUsoIa[]): CostoIa {
       cacheReadTokens: f.cache_read_tokens,
       cacheWriteTokens: f.cache_write_tokens,
     });
-    // El chat del sitio se mide aparte (costoWebUsd).
-    if (f.origen === 'web') continue;
+    // El chat del sitio se mide aparte (costoWebUsd); traducir el sitio no es del bot.
+    if (f.origen === 'web' || f.origen === 'traduccion') continue;
     if (f.origen === 'simulador') {
       if (c !== null) simuladorUsd = (simuladorUsd ?? 0) + c;
       continue;

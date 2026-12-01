@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useToast } from '@/components/ui/ToastProvider';
 
 // "Sitio en inglés": activa /en en el sitio público. Administrador en adelante.
@@ -33,8 +34,13 @@ export default function SitioEnIngles({ projectId, activo, puede }: { projectId:
       <div className="flex-1 min-w-0">
         <div className="text-sm font-semibold text-gray-900">Sitio en inglés</div>
         <div className="text-[13px] text-gray-600 mt-0.5">
-          Tu sitio también en inglés, en /en, con un selector de idioma. Los textos que cargaste se traducen solos más adelante.
+          Tu sitio también en inglés, en /en, con un selector de idioma. Lo que cargaste se traduce solo con IA.
         </div>
+        {on && (
+          <Link href="/admin/sitio/traducciones" className="inline-block mt-1.5 text-[13px] font-semibold text-gray-900 underline underline-offset-2">
+            Revisar traducciones
+          </Link>
+        )}
       </div>
       <span className="relative shrink-0 w-[46px] h-7 inline-block">
         <input

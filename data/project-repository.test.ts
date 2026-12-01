@@ -1,0 +1,103 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://supabase.test';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'anon';
+});
+vi.mock('server-only', () => ({}));
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
+vi.mock('next/server', () => ({ after: vi.fn((cb: () => unknown) => cb()) }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
+vi.mock('@/lib/supabase/auth', () => ({ getRequestUser: vi.fn().mockResolvedValue(null) }));
+vi.mock('@/lib/supabase/public', () => ({ createPublicClient: vi.fn() }));
+vi.mock('./bim-repository', () => ({ getPublicBimModelsByProject: vi.fn().mockResolvedValue([]) }));
+vi.mock('@/lib/chat/public-chat', () => ({ leerChatPublico: vi.fn().mockResolvedValue(null) }));
+vi.mock('@/lib/i18n/server', () => ({ getLocale: vi.fn() }));
+vi.mock('@/lib/i18n/contenido/ejecutar', () => ({ traducirProyecto: vi.fn().mockResolvedValue({ estado: 'ok' }) }));
+
+import { after } from 'next/server';
+import { createPublicClient } from '@/lib/supabase/public';
+import { getLocale } from '@/lib/i18n/server';
+import { traducirProyecto } from '@/lib/i18n/contenido/ejecutar';
+import { huella } from '@/lib/i18n/contenido/campos';
+import { getSiteProject } from './project-repository';
+
+/** Cliente falso: cada tabla devuelve sus filas, sin importar la cadena de filtros. */
+function clienteFalso(tablas: Record<string, unknown>) {
+  const consultadas: string[] = [];
+  const chain = (data: unknown): unknown => {
+    const p: unknown = new Proxy(() => {}, {
+      get(_t, prop) {
+        if (prop === 'then') return (res: (r: unknown) => void) => res({ data, error: null });
+        if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve({ data, error: null });
+        return () => p;
+      },
+    });
+    return p;
+  };
+  return {
+    consultadas,
+    from: (t: string) => { consultadas.push(t); return chain(tablas[t] ?? []); },
+    rpc: () => Promise.resolve({ data: null, error: null }),
+  };
+}
+
+const fila = (locales: string[]) => ({
+  id: 'p1', slug: `torre-${locales.join('-')}`, name: 'Torre', description: 'Un edificio frente al parque.', location: '',
+  masterplan_image: '', project_type: 'edificio', sale_mode: 'venta', published: true, locales,
+});
+
+describe('getSiteProject', () => {
+  beforeEach(() => {
+    vi.mocked(traducirProyecto).mockClear();
+    vi.mocked(after).mockClear();
+  });
+
+  it('en inglés devuelve el contenido traducido y sin traducciones adentro', async () => {
+    const sb = clienteFalso({
+      projects: fila(['es', 'en']),
+      content_translations: [{ locale: 'en', clave: 'proyecto:description', fuente_hash: huella('Un edificio frente al parque.'), texto: 'A building facing the park.' }],
+    });
+    vi.mocked(createPublicClient).mockReturnValue(sb as never);
+    vi.mocked(getLocale).mockResolvedValue('en');
+    const vista = await getSiteProject('torre-es-en');
+    expect(vista?.project.description).toBe('A building facing the park.');
+    expect(vista?.project.traducciones).toBeUndefined();
+    expect(traducirProyecto).not.toHaveBeenCalled();
+  });
+
+  it('con pendientes en inglés programa una traducción automática', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es', 'en']), slug: 'pendiente' } }) as never);
+    vi.mocked(getLocale).mockResolvedValue('en');
+    const vista = await getSiteProject('pendiente');
+    expect(vista?.project.description).toBe('Un edificio frente al parque.');
+    expect(after).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(traducirProyecto).toHaveBeenCalledWith('p1', { modo: 'auto' }));
+  });
+
+  it('en castellano no programa nada y tampoco deja traducciones adentro', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es', 'en']), slug: 'castellano' } }) as never);
+    vi.mocked(getLocale).mockResolvedValue('es');
+    const vista = await getSiteProject('castellano');
+    expect(vista?.project.traducciones).toBeUndefined();
+    expect(after).not.toHaveBeenCalled();
+  });
+
+  it('un proyecto sin inglés no consulta content_translations', async () => {
+    const sb = clienteFalso({ projects: fila(['es']) });
+    vi.mocked(createPublicClient).mockReturnValue(sb as never);
+    vi.mocked(getLocale).mockResolvedValue('es');
+    await getSiteProject('torre-es');
+    expect(sb.consultadas).toContain('amenities');
+    expect(sb.consultadas).not.toContain('content_translations');
+  });
+});
+
+describe('carga de código', () => {
+  it('el repositorio no importa de entrada el trabajo de traducción (SDK de Claude, bot): se carga recién al traducir', async () => {
+    const { readFileSync } = await import('node:fs');
+    const fuente = readFileSync(new URL('./project-repository.ts', import.meta.url), 'utf8');
+    expect(fuente).not.toMatch(/^import .*['"]@\/lib\/i18n\/contenido\/ejecutar['"]/m);
+    expect(fuente).toMatch(/import\(['"]@\/lib\/i18n\/contenido\/ejecutar['"]\)/);
+  });
+});

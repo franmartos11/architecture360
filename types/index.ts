@@ -593,6 +593,16 @@ export interface PortfolioProjectSummary {
 }
 
 // ─── Project ───────────────────────────────────────────────────────
+// ─── Traducción guardada de un campo (multi-idioma, etapa 2) ─────────
+// Ver lib/i18n/contenido/localizar.ts.
+export interface TraduccionGuardada {
+  locale: Locale;
+  clave: string;
+  /** Huella del castellano del que salió (lib/i18n/contenido/campos.ts huella()). */
+  fuente_hash: string;
+  texto: string;
+}
+
 export interface Project {
   id: string;
   /** Número (solo dígitos) del bot de WhatsApp conectado; ausente si no hay bot conectado. */
@@ -601,6 +611,11 @@ export interface Project {
   chat?: { nombreBot: string | null };
   /** Idiomas activos del sitio público: castellano siempre, primero. */
   locales: Locale[];
+  /**
+   * Traducciones del contenido (content_translations). Solo servidor: viaja
+   * con el proyecto cacheado y getSiteProject la saca al localizar.
+   */
+  traducciones?: TraduccionGuardada[];
   slug: string;
   name: string;
   description: string;

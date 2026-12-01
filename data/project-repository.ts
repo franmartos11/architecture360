@@ -16,6 +16,10 @@ import { hasRole, rankToRole } from '@/lib/project-roles';
 import { withoutDraftUpdates } from '@/lib/construction-progress-public';
 import { leerChatPublico } from '@/lib/chat/public-chat';
 import { parseLocales } from '@/lib/i18n/project-locales';
+import { after } from 'next/server';
+import { getLocale } from '@/lib/i18n/server';
+import { localizarProyecto } from '@/lib/i18n/contenido/localizar';
+import type { TraduccionGuardada } from '@/types';
 import type {
   ProjectRow, BuildingRow, FloorRow, UnitRow, AerialSlideRow, AerialHotspotRow, AmenityRow, PointOfInterestRow,
 } from '@/types/database';
@@ -305,6 +309,26 @@ export interface SiteProjectView {
  * proyecto publicado no le agrega ni una consulta.
  */
 export const getSiteProject = cache(async (slug: string): Promise<SiteProjectView | undefined> => {
+  const vista = await getSiteProjectSinIdioma(slug);
+  if (!vista) return undefined;
+  // El contenido de la desarrolladora en el idioma de la página. Lo que todavía
+  // no está traducido (o cambió) se ve en castellano y dispara, después de
+  // responder, una traducción del proyecto (con candado: corre una a la vez).
+  const locale = await getLocale();
+  const { project, pendientes } = localizarProyecto(vista.project, locale);
+  if (pendientes > 0 && locale !== 'es' && project.locales.includes(locale)) {
+    const projectId = project.id;
+    // Import diferido: el trabajo trae el SDK de Claude y el código del bot,
+    // que ninguna página necesita para responder (tampoco las en castellano).
+    after(async () => {
+      const { traducirProyecto } = await import('@/lib/i18n/contenido/ejecutar');
+      await traducirProyecto(projectId, { modo: 'auto' });
+    });
+  }
+  return { ...vista, project };
+});
+
+const getSiteProjectSinIdioma = cache(async (slug: string): Promise<SiteProjectView | undefined> => {
   const published = await getPublicProjectBySlug(slug);
   if (published) return { project: published, isDraftPreview: false, canPublish: false };
   if (!SUPABASE_CONFIGURED) return undefined;
@@ -383,6 +407,20 @@ export const getProjectBySlug = cache(async (slug: string): Promise<Project | un
 
 type ProjectQueryClient = Pick<Awaited<ReturnType<typeof createClient>>, 'from' | 'rpc'>;
 
+/**
+ * El proyecto tal como lo ve el sitio público (sin novedades borrador de
+ * obra), por id, con el cliente que se pase: service-role para el trabajo de
+ * traducción, la sesión para la pantalla "Traducciones" del panel. Publicado
+ * o no: se puede traducir antes de publicar.
+ */
+export async function loadProjectForTranslation(supabase: ProjectQueryClient, projectId: string): Promise<Project | undefined> {
+  const { data } = await supabase.from('projects').select('slug').eq('id', projectId).maybeSingle();
+  const slug = (data as { slug?: string } | null)?.slug;
+  if (!slug) return undefined;
+  const project = await fetchProjectBySlug(supabase, slug);
+  return project && { ...project, constructionProgress: withoutDraftUpdates(project.constructionProgress) };
+}
+
 /** Las consultas en sí, sin decidir con qué cliente ni si se cachean. */
 async function fetchProjectBySlug(
   supabase: ProjectQueryClient,
@@ -402,7 +440,8 @@ async function fetchProjectBySlug(
   // ~570ms contra los ~196ms que cuesta pedirlos juntos. Como es latencia y
   // no volumen, el ahorro es el mismo para un proyecto chico que para uno
   // grande. slides→hotspots sigue siendo la única cadena real acá adentro.
-  const [buildingsResult, { slides, hotspots }, amenities, pointsOfInterest, collaborators, bimModels, whatsappDigits, publicChat] = await Promise.all([
+  const conIngles = parseLocales(project.locales).includes('en');
+  const [buildingsResult, { slides, hotspots }, amenities, pointsOfInterest, collaborators, bimModels, whatsappDigits, publicChat, traducciones] = await Promise.all([
     supabase.from('buildings').select('*, floors(*, units(*))').eq('project_id', project.id),
     (async () => {
       const { data: slideRows } = await supabase
@@ -444,6 +483,9 @@ async function fetchProjectBySlug(
     onlyPublished
       ? leerChatPublico((fn, args) => supabase.rpc(fn, args), project.id)
       : Promise.resolve(null),
+    // Traducciones del contenido: solo si el sitio tiene otro idioma (el
+    // castellano no paga la consulta). Ver lib/i18n/contenido/localizar.ts.
+    conIngles ? readContentTranslations(supabase, project.id) : Promise.resolve(undefined),
   ]);
   // Nota: PostgREST corta a 1000 filas por defecto. El límite pega sobre los
   // buildings (el nivel de arriba), no sobre lo embebido — al revés de las
@@ -456,6 +498,26 @@ async function fetchProjectBySlug(
   const mapped = mapProject(project as ProjectRow, buildings, floors, units, slides, hotspots, amenities, pointsOfInterest, collaborators, bimModels);
   if (whatsappDigits) mapped.whatsappNumber = whatsappDigits;
   if (publicChat) mapped.chat = publicChat;
+  if (traducciones) mapped.traducciones = traducciones;
   return mapped;
 }
 
+/** content_translations del proyecto, paginado (PostgREST corta a 1000 filas). Un error deja el sitio en castellano. */
+async function readContentTranslations(supabase: ProjectQueryClient, projectId: string): Promise<TraduccionGuardada[]> {
+  const PAGINA = 1000;
+  const filas: TraduccionGuardada[] = [];
+  for (let desde = 0; ; desde += PAGINA) {
+    const { data, error } = await supabase
+      .from('content_translations')
+      .select('locale, clave, fuente_hash, texto')
+      .eq('project_id', projectId)
+      .order('clave')
+      .range(desde, desde + PAGINA - 1);
+    if (error) {
+      console.error('[project] no se pudieron leer las traducciones:', error.message);
+      return filas;
+    }
+    filas.push(...((data ?? []) as TraduccionGuardada[]));
+    if ((data ?? []).length < PAGINA) return filas;
+  }
+}

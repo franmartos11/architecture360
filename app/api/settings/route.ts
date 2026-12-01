@@ -5,6 +5,9 @@ import { requireProjectAccess, resolveRequestedProjectId, resolveActiveProjectId
 import { parseJsonBody } from '@/lib/api-validate';
 import { serverError } from '@/lib/api-errors';
 import { financingPlansSchema, parseStoredPlans } from '@/lib/financing';
+import { isLocale } from '@/lib/i18n/locales';
+import { localizarPlanes } from '@/lib/i18n/contenido/localizar';
+import type { TraduccionGuardada } from '@/types';
 
 const DEFAULTS = { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] };
 
@@ -59,7 +62,20 @@ export async function GET(request: Request) {
   if (error) console.error('[settings] no se pudo leer la calculadora', error);
   if (!data) return NextResponse.json(DEFAULTS);
 
-  return NextResponse.json(toSettings(data as SettingsRow));
+  const settings = toSettings(data as SettingsRow);
+  // El sitio en otro idioma (?locale=en): nombre y nota de los planes traducidos.
+  const locale = searchParams.get('locale');
+  if (slug && isLocale(locale) && locale !== 'es' && settings.financingPlans.length) {
+    const { data: traducciones, error: errorTr } = await supabase
+      .from('content_translations')
+      .select('locale, clave, fuente_hash, texto')
+      .eq('project_id', projectId)
+      .eq('locale', locale)
+      .like('clave', 'plan:%');
+    if (errorTr) console.error('[settings] no se pudieron leer las traducciones', errorTr);
+    settings.financingPlans = localizarPlanes(settings.financingPlans, (traducciones ?? []) as TraduccionGuardada[], locale);
+  }
+  return NextResponse.json(settings);
 }
 
 // Solo el dueño del proyecto activo (mismo patrón que el resto del admin).

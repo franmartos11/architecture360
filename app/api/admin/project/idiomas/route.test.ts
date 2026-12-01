@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/server')>()), after: vi.fn((cb: () => unknown) => cb()) }));
+vi.mock('@/lib/i18n/contenido/ejecutar', () => ({ traducirProyecto: vi.fn().mockResolvedValue({ estado: 'ok' }) }));
 vi.mock('@/lib/supabase/require-project-access', () => ({
   requireProjectAccess: vi.fn(),
   resolveRequestedProjectId: vi.fn(),
@@ -8,7 +10,8 @@ vi.mock('@/lib/supabase/require-project-access', () => ({
 
 import { requireProjectAccess, resolveRequestedProjectId } from '@/lib/supabase/require-project-access';
 import { mockSupabase } from '@/lib/test-helpers/supabase-mock';
-import { PATCH } from './route';
+import { PATCH, maxDuration } from './route';
+import { traducirProyecto } from '@/lib/i18n/contenido/ejecutar';
 
 const req = (body: unknown) =>
   new Request('http://localhost/api/admin/project/idiomas?projectId=p1', { method: 'PATCH', body: JSON.stringify(body) });
@@ -48,5 +51,21 @@ describe('PATCH /api/admin/project/idiomas', () => {
     expect(supabase.from).toHaveBeenCalledWith('projects');
     expect(q.update).toHaveBeenCalledWith({ locales });
     expect(q.eq).toHaveBeenCalledWith('id', 'p1');
+  });
+
+  it('activar el inglés dispara la traducción del proyecto; desactivar no', async () => {
+    vi.mocked(traducirProyecto).mockClear();
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase: mockSupabase({ results: [{ data: { locales: ['es', 'en'] } }] }) } as never);
+    await PATCH(req({ ingles: true }));
+    expect(traducirProyecto).toHaveBeenCalledWith('p1', { modo: 'panel' });
+
+    vi.mocked(traducirProyecto).mockClear();
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase: mockSupabase({ results: [{ data: { locales: ['es'] } }] }) } as never);
+    await PATCH(req({ ingles: false }));
+    expect(traducirProyecto).not.toHaveBeenCalled();
+  });
+
+  it('le da tiempo a la primera traducción (corre en after)', () => {
+    expect(maxDuration).toBe(300);
   });
 });

@@ -39,4 +39,13 @@ describe('SitioEnIngles', () => {
     render(<SitioEnIngles projectId="p1" activo puede={false} />);
     expect((screen.getByRole('switch', { name: 'Sitio en inglés' }) as HTMLInputElement).disabled).toBe(true);
   });
+
+  it('activo: link para revisar las traducciones; apagado: sin link', () => {
+    render(<SitioEnIngles projectId="p1" activo puede />);
+    expect(screen.getByRole('link', { name: 'Revisar traducciones' }).getAttribute('href')).toBe('/admin/sitio/traducciones');
+    expect(screen.getByText(/se traduce solo con IA/)).toBeTruthy();
+    cleanup();
+    render(<SitioEnIngles projectId="p1" activo={false} puede />);
+    expect(screen.queryByRole('link', { name: 'Revisar traducciones' })).toBeNull();
+  });
 });

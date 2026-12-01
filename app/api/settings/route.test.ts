@@ -17,12 +17,52 @@ import {
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { GET, POST } from './route';
 import { newPlan } from '@/lib/financing';
+import { huella } from '@/lib/i18n/contenido/campos';
 
 const DEFAULTS = { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] };
 
 function get(url: string) {
   return new Request(url);
 }
+
+describe('GET /api/settings en inglés', () => {
+  const plan = { ...newPlan(), id: 'p1', name: 'Pozo 36 cuotas', note: 'Ajusta por CAC' };
+  const fila = { interest_rate: 6, max_years: 20, min_down_payment: 10, financing_plans: [plan] };
+
+  it('con locale=en aplica las traducciones de los planes', async () => {
+    const supabase = mockSupabase({
+      results: [
+        { data: { id: 'project-1' } },
+        { data: fila },
+        { data: [{ locale: 'en', clave: 'plan:p1:name', fuente_hash: huella('Pozo 36 cuotas'), texto: 'Off-plan, 36 installments' }] },
+      ],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    const res = await GET(new Request('http://localhost/api/settings?projectSlug=torre&locale=en'));
+    const body = await res.json();
+    expect(body.financingPlans[0].name).toBe('Off-plan, 36 installments');
+    expect(body.financingPlans[0].note).toBe('Ajusta por CAC');
+    const q = supabase.from.mock.results[2].value;
+    expect(supabase.from).toHaveBeenNthCalledWith(3, 'content_translations');
+    expect(q.eq).toHaveBeenCalledWith('locale', 'en');
+    expect(q.like).toHaveBeenCalledWith('clave', 'plan:%');
+  });
+
+  it.each(['', '&locale=es', '&locale=fr'])('sin locale, con es o uno desconocido (%s) no consulta traducciones', async (extra) => {
+    const supabase = mockSupabase({ results: [{ data: { id: 'project-1' } }, { data: fila }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    const res = await GET(new Request(`http://localhost/api/settings?projectSlug=torre${extra}`));
+    expect((await res.json()).financingPlans[0].name).toBe('Pozo 36 cuotas');
+    expect(supabase.from).toHaveBeenCalledTimes(2);
+  });
+
+  it('sin planes no consulta traducciones', async () => {
+    const supabase = mockSupabase({ results: [{ data: { id: 'project-1' } }, { data: { ...fila, financing_plans: [] } }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    await GET(new Request('http://localhost/api/settings?projectSlug=torre&locale=en'));
+    expect(supabase.from).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('GET /api/settings', () => {
   beforeEach(() => {

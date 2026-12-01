@@ -90,3 +90,13 @@ describe('chat del sitio en el costo', () => {
     expect(costoWebUsd([fila({ output_tokens: 1 })])).toBeNull();
   });
 });
+
+describe('costo de la traducción del sitio', () => {
+  it('la traducción del sitio no cuenta como costo del bot ni del chat', () => {
+    const fila = (origen: string) => ({ origen, conversacion_id: null, modelo: 'claude-opus-5-5', input_tokens: 1_000_000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 });
+    const r = resumenCostoIa([fila('respuesta'), fila('traduccion')]);
+    expect(r.usd).toBe(4);
+    expect(r.turnos).toBe(1);
+    expect(costoWebUsd([fila('traduccion')])).toBeNull();
+  });
+});

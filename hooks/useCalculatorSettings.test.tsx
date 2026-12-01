@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, waitFor, cleanup } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { useCalculatorSettings, invalidateCalculatorSettings } from './useCalculatorSettings';
+import { LocaleProvider } from '@/lib/i18n/client';
 
 afterEach(() => cleanup());
 // La caché es por proyecto y vive en el módulo: cada test usa un slug propio.
@@ -61,5 +63,21 @@ describe('useCalculatorSettings — revisión', () => {
     await waitFor(() => expect(a.result.current).not.toBeNull());
     const b = renderHook(() => useCalculatorSettings('torre-g'));
     expect(b.result.current).not.toBeNull();
+  });
+});
+
+describe('useCalculatorSettings — idioma', () => {
+  it('en inglés pide los planes con locale=en, aparte del castellano', async () => {
+    const body = { interestRate: 6, maxYears: 20, minDownPayment: 10, financingPlans: [] };
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(body) }) as never;
+    const ingles = ({ children }: { children: ReactNode }) => <LocaleProvider locale="en" disponibles={['es', 'en']}>{children}</LocaleProvider>;
+    const en = renderHook(() => useCalculatorSettings('torre-idioma'), { wrapper: ingles });
+    await waitFor(() => expect(en.result.current).not.toBeNull());
+    const es = renderHook(() => useCalculatorSettings('torre-idioma'));
+    await waitFor(() => expect(es.result.current).not.toBeNull());
+    expect(vi.mocked(global.fetch).mock.calls.map(c => c[0])).toEqual([
+      '/api/settings?projectSlug=torre-idioma&locale=en',
+      '/api/settings?projectSlug=torre-idioma',
+    ]);
   });
 });

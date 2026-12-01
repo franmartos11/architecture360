@@ -3272,3 +3272,72 @@ alter table projects add column if not exists locales text[] not null default '{
 alter table projects drop constraint if exists projects_locales_check;
 alter table projects add constraint projects_locales_check
   check (locales <@ array['es','en']::text[] and 'es' = any(locales));
+
+-- ═══ Traducciones del contenido (2026-11-30) ═══════════════════════════
+-- Spec: docs/superpowers/specs/2026-11-25-multi-idioma-design.md (etapa 2)
+-- El texto que carga la desarrolladora, traducido con IA. Una fila por campo
+-- (clave estable, ver lib/i18n/contenido/campos.ts) con la huella del
+-- castellano del que salió: si el castellano cambia, la traducción deja de
+-- aplicarse hasta que se vuelve a traducir. El sitio la lee con la anon key
+-- (solo proyectos publicados); corregir es de editor en adelante; la IA
+-- escribe con service-role.
+create table if not exists content_translations (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references projects(id) on delete cascade,
+  locale text not null check (locale in ('en')),
+  clave text not null,
+  fuente text not null,
+  fuente_hash text not null,
+  texto text not null,
+  editada boolean not null default false,
+  revisar boolean not null default false,
+  updated_at timestamptz not null default now(),
+  unique (project_id, locale, clave)
+);
+create index if not exists idx_content_translations_project on content_translations(project_id);
+
+alter table content_translations enable row level security;
+
+-- Dos policies de lectura, como projects: anon no puede ejecutar
+-- project_role_rank (revocado), y una policy "to anon" que la nombre falla
+-- entera para el visitante, aunque el OR no llegue a evaluarla.
+drop policy if exists "public read content_translations" on content_translations;
+create policy "public read content_translations" on content_translations for select to anon, authenticated
+  using (exists (
+    select 1 from projects p
+    where p.id = content_translations.project_id and (p.published or p.owner_id = auth.uid())
+  ));
+
+drop policy if exists "members read content_translations" on content_translations;
+create policy "members read content_translations" on content_translations for select to authenticated
+  using ((select project_role_rank(content_translations.project_id)) >= 1);
+
+drop policy if exists "editor insert content_translations" on content_translations;
+create policy "editor insert content_translations" on content_translations for insert to authenticated
+  with check ((select project_role_rank(content_translations.project_id)) >= 1);
+
+drop policy if exists "editor update content_translations" on content_translations;
+create policy "editor update content_translations" on content_translations for update to authenticated
+  using ((select project_role_rank(content_translations.project_id)) >= 1)
+  with check ((select project_role_rank(content_translations.project_id)) >= 1);
+
+drop policy if exists "editor delete content_translations" on content_translations;
+create policy "editor delete content_translations" on content_translations for delete to authenticated
+  using ((select project_role_rank(content_translations.project_id)) >= 1);
+
+-- Candado de las corridas de traducción: una a la vez por proyecto, y una
+-- corrida automática que falló no se repite en cada visita (retry_after).
+-- Sin policies: solo el servidor (service-role).
+create table if not exists content_translation_runs (
+  project_id uuid primary key references projects(id) on delete cascade,
+  running_until timestamptz not null default now(),
+  retry_after timestamptz not null default now(),
+  last_error text,
+  updated_at timestamptz not null default now()
+);
+alter table content_translation_runs enable row level security;
+
+-- El uso de la IA al traducir se registra aparte del bot (origen 'traduccion').
+alter table wa_uso_ia drop constraint if exists wa_uso_ia_origen_check;
+alter table wa_uso_ia add constraint wa_uso_ia_origen_check
+  check (origen in ('respuesta', 'seguimiento', 'simulador', 'web', 'traduccion'));
