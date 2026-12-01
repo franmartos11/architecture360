@@ -39,16 +39,18 @@ export default function GaleriaPage() {
   const activeProjectId = useActiveProjectId();
   const publishState = usePublishState();
   const [expandedSlideId, setExpandedSlideId] = useState<string | null>(null);
-  const [newSlide, setNewSlide] = useState({ imageUrl: '', videoUrl: '', label: '' });
+  const [newSlide, setNewSlide] = useState({ imageUrl: '', videoUrl: '', mobileImageUrl: '', label: '' });
   const [newSlideImageUploading, setNewSlideImageUploading] = useState(false);
   const [newSlideVideoUploading, setNewSlideVideoUploading] = useState(false);
+  const [newSlideMobileUploading, setNewSlideMobileUploading] = useState(false);
+  const newSlideUploading = newSlideImageUploading || newSlideVideoUploading || newSlideMobileUploading;
 
   if (ficha.loading) return <FichaSkeleton rows={3} />;
   if (ficha.loadError || !project) return <ErrorState message="No se pudo cargar el proyecto." onRetry={ficha.reload} />;
 
   const handleAddSlide = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newSlideImageUploading || newSlideVideoUploading) { toast('Esperá a que termine de subir el archivo.', 'error'); return; }
+    if (newSlideUploading) { toast('Esperá a que termine de subir el archivo.', 'error'); return; }
     if (!newSlide.imageUrl || !newSlide.label) { toast('Faltan la foto y/o la etiqueta.', 'error'); return; }
     const res = await fetch(withActiveProject('/api/admin/aerial-slides', activeProjectId), {
       method: 'POST',
@@ -56,7 +58,7 @@ export default function GaleriaPage() {
       body: JSON.stringify({ ...newSlide, sortOrder: slides.length }),
     });
     if (res.ok) {
-      setNewSlide({ imageUrl: '', videoUrl: '', label: '' });
+      setNewSlide({ imageUrl: '', videoUrl: '', mobileImageUrl: '', label: '' });
       ficha.reload();
       publishState.refresh();
     } else {
@@ -192,8 +194,10 @@ export default function GaleriaPage() {
               placeholder={hasUnitStep ? 'Etiqueta (ej: Vista Norte)' : 'Etiqueta (ej: Frente)'} aria-label={`Etiqueta de la ${aerialLower}`} className={fieldClass} />
             <ImageUploader label="Foto (poster / respaldo)" value={newSlide.imageUrl} onChange={url => setNewSlide({ ...newSlide, imageUrl: url })} onUploadingChange={setNewSlideImageUploading} folder="aerial" />
             <VideoUploader label="Video (opcional)" value={newSlide.videoUrl} onChange={url => setNewSlide({ ...newSlide, videoUrl: url })} onUploadingChange={setNewSlideVideoUploading} folder="aerial" />
-            <button type="submit" disabled={newSlideImageUploading || newSlideVideoUploading} className={btnPrimary}>
-              {newSlideImageUploading || newSlideVideoUploading ? 'Subiendo...' : `+ Agregar ${aerialLower}`}
+            <ImageUploader label="Foto para celular (opcional)" value={newSlide.mobileImageUrl} onChange={url => setNewSlide({ ...newSlide, mobileImageUrl: url })} onUploadingChange={setNewSlideMobileUploading} folder="aerial" minWidth={1300} />
+            <p className="m-0 -mt-1.5 text-xs text-gray-500">Vertical, de al menos 1300 × 2300 px. Se ve en el celular parado; las marcas se hacen aparte sobre ella.</p>
+            <button type="submit" disabled={newSlideUploading} className={btnPrimary}>
+              {newSlideUploading ? 'Subiendo...' : `+ Agregar ${aerialLower}`}
             </button>
           </form>
         </div>
