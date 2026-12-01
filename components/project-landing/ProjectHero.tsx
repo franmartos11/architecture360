@@ -43,6 +43,11 @@ interface ProjectHeroProps {
 const VB_W = 1600;
 const VB_H = 900;
 const MAX_TEXT_W = 1480;
+// Fondo de la máscara (en unidades del lienzo): desborda el SVG para tapar
+// toda la pantalla. Tiene que sobrar aun cuando el nombre queda chico (celular
+// apaisado: el SVG mide ~100px de alto y una unidad vale ~0,1px).
+const BG = 40000;
+const BG_RECT = { x: -BG, y: -BG, width: VB_W + 2 * BG, height: VB_H + 2 * BG };
 
 // Divide un nombre largo en dos renglones parejos. "Torre I" queda en uno;
 // "Residencial Los Álamos" en dos. Más de dos no: las letras quedarían tan
@@ -322,7 +327,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
 
   return (
     <header ref={ref} className={`relative ${previewCompact ? 'h-[660px]' : reduce ? 'h-[100svh]' : 'h-[230svh]'}`}>
-      <div className={`${previewCompact ? 'relative h-full' : 'sticky top-0 h-[100svh]'} overflow-hidden bg-[var(--theme-bg)]`}>
+      <div className={`${previewCompact ? 'relative h-full' : 'sticky top-0 h-[100svh]'} flex flex-col overflow-hidden bg-[var(--theme-bg)]`}>
         <m.div className="absolute inset-0" style={reduce ? undefined : { scale: photoScale }}>
           <Image
             src={image}
@@ -336,6 +341,12 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
           />
         </m.div>
 
+        {/* El nombre ocupa solo el alto que queda entre el header fijo (72px)
+            y la frase con los botones: en pantallas bajas (celular apaisado,
+            iPhone SE, notebooks de 600px) se achica en vez de pisarlos. El
+            fondo de la máscara desborda la caja (overflow-visible) y sigue
+            tapando toda la pantalla. */}
+        <div className="relative flex-1 min-h-0 mt-[72px]">
         <m.svg
           viewBox={viewBox}
           preserveAspectRatio="xMidYMid meet"
@@ -344,8 +355,8 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
           style={reduce ? undefined : { scale: maskScale, opacity: maskOpacity }}
         >
           <defs>
-            <mask id={maskId} maskUnits="userSpaceOnUse" x={-3000} y={-3000} width={7600} height={6900}>
-              <rect x={-3000} y={-3000} width={7600} height={6900} fill="#fff" />
+            <mask id={maskId} maskUnits="userSpaceOnUse" {...BG_RECT}>
+              <rect {...BG_RECT} fill="#fff" />
               <text
                 ref={textRef}
                 x={VB_W / 2}
@@ -362,14 +373,20 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
               </text>
             </mask>
           </defs>
-          <rect x={-3000} y={-3000} width={7600} height={6900} mask={`url(#${maskId})`} style={{ fill: 'var(--theme-bg)' }} />
+          <rect {...BG_RECT} mask={`url(#${maskId})`} style={{ fill: 'var(--theme-bg)' }} />
         </m.svg>
+        </div>
 
         <h1 className="sr-only">{name}</h1>
 
+        {/* En el flujo (no absoluto) para que el nombre le deje lugar. El
+            margen de abajo deja libre la esquina del botón flotante del chat
+            (48px + 16px en celular, 40px + 20px en escritorio). En pantallas
+            bajas (celular apaisado) los botones quedan a la izquierda, lejos
+            de la burbuja, y cada píxel de alto es del nombre. */}
         <m.div
           style={reduce ? undefined : { opacity: tagOpacity, y: tagY, pointerEvents: tagPointer }}
-          className="absolute inset-x-0 bottom-6 sm:bottom-10"
+          className="relative shrink-0 pt-4 pb-[76px] [@media(max-height:500px)]:pb-5"
         >
           <Container className="flex flex-wrap gap-6 items-end justify-between">
             {(tagline || meta || progress) && (

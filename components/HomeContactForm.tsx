@@ -8,7 +8,10 @@ import { useT } from '@/lib/i18n/client';
 
 // Tarjeta clara (--theme-surface) — vive encima de la foto oscurecida de
 // la sección Contacto, así que usa los colores de texto "sobre claro".
-const FIELD = 'h-[46px] w-full px-3.5 rounded-[calc(var(--theme-radius)*0.6)] border border-[var(--theme-border)] bg-transparent text-[15px] font-normal text-[var(--theme-text)] outline-none transition-colors focus:border-[var(--theme-text)]';
+// 16px fijos (no menos, tampoco en el iPhone apaisado, que ya cuenta como
+// `sm`): con menos, Safari de iPhone hace zoom al tocar el campo y la página
+// queda agrandada y corrida.
+const FIELD = 'h-[46px] w-full px-3.5 rounded-[calc(var(--theme-radius)*0.6)] border border-[var(--theme-border)] bg-transparent text-[16px] font-normal text-[var(--theme-text)] outline-none transition-colors focus:border-[var(--theme-text)]';
 const LABEL = 'flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--theme-text)]';
 
 // Link externo con forma de Pill (Pill con href navega dentro del sitio).

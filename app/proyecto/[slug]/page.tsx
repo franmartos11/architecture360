@@ -124,7 +124,8 @@ export default async function ProjectLandingPage({ params }: PageProps) {
 
       {/* Footer */}
       <footer className="bg-[var(--theme-bg)] border-t border-[var(--theme-border)]">
-        <Container className="py-14 pb-10 flex flex-wrap gap-8 justify-between text-sm text-[var(--theme-text-muted)]">
+        {/* Con chat, más aire abajo: la burbuja flotante tapaba los últimos links. */}
+        <Container className={`py-14 ${project.chat ? 'pb-24' : 'pb-10'} flex flex-wrap gap-8 justify-between text-sm text-[var(--theme-text-muted)]`}>
           <div className="flex flex-col gap-1">
             <span className="font-[family-name:var(--theme-font-heading)] text-[22px] font-bold tracking-[-0.02em] text-[var(--theme-text)]">{project.name}</span>
             {project.location && <span>{project.location}</span>}

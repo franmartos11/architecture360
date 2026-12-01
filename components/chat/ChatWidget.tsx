@@ -92,6 +92,24 @@ export default function ChatWidget({
     if (abierto) fin.current?.scrollIntoView({ block: 'end' });
   }, [abierto, mensajes, enviando, aviso]);
 
+  // Mientras alguien completa un campo de la página (el formulario de
+  // contacto, por ejemplo) la burbuja se corre: si no, tapa el campo o el
+  // botón de enviar, y en iPhone queda flotando arriba del teclado.
+  const [campoEnUso, setCampoEnUso] = useState(false);
+  useEffect(() => {
+    const esCampo = (el: EventTarget | null) =>
+      el instanceof HTMLElement &&
+      el.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])');
+    const onIn = (e: FocusEvent) => setCampoEnUso(esCampo(e.target));
+    const onOut = () => setCampoEnUso(false);
+    document.addEventListener('focusin', onIn);
+    document.addEventListener('focusout', onOut);
+    return () => {
+      document.removeEventListener('focusin', onIn);
+      document.removeEventListener('focusout', onOut);
+    };
+  }, []);
+
   useEffect(() => {
     if (!abierto) return;
     const onKey = (e: KeyboardEvent) => {
@@ -215,7 +233,7 @@ export default function ChatWidget({
         type="button"
         aria-label={t('resto.chat.abrir')}
         onClick={abrir}
-        className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[110] flex h-12 w-12 sm:h-10 sm:w-auto sm:gap-2 sm:px-3.5 items-center justify-center rounded-full bg-[var(--theme-accent)] text-[var(--theme-text-on-accent)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[110] flex h-12 w-12 sm:h-10 sm:w-auto sm:gap-2 sm:px-3.5 items-center justify-center rounded-full bg-[var(--theme-accent)] text-[var(--theme-text-on-accent)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-[opacity,transform] duration-200 hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${campoEnUso ? 'opacity-0 translate-y-3 pointer-events-none' : ''}`}
       >
         <span className="relative flex items-center justify-center">
           <BotMessageSquare className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
