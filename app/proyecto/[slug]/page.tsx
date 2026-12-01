@@ -15,6 +15,7 @@ import { getProjectBasePath } from '@/lib/project-base-path';
 import { progressHeadline, showsConstructionProgress } from '@/lib/construction-progress-view';
 import { projectHasContent } from '@/lib/project-content';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
+import { resumenCorto } from '@/lib/meta-description';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -26,25 +27,35 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const project = await getSiteProjectBySlug(slug);
   const t = await getT();
   if (!project) return { title: t('sitio.paginas.proyectoNoEncontrado') };
+  // La descripción es opcional y muchos proyectos no la cargan; sin
+  // fallback la página sale sin meta description y los buscadores se
+  // inventan el resumen. Con los datos que siempre hay (nombre, bajada,
+  // ubicación) alcanza para una línea decente.
+  const description = projectDescription(project, t);
+  const image = project.masterplanImage || project.aerialSlides[0]?.imageUrl || undefined;
   return {
     alternates: await alternatesFor(slug, '', project.locales, locale),
     title: project.name,
-    // La descripción es opcional y muchos proyectos no la cargan; sin
-    // fallback la página sale sin meta description y los buscadores se
-    // inventan el resumen. Con los datos que siempre hay (nombre, bajada,
-    // ubicación) alcanza para una línea decente.
-    description: projectDescription(project, t),
+    description,
+    // Propios del proyecto: si no, al compartir el link (WhatsApp, redes)
+    // salían el título y la imagen genéricos de Atrium del layout raíz.
+    openGraph: { type: 'website', title: project.name, description, images: image ? [image] : undefined, locale: locale === 'en' ? 'en_US' : 'es_AR' },
+    twitter: { card: 'summary_large_image', title: project.name, description, images: image ? [image] : undefined },
   };
 }
 
 function projectDescription(project: Project, t: T): string {
-  if (project.description?.trim()) return project.description;
+  if (project.description?.trim()) return resumenCorto(project.description);
 
   const contexto = [project.tagline, project.location].filter(Boolean).join(' · ');
   return contexto
     ? t('sitio.paginas.descripcionConContexto', { nombre: project.name, contexto })
     : t('sitio.paginas.descripcion', { nombre: project.name });
 }
+
+// py-2.5: con el texto solo medían 22px de alto, poco para el dedo (el
+// mínimo recomendado es 44). El -my-2.5 del <nav> compensa el padding.
+const FOOTER_LINK = 'inline-block py-2.5 text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors';
 
 export default async function ProjectLandingPage({ params }: PageProps) {
   const { slug } = await params;
@@ -130,20 +141,22 @@ export default async function ProjectLandingPage({ params }: PageProps) {
             <span className="font-[family-name:var(--theme-font-heading)] text-[22px] font-bold tracking-[-0.02em] text-[var(--theme-text)]">{project.name}</span>
             {project.location && <span>{project.location}</span>}
           </div>
-          <nav aria-label={t('sitio.portada.pie')} className="flex gap-x-6 gap-y-2 flex-wrap font-medium">
-            <a href={basePath || '/'} className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.portada.inicio')}</a>
-            {project.description && <a href="#next" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.about.sobreElProyecto')}</a>}
-            {project.units.length > 0 && <a href="#modelos" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{pluralize(typeConfig.unitLabel, locale)}</a>}
-            {project.amenities.some(a => a.images.length > 0) && <a href="#amenities" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('nav.amenities')}</a>}
+          {/* Cada ancla solo si su sección está prendida en la landing: si no, el
+              link no lleva a ningún lado (pasaba con «Cotizador»). */}
+          <nav aria-label={t('sitio.portada.pie')} className="self-start flex gap-x-6 flex-wrap font-medium -my-2.5">
+            <a href={basePath || '/'} className={FOOTER_LINK}>{t('sitio.portada.inicio')}</a>
+            {project.description && sectionOrder.includes('about') && <a href="#next" className={FOOTER_LINK}>{t('sitio.about.sobreElProyecto')}</a>}
+            {project.units.length > 0 && sectionOrder.includes('typologies') && <a href="#modelos" className={FOOTER_LINK}>{pluralize(typeConfig.unitLabel, locale)}</a>}
+            {project.amenities.some(a => a.images.length > 0) && sectionOrder.includes('amenities') && <a href="#amenities" className={FOOTER_LINK}>{t('nav.amenities')}</a>}
             {(project.themeConfig?.qualitiesItems?.length ?? 0) > 0 && sectionOrder.includes('qualities') && (
-              <a href="#calidades" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.portada.calidades')}</a>
+              <a href="#calidades" className={FOOTER_LINK}>{t('sitio.portada.calidades')}</a>
             )}
             {(project.themeConfig?.faqItems?.length ?? 0) > 0 && sectionOrder.includes('faq') && (
-              <a href="#faq" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.portada.faq')}</a>
+              <a href="#faq" className={FOOTER_LINK}>{t('sitio.portada.faq')}</a>
             )}
-            {progressText && <a href="#avance" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.avance.eyebrow')}</a>}
-            {typeConfig.showCalculator && <a href="#cotizador" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.portada.cotizador')}</a>}
-            {typeConfig.showLeads && <a href="#contacto" className="text-[var(--theme-text)] no-underline hover:text-[var(--theme-accent)] transition-colors">{t('sitio.contacto.contacto')}</a>}
+            {progressText && <a href="#avance" className={FOOTER_LINK}>{t('sitio.avance.eyebrow')}</a>}
+            {sectionOrder.includes('calculator') && <a href="#cotizador" className={FOOTER_LINK}>{t('sitio.portada.cotizador')}</a>}
+            {typeConfig.showLeads && sectionOrder.includes('contact') && <a href="#contacto" className={FOOTER_LINK}>{t('sitio.contacto.contacto')}</a>}
           </nav>
         </Container>
       </footer>

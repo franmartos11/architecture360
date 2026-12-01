@@ -5,6 +5,7 @@ import { slugify } from '@/lib/slug';
 import { getAvailabilityInfo } from '@/lib/profile-availability';
 import type { ProfileRow } from '@/types/database';
 import { getClaimsUser } from '@/lib/supabase/claims';
+import { siteUrl as baseDelSitio } from '@/lib/site-url';
 
 // GET /api/admin/profile/cv — arma un PDF con los datos del portfolio de la
 // cuenta logueada (nombre, titular, aptitudes, experiencia, educación,
@@ -171,7 +172,7 @@ export async function GET() {
     .eq('published', true)
     .order('created_at', { ascending: false });
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+  const siteUrl = baseDelSitio();
   const buffer = await renderToBuffer(
     <CvDocument profile={profile as ProfileRow} projectNames={(projectRows ?? []).map(p => p.name)} siteUrl={siteUrl} />
   );

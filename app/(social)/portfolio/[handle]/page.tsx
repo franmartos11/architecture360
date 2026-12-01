@@ -15,6 +15,7 @@ import MessageButton from '@/components/social/MessageButton';
 import ProfileCompleteness from '@/components/social/ProfileCompleteness';
 import ProfileTabs from '@/components/social/ProfileTabs';
 import { getAvailabilityInfo } from '@/lib/profile-availability';
+import { siteUrl as baseDelSitio } from '@/lib/site-url';
 
 function waLink(w: string) { return `https://wa.me/${w.replace(/[^0-9]/g, '')}`; }
 
@@ -121,7 +122,7 @@ export default async function PortfolioPage({ params }: PageProps) {
     isFollowedByMe = !!row;
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+  const siteUrl = baseDelSitio();
   const profileUrl = `${siteUrl}/portfolio/${portfolio.handle}`;
   const jsonLd = {
     '@context': 'https://schema.org',

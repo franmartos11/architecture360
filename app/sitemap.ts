@@ -6,8 +6,9 @@ import { resolveProjectSlugForHost } from '@/lib/project-host';
 import { DEFAULT_PROJECT_SLUG } from '@/lib/constants';
 import type { Project } from '@/types';
 import { projectHasContent } from '@/lib/project-content';
+import { siteUrl } from '@/lib/site-url';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+const SITE_URL = siteUrl();
 
 /**
  * Hay un sitemap por origin, no uno solo.

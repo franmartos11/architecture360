@@ -11,7 +11,9 @@ import { useT } from '@/lib/i18n/client';
 // 16px fijos (no menos, tampoco en el iPhone apaisado, que ya cuenta como
 // `sm`): con menos, Safari de iPhone hace zoom al tocar el campo y la página
 // queda agrandada y corrida.
-const FIELD = 'h-[46px] w-full px-3.5 rounded-[calc(var(--theme-radius)*0.6)] border border-[var(--theme-border)] bg-transparent text-[16px] font-normal text-[var(--theme-text)] outline-none transition-colors focus:border-[var(--theme-text)]';
+const FIELD = 'h-[46px] w-full px-3.5 rounded-[calc(var(--theme-radius)*0.6)] border border-[var(--theme-border)] bg-transparent text-[16px] font-normal text-[var(--theme-text)] placeholder:text-[var(--theme-text-muted)] placeholder:opacity-70 outline-none transition-colors focus:border-[var(--theme-text)]';
+// Header fijo (64–72px) más un margen: lo que tiene que quedar libre arriba.
+const HEADER_DESPEJE = 88;
 const LABEL = 'flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--theme-text)]';
 
 // Link externo con forma de Pill (Pill con href navega dentro del sitio).
@@ -44,6 +46,22 @@ export default function HomeContactForm({ projectSlug, projectName, briefUrl }: 
       ? t('sitio.lead.msgBriefConNombre', { nombre: quien, proyecto: projectName })
       : t('sitio.lead.msgBrief', { proyecto: projectName });
     return `https://wa.me/${numero.replace(/\D/g, '')}?text=${encodeURIComponent(texto)}`;
+  };
+
+  // Al enviar con un campo vacío, el navegador sube hasta ese campo pero
+  // (Safari) deja su rótulo debajo del header fijo. Una vez que terminó de
+  // moverse, si el rótulo quedó tapado se corre hasta que se vea. En Chrome ya
+  // queda bien y no se toca (correrlo cerraría el aviso del navegador).
+  const handleInvalid = (e: React.FormEvent<HTMLFormElement>) => {
+    const form = e.currentTarget;
+    if (form.dataset.invalidPending) return;
+    form.dataset.invalidPending = '1';
+    setTimeout(() => {
+      delete form.dataset.invalidPending;
+      const label = form.querySelector(':invalid')?.closest('label');
+      const top = label?.getBoundingClientRect().top;
+      if (top != null && top < HEADER_DESPEJE) window.scrollBy({ top: top - HEADER_DESPEJE, behavior: 'smooth' });
+    }, 350);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -118,15 +136,17 @@ export default function HomeContactForm({ projectSlug, projectName, briefUrl }: 
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+    // Mismos rótulos y ejemplos que el modal «Contactar» (LeadCaptureModal):
+    // antes una pedía «Nombre/Teléfono» y la otra «Nombre y apellido/Celular».
+    <form onSubmit={handleSubmit} onInvalidCapture={handleInvalid} className="flex flex-col gap-3.5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className={LABEL}>
-          {t('sitio.home.nombre')}
-          <input type="text" required autoComplete="name" value={name} onChange={e => setName(e.target.value)} className={FIELD} />
+          {t('sitio.lead.nombreYApellido')}
+          <input type="text" required autoComplete="name" value={name} onChange={e => setName(e.target.value)} placeholder={t('sitio.lead.comoTeLlamas')} className={FIELD} />
         </label>
         <label className={LABEL}>
-          {t('sitio.lead.telefono')}
-          <input type="tel" required autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} className={FIELD} />
+          {t('sitio.lead.celular')}
+          <input type="tel" inputMode="tel" required autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder={t('sitio.lead.celularEjemplo')} className={FIELD} />
         </label>
       </div>
       <label className={LABEL}>

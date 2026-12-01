@@ -72,6 +72,10 @@ html {
      consistente en todo el admin y el sitio público de una sola vez. */
   font-size: 18px;
   scroll-behavior: smooth;
+  /* Los headers fijos miden 64–72px: sin esto, al saltar a un ancla
+     (#modelos, #contacto) o al campo con error de un formulario, el
+     comienzo quedaba escondido abajo del header. */
+  scroll-padding-top: 88px;
   /* clip, no hidden: "overflow-x: hidden" con overflow-y en su default
      "visible" fuerza (por spec) que overflow-y pase a "auto", y eso es lo
      que en WebKit rompe el position:sticky de cualquier descendiente
