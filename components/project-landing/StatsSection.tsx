@@ -115,7 +115,9 @@ export default function StatsSection({ project, typeConfig, locale = 'es' }: Sec
         <Reveal>
           <dl className={`m-0 grid ${tresEnFila ? 'grid-cols-3' : `grid-cols-2 ${ULTIMA_SOLA}`} ${lgCols} border-t border-[var(--theme-border)]`}>
             {stats.map(s => (
-              <div key={s.label} className="pt-7 pr-3 sm:pr-6 pb-6 flex flex-col gap-2.5 min-w-0">
+              // En el celu, centradas en su columna: alineadas a la izquierda, la
+              // fila quedaba corrida hacia un costado con aire vacío a la derecha.
+              <div key={s.label} className="pt-7 sm:pr-6 pb-6 flex flex-col gap-2.5 min-w-0 max-sm:items-center max-sm:text-center max-sm:px-1">
                 <dt className="text-[13px] font-semibold text-[var(--theme-text-muted)]">{s.label}</dt>
                 <dd className="m-0 font-[family-name:var(--theme-font-heading)] text-[clamp(44px,6vw,72px)] leading-none font-medium tracking-[-0.04em] text-[var(--theme-text)] tabular-nums">
                   {s.prefix && <span className="text-[0.4em] tracking-normal text-[var(--theme-text-muted)]">{s.prefix} </span>}
