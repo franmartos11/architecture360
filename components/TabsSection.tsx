@@ -127,9 +127,10 @@ export function TabsSection({ units, showPrice, unitIsLand = false, kindLabel }:
           )}
         </div>
 
-        <div className="flex-[1_1_300px] px-2 py-3 sm:px-5 sm:py-6 flex flex-col justify-between gap-8">
+        {/* 360px de base: con 300 el botón «Conocer …» se partía en dos líneas en notebooks. */}
+        <div className="flex-[1_1_360px] px-2 py-3 sm:px-5 sm:py-6 flex flex-col justify-between gap-8">
           <div className="flex flex-col gap-3.5">
-            <span className="inline-flex items-center gap-2.5 text-[11px] tracking-[0.2em] font-bold uppercase text-[var(--theme-text-muted)]">
+            <span className="inline-flex items-center gap-2.5 text-[12px] tracking-[0.2em] font-bold uppercase text-[var(--theme-text-muted)]">
               <span className="w-[22px] h-px bg-current" aria-hidden="true" />
               {activeData.categoryLabel ?? kindLabel}
             </span>
@@ -140,7 +141,7 @@ export function TabsSection({ units, showPrice, unitIsLand = false, kindLabel }:
               <dl className="m-0 mt-2 grid grid-cols-2 gap-2">
                 {specs.map(s => (
                   <div key={s.label} className="bg-[var(--theme-bg)] rounded-[calc(var(--theme-radius)*0.7)] px-4 py-3.5">
-                    <dt className="text-[11px] tracking-[0.14em] font-bold uppercase text-[var(--theme-text-muted)]">{s.label}</dt>
+                    <dt className="text-[12px] tracking-[0.14em] font-bold uppercase text-[var(--theme-text-muted)]">{s.label}</dt>
                     <dd className="m-0 mt-1.5 text-lg sm:text-xl font-semibold text-[var(--theme-text)]">{s.value}</dd>
                   </div>
                 ))}

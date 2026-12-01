@@ -57,7 +57,7 @@ export default function QualitiesSection({ project, locale = 'es' }: SectionProp
           <Reveal delay={0.06} className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3 border-t border-[var(--theme-border-on-dark)] pt-8">
             {items.map((item, i) => (
               <div key={`${item.category}-${i}`} className="flex flex-col gap-2">
-                <span className="text-[11px] font-mono uppercase tracking-[0.12em] text-[var(--theme-accent)]">
+                <span className="text-[12px] font-mono uppercase tracking-[0.12em] text-[var(--theme-accent)]">
                   {String(i + 1).padStart(2, '0')} · {item.category}
                 </span>
                 <p className="m-0 text-sm sm:text-base leading-relaxed text-[var(--theme-text-on-dark-muted)]">

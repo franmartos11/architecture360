@@ -45,7 +45,7 @@ export default function AmenitiesSection({ project, basePath, locale = 'es' }: S
                   <div className="p-5 flex flex-col justify-between gap-3 flex-1 min-w-0">
                     <div className="space-y-1.5">
                       {a.location && (
-                        <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--theme-accent)]">
+                        <span className="inline-block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--theme-accent)]">
                           {a.location}
                         </span>
                       )}

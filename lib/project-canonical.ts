@@ -1,7 +1,8 @@
 import { canonicalDomainForSlug } from '@/lib/project-host';
 import { getProjectHref } from '@/lib/project-url';
+import { siteUrl } from '@/lib/site-url';
 
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+const SITE_URL = siteUrl();
 
 /**
  * URL canónica de una página del sitio de un proyecto: la dirección pública

@@ -43,11 +43,18 @@ interface ProjectHeroProps {
 const VB_W = 1600;
 const VB_H = 900;
 const MAX_TEXT_W = 1480;
+// Fondo de la máscara (en unidades del lienzo): desborda el SVG para tapar
+// toda la pantalla. Tiene que sobrar aun cuando el nombre queda chico (celular
+// apaisado: el SVG mide ~100px de alto y una unidad vale ~0,1px).
+const BG = 40000;
+const BG_RECT = { x: -BG, y: -BG, width: VB_W + 2 * BG, height: VB_H + 2 * BG };
 
-// Divide un nombre largo en dos renglones parejos. "Torre I" queda en uno;
-// "Residencial Los Álamos" en dos. Más de dos no: las letras quedarían tan
-// finas que la foto ya no se lee adentro.
-function splitName(name: string): string[] {
+// Divide un nombre largo en renglones parejos. "Torre I" queda en uno;
+// "Residencial Los Álamos" en dos. En la PC no más de dos: las letras
+// quedarían tan finas que la foto ya no se lee adentro. En un celular
+// vertical es al revés — el ancho es el límite, y con renglones más cortos
+// las letras salen MÁS grandes —, así que ahí un nombre largo va en tres.
+function splitName(name: string, vertical = false): string[] {
   const words = name.trim().split(/\s+/);
   if (name.length <= 12 || words.length < 2) return [name.trim()];
   let best = [name, ''];
@@ -58,7 +65,17 @@ function splitName(name: string): string[] {
     const diff = Math.abs(a.length - b.length);
     if (diff < bestDiff) { bestDiff = diff; best = [a, b]; }
   }
-  return best;
+  if (!vertical || words.length < 3 || Math.max(...best.map(l => l.length)) <= 12) return best;
+  let best3 = best;
+  let longest = Math.max(...best.map(l => l.length));
+  for (let i = 1; i < words.length - 1; i++) {
+    for (let j = i + 1; j < words.length; j++) {
+      const l3 = [words.slice(0, i), words.slice(i, j), words.slice(j)].map(w => w.join(' '));
+      const max = Math.max(...l3.map(l => l.length));
+      if (max < longest) { longest = max; best3 = l3; }
+    }
+  }
+  return best3;
 }
 
 // Tamaño estimado antes de medir (SSR y primer frame): ~0.56em por letra
@@ -276,7 +293,18 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
   const reduce = useReducedMotion();
   const t = useT();
 
-  const lines = splitName(name);
+  // Celular vertical: se sabe recién en el navegador (el HTML del servidor
+  // sale con la versión de PC y se corrige antes de pintar).
+  const [vertical, setVertical] = useState(false);
+  useLayoutEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px) and (orientation: portrait)');
+    const sync = () => setVertical(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  const lines = splitName(name, vertical && !previewCompact);
   const [fontSize, setFontSize] = useState(() => estimateFontSize(lines));
 
   // Ajuste fino con la tipografía real del tema (cada desarrolladora elige
@@ -290,7 +318,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
     };
     fit();
     document.fonts?.ready.then(fit).catch(() => {});
-  }, [name, lines.length]);
+  }, [name, lines.length, vertical]);
 
   // Recorte horizontal del lienzo al ancho real del texto: en pantallas
   // verticales (mobile) `meet` queda limitado por el ancho, y sin esto el
@@ -299,7 +327,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
   useLayoutEffect(() => {
     const w = textRef.current?.getBBox().width ?? 0;
     if (w > 0) setTextW(Math.min(MAX_TEXT_W, w));
-  }, [fontSize]);
+  }, [fontSize, lines.length, vertical]);
   const pad = 40;
   const viewBox = `${VB_W / 2 - textW / 2 - pad} 0 ${textW + pad * 2} ${VB_H}`;
 
@@ -322,7 +350,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
 
   return (
     <header ref={ref} className={`relative ${previewCompact ? 'h-[660px]' : reduce ? 'h-[100svh]' : 'h-[230svh]'}`}>
-      <div className={`${previewCompact ? 'relative h-full' : 'sticky top-0 h-[100svh]'} overflow-hidden bg-[var(--theme-bg)]`}>
+      <div className={`${previewCompact ? 'relative h-full' : 'sticky top-0 h-[100svh]'} flex flex-col overflow-hidden bg-[var(--theme-bg)]`}>
         <m.div className="absolute inset-0" style={reduce ? undefined : { scale: photoScale }}>
           <Image
             src={image}
@@ -336,6 +364,12 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
           />
         </m.div>
 
+        {/* El nombre ocupa solo el alto que queda entre el header fijo (72px)
+            y la frase con los botones: en pantallas bajas (celular apaisado,
+            iPhone SE, notebooks de 600px) se achica en vez de pisarlos. El
+            fondo de la máscara desborda la caja (overflow-visible) y sigue
+            tapando toda la pantalla. */}
+        <div className="relative flex-1 min-h-0 mt-[72px]">
         <m.svg
           viewBox={viewBox}
           preserveAspectRatio="xMidYMid meet"
@@ -344,8 +378,8 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
           style={reduce ? undefined : { scale: maskScale, opacity: maskOpacity }}
         >
           <defs>
-            <mask id={maskId} maskUnits="userSpaceOnUse" x={-3000} y={-3000} width={7600} height={6900}>
-              <rect x={-3000} y={-3000} width={7600} height={6900} fill="#fff" />
+            <mask id={maskId} maskUnits="userSpaceOnUse" {...BG_RECT}>
+              <rect {...BG_RECT} fill="#fff" />
               <text
                 ref={textRef}
                 x={VB_W / 2}
@@ -362,14 +396,20 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
               </text>
             </mask>
           </defs>
-          <rect x={-3000} y={-3000} width={7600} height={6900} mask={`url(#${maskId})`} style={{ fill: 'var(--theme-bg)' }} />
+          <rect {...BG_RECT} mask={`url(#${maskId})`} style={{ fill: 'var(--theme-bg)' }} />
         </m.svg>
+        </div>
 
         <h1 className="sr-only">{name}</h1>
 
+        {/* En el flujo (no absoluto) para que el nombre le deje lugar. El
+            margen de abajo deja libre la esquina del botón flotante del chat
+            (48px + 16px en celular, 40px + 20px en escritorio). En pantallas
+            bajas (celular apaisado) los botones quedan a la izquierda, lejos
+            de la burbuja, y cada píxel de alto es del nombre. */}
         <m.div
           style={reduce ? undefined : { opacity: tagOpacity, y: tagY, pointerEvents: tagPointer }}
-          className="absolute inset-x-0 bottom-6 sm:bottom-10"
+          className="relative shrink-0 pt-4 pb-[76px] [@media(max-height:500px)]:pb-5"
         >
           <Container className="flex flex-wrap gap-6 items-end justify-between">
             {(tagline || meta || progress) && (

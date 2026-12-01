@@ -5,6 +5,7 @@ import "./globals.css";
 import MotionProvider from '@/components/ui/MotionProvider';
 import ToastProvider from '@/components/ui/ToastProvider';
 import { REVEAL_BOOT, REVEAL_SCRIPT } from '@/lib/reveal-script';
+import { siteUrl } from '@/lib/site-url';
 
 // Fuentes auto-hosteadas desde app/fonts (no se bajan de Google en el build).
 const inter = localFont({
@@ -23,7 +24,7 @@ const archivo = localFont({
   weight: "500 900",
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+const SITE_URL = siteUrl();
 
 // Origen del storage de Supabase (sin el path), para el preconnect de abajo.
 const SUPABASE_ORIGIN = (() => {

@@ -82,8 +82,10 @@ export default function ContactSection({ project, typeConfig, locale = 'es' }: S
         <div className="absolute inset-0 bg-[var(--theme-bg-alt)]/75" aria-hidden="true" />
         <div className="relative p-5 sm:p-10 lg:p-14 flex flex-wrap gap-10 lg:gap-12 items-end text-[var(--theme-text-on-dark)]">
           <Reveal className="flex-[1_1_380px] flex flex-col gap-5">
-            <h2 className="m-0 font-[family-name:var(--theme-font-heading)] text-[clamp(36px,5.2vw,76px)] leading-none font-medium tracking-[-0.04em] text-balance">
-              {t('sitio.contacto.titulo')} <span className="text-[var(--theme-text-on-dark-muted)]">{t('sitio.contacto.tituloAtenuado')}</span>
+            <h2 className="m-0 font-[family-name:var(--theme-font-heading)] text-[clamp(36px,4.2vw,68px)] leading-[1.02] font-medium tracking-[-0.04em] text-balance">
+              {/* Cada oración en su línea: en una columna de ~540px (notebook)
+                  y a 5,2vw cortaba «Encontrá / tu lugar. Te / ayudamos…». */}
+              {t('sitio.contacto.titulo')} <span className="block text-[var(--theme-text-on-dark-muted)]">{t('sitio.contacto.tituloAtenuado')}</span>
             </h2>
             <p className="m-0 text-base text-[var(--theme-text-on-dark-muted)]">
               {t('sitio.contacto.bajada', { lista: joinList([t('sitio.contacto.planos'), typeConfig.showPrice && t('sitio.contacto.precios'), typeConfig.showCalculator && t('sitio.contacto.financiacion')], locale) })}
