@@ -640,7 +640,7 @@ export default function FloorPlanViewer({
       ].filter(Boolean) as { label: string; value: string }[])
     : [];
   const selectedSold = selectedUnit?.status === 'sold';
-  const verPisos = mobileView === 'pisos';
+  const verPisos = hasFloorStep && mobileView === 'pisos';
   const pisoDeCocheras = floor?.floorKind === 'parking';
   const pisoDeAmenities = floor?.floorKind === 'amenity';
   const sufijoPiso = pisoDeCocheras ? ` · ${t('plano.cocherasTitulo')}` : pisoDeAmenities ? ` · ${t('plano.amenities')}` : '';
@@ -940,7 +940,7 @@ export default function FloorPlanViewer({
 
       {/* ── Franja superior (solo pantallas angostas): torre, filtro y
           selector de piso. ─────────────────────────────────────────── */}
-      <div className="order-1 wide:hidden w-full flex-none flex flex-col gap-2.5 bg-white px-4 pt-3">
+      <div className={`order-1 wide:hidden w-full flex-none flex-col gap-2.5 bg-white px-4 pt-3 ${buildings.length > 1 || hasFloorStep ? 'flex' : 'hidden'}`}>
         {buildings.length > 1 && (
           <div className="flex gap-0.5 p-0.5 self-start bg-gray-100 rounded-full">
             {buildings.map(b => (
@@ -959,16 +959,20 @@ export default function FloorPlanViewer({
         )}
 
         {/* Fachada / Plantas: arriba, fuera del plano — flotando encima
-            tapaba unidades. En mobile no se ofrece el modelo 3D. */}
-        <div className="flex items-center gap-2">
-          <Segmented
-            className="flex-1"
-            ariaLabel={t('plano.vista')}
-            value={mobileView}
-            onChange={setMobileView}
-            options={[{ value: 'pisos', label: t('plano.vista.pisos') }, { value: 'plantas', label: t('plano.vista.plantas') }]}
-          />
-        </div>
+            tapaba unidades. En mobile no se ofrece el modelo 3D. Solo en
+            formas con pisos de verdad: un dúplex, una casa o un loteo
+            tienen un único plano y la lista de pisos no tiene sentido. */}
+        {hasFloorStep && (
+          <div className="flex items-center gap-2">
+            <Segmented
+              className="flex-1"
+              ariaLabel={t('plano.vista')}
+              value={mobileView}
+              onChange={setMobileView}
+              options={[{ value: 'pisos', label: t('plano.vista.pisos') }, { value: 'plantas', label: t('plano.vista.plantas') }]}
+            />
+          </div>
+        )}
       </div>
 
       {/* ── Panel de la unidad ───────────────────────────────────── */}
@@ -1084,7 +1088,7 @@ export default function FloorPlanViewer({
           </div>
         )}
 
-        <div className={`${mobileView === 'pisos' ? 'hidden' : 'flex motion-safe:animate-[fade-in_260ms_ease-out]'} flex-1 min-h-0 pt-1 wide:contents`}>
+        <div className={`${verPisos ? 'hidden' : 'flex motion-safe:animate-[fade-in_260ms_ease-out]'} flex-1 min-h-0 pt-1 wide:contents`}>
         {/* Plano + marcas de unidad */}
         <div
           ref={planAreaRef}
