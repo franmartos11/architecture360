@@ -15,7 +15,7 @@ import type { ProjectRow as DbProjectRow, BuildingRow as DbBuildingRow, AerialSl
 export type FichaProject = Pick<DbProjectRow,
   | 'id' | 'slug' | 'name' | 'description' | 'tagline' | 'location' | 'latitude' | 'longitude' | 'masterplan_image' | 'brief_pdf_url'
   | 'academic_institution' | 'academic_career' | 'academic_tutor' | 'academic_year' | 'academic_team'
-  | 'process_gallery' | 'before_after' | 'published' | 'project_type' | 'sale_mode' | 'construction_progress'
+  | 'process_gallery' | 'before_after' | 'published' | 'project_type' | 'sale_mode' | 'construction_progress' | 'theme_config'
 >;
 export type FichaBuilding = Pick<DbBuildingRow, 'id' | 'slug' | 'name' | 'total_floors'>;
 export type FichaSlide = Pick<AerialSlideRow, 'id' | 'image_url' | 'video_url' | 'label' | 'sort_order'>;

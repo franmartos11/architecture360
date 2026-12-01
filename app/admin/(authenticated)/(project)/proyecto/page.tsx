@@ -5,6 +5,7 @@ import { useContentIn } from '@/components/ui/Loaded';
 import { useState, useEffect, startTransition } from 'react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import ImageUploader from '@/components/admin/ImageUploader';
+import PortadaCelularUploader from '@/components/admin/PortadaCelularUploader';
 import PdfUploader from '@/components/admin/PdfUploader';
 import { FichaSkeleton } from '@/components/admin/PanelSkeletons';
 import ErrorState from '@/components/ui/ErrorState';
@@ -215,6 +216,8 @@ export default function AdminProjectPage() {
             onChange={url => setProject({ ...project, masterplan_image: url })}
             folder="masterplan"
           />
+          {/* Se guarda sola (no pasa por «Guardar cambios»): vive en theme_config. */}
+          <PortadaCelularUploader key={project.id} initialValue={project.theme_config?.heroMobileImage ?? ''} />
           <label className="flex flex-col gap-1.5">
             <span className="flex items-baseline justify-between gap-3">
               <span className="text-xs font-medium text-gray-700">Bajada de portada</span>
