@@ -409,15 +409,18 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
             de la burbuja, y cada píxel de alto es del nombre. */}
         <m.div
           style={reduce ? undefined : { opacity: tagOpacity, y: tagY, pointerEvents: tagPointer }}
-          className="relative shrink-0 pt-4 pb-[76px] [@media(max-height:500px)]:pb-5"
+          className="relative shrink-0 pt-4 pb-[76px] max-sm:pb-[112px] [@media(max-height:500px)]:pb-5"
         >
-          <Container className="flex flex-wrap gap-6 items-end justify-between">
+          {/* En el celular (max-sm), el diseño «Hero mobile»: bajada de 18px,
+              «Ver disponibilidad» a todo el ancho y Tour 360° / brief como dos
+              píldoras iguales lado a lado. Desde sm queda como estaba. */}
+          <Container className="flex flex-wrap gap-6 items-end justify-between max-sm:px-[20px] max-sm:gap-[24px]">
             {(tagline || meta || progress) && (
               <div className="flex flex-col gap-3 max-w-[580px]">
                 {(tagline || meta) && (
-                  <p className="m-0 text-lg sm:text-[22px] leading-[1.3] font-medium tracking-[-0.01em] text-[var(--theme-text)]">
+                  <p className="m-0 text-lg max-sm:text-[18px] max-sm:leading-[1.4] max-sm:tracking-normal sm:text-[22px] leading-[1.3] font-medium tracking-[-0.01em] text-[var(--theme-text)]">
                     {tagline && <>{tagline.replace(/[.\s]+$/, '')}. </>}
-                    {meta && <span className="text-[var(--theme-text-muted)]">{meta}</span>}
+                    {meta && <span className="max-sm:font-normal text-[var(--theme-text-muted)]">{meta}</span>}
                   </p>
                 )}
                 {/* Para quien compra en pozo esto es el argumento: va arriba,
@@ -427,16 +430,34 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
               </div>
             )}
             {(primary || secondary || briefUrl) && (
-              <div className="flex gap-2.5 flex-wrap items-center">
-                {primary && <Pill href={primary.href} arrow size="lg">{primary.label}</Pill>}
-                {secondary && <Pill href={secondary.href} variant="ghost" size="lg" className="bg-[var(--theme-bg)]">{secondary.label}</Pill>}
+              <div className="flex gap-2.5 flex-wrap items-center max-sm:w-full max-sm:grid max-sm:grid-cols-2 max-sm:gap-[12px] max-sm:[&>*:last-child:nth-child(2)]:col-span-2">
+                {primary && (
+                  <Pill
+                    href={primary.href}
+                    arrow
+                    size="lg"
+                    className="max-sm:col-span-2 max-sm:w-full max-sm:justify-between max-sm:h-[56px] max-sm:text-[16px] max-sm:[&>span:last-child]:w-11 max-sm:[&>span:last-child]:h-11"
+                  >
+                    {primary.label}
+                  </Pill>
+                )}
+                {secondary && (
+                  <Pill href={secondary.href} variant="ghost" size="lg" className="bg-[var(--theme-bg)] max-sm:bg-[var(--theme-surface)] max-sm:justify-center max-sm:px-3 max-sm:text-[15px]">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <svg className="sm:hidden shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <ellipse cx="12" cy="12" rx="9" ry="4" /><path d="M12 3v18" /><path d="M3 12c0 5 4 9 9 9" />
+                      </svg>
+                      {secondary.label}
+                    </span>
+                  </Pill>
+                )}
                 {/* Más callado que los botones: no compite con el CTA principal. */}
                 {briefUrl && (
                   <a
                     href={briefUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 h-[52px] px-2 text-sm sm:text-[15px] font-semibold text-[var(--theme-text)] underline-offset-4 decoration-1 hover:underline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--theme-accent)] rounded-full"
+                    className="inline-flex items-center gap-2 h-[52px] px-2 text-sm sm:text-[15px] font-semibold text-[var(--theme-text)] underline-offset-4 decoration-1 hover:underline max-sm:justify-center max-sm:px-3 max-sm:text-[14px] max-sm:whitespace-nowrap max-sm:border max-sm:border-[var(--theme-border)] max-sm:bg-[var(--theme-surface)] max-sm:hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--theme-accent)] rounded-full"
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" />
