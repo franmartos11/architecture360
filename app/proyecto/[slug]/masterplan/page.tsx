@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import AerialViewWrapper from '@/components/aerial/AerialViewWrapper';
 import { getSiteProject, getSiteProjectBySlug } from '@/data/project-repository';
 import { projectHasContent } from '@/lib/project-content';
+import { pickProject, AERIAL_FIELDS } from '@/lib/project-dto';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -35,5 +36,5 @@ export default async function ProjectMasterplanPage({ params }: PageProps) {
   // el mensaje de vacío ("Todavía no hay…") en vez de un 404.
   if (!view.isDraftPreview && !projectHasContent(project).facade) notFound();
 
-  return <AerialViewWrapper project={project} />;
+  return <AerialViewWrapper project={pickProject(project, AERIAL_FIELDS)} />;
 }

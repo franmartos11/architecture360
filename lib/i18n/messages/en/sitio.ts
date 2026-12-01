@@ -340,6 +340,10 @@ export const sitio: Record<keyof typeof es, string> = {
 
   // Páginas: metadata y textos
   'sitio.paginas.proyectoNoEncontrado': 'Project not found',
+  'sitio.error.titulo': 'Something went wrong',
+  'sitio.error.texto': 'We couldn’t load this page. It may be a temporary problem — please try again in a moment.',
+  'sitio.error.reintentar': 'Try again',
+  'sitio.error.inicio': 'Go to the project home',
   'sitio.paginas.descripcionConContexto': '{nombre} — {contexto}. Explore the project: units, amenities and location.',
   'sitio.paginas.descripcion': '{nombre}. Explore the project: units, amenities and location.',
 

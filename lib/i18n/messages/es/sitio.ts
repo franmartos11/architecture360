@@ -339,6 +339,10 @@ export const sitio = {
 
   // Páginas: metadata y textos
   'sitio.paginas.proyectoNoEncontrado': 'Proyecto no encontrado',
+  'sitio.error.titulo': 'Algo salió mal',
+  'sitio.error.texto': 'No pudimos cargar esta página. Puede ser un problema pasajero: probá de nuevo en un momento.',
+  'sitio.error.reintentar': 'Reintentar',
+  'sitio.error.inicio': 'Ir al inicio del proyecto',
   'sitio.paginas.descripcionConContexto': '{nombre} — {contexto}. Conocé el proyecto: unidades, espacios comunes y ubicación.',
   'sitio.paginas.descripcion': '{nombre}. Conocé el proyecto: unidades, espacios comunes y ubicación.',
 

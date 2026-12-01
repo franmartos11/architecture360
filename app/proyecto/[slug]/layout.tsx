@@ -15,6 +15,7 @@ import SiteTracker from '@/components/analytics/SiteTracker';
 import ChatWidgetLoader from '@/components/chat/ChatWidgetLoader';
 import HtmlLang from '@/components/i18n/HtmlLang';
 import { LocaleProvider } from '@/lib/i18n/client';
+import { diccionarioCliente } from '@/lib/i18n/diccionarios-servidor';
 import { getLocale } from '@/lib/i18n/server';
 import { intlLocale, type Locale } from '@/lib/i18n/locales';
 import { crearT, type T } from '@/lib/i18n/t';
@@ -82,7 +83,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
     : undefined;
 
   return (
-    <LocaleProvider locale={locale} disponibles={project.locales}>
+    <LocaleProvider locale={locale} disponibles={project.locales} mensajes={diccionarioCliente(locale)}>
     {!isDefaultLocale && <HtmlLang locale={locale} />}
     <ProjectBasePathProvider basePath={basePath}>
       <ProjectWhatsappProvider numero={project.whatsappNumber}>

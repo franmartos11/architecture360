@@ -2,6 +2,7 @@ import 'server-only';
 import { headers } from 'next/headers';
 import { DEFAULT_LOCALE, isLocale, LOCALE_HEADER, type Locale } from './locales';
 import { crearT, type T } from './t';
+import './diccionarios-servidor';
 
 /** Idioma de esta página pública (lo pone el proxy según la dirección). */
 export async function getLocale(): Promise<Locale> {

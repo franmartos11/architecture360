@@ -8,12 +8,13 @@ import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { poiCategoryLabel, PoiCategoryIcon } from '@/lib/poiCategories';
 import { POI_CATEGORY_COLORS } from '@/lib/poiCategoryColors';
 import type { ProjectTypeConfig } from '@/lib/project-types';
-import type { Project, PointOfInterest, PoiCategory } from '@/types';
+import type { PointOfInterest, PoiCategory } from '@/types';
 import { useLocale, useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
+import type { LocationProject } from '@/lib/project-dto';
 
 interface LocationViewProps {
-  project: Project;
+  project: LocationProject;
   typeConfig: ProjectTypeConfig;
 }
 

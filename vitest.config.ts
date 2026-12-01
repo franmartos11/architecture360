@@ -14,6 +14,8 @@ export default defineConfig({
     // un comentario `// @vitest-environment jsdom` al principio, en vez de
     // cambiar el default global (Vitest v4 sacó `environmentMatchGlobs`).
     environment: 'node',
+    // Registra los diccionarios de idioma, como instrumentation.ts en el servidor.
+    setupFiles: ['./vitest.setup.ts'],
     // .tsx también: los componentes de components/ui se prueban con RTL.
     include: ['**/*.test.ts', '**/*.test.tsx'],
     // .claude/worktrees son copias completas del repo: sin excluirlas Vitest

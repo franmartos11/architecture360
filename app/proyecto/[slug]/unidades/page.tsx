@@ -7,6 +7,7 @@ import UnitsListView from '@/components/units/UnitsListView';
 import { getProjectTypeConfig } from '@/lib/project-types';
 
 import { pluralize } from '@/lib/units';
+import { pickProject, UNITS_LIST_FIELDS } from '@/lib/project-dto';
 interface PageProps {
   params: Promise<{ slug: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -44,5 +45,5 @@ export default async function UnidadesPage({ params, searchParams }: PageProps) 
   ).toString();
 
   const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode, await getLocale());
-  return <UnitsListView project={project} initialQuery={initialQuery} typeConfig={typeConfig} />;
+  return <UnitsListView project={pickProject(project, UNITS_LIST_FIELDS)} initialQuery={initialQuery} typeConfig={typeConfig} />;
 }

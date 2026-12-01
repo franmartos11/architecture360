@@ -6,6 +6,7 @@ import { getSiteProject, getSiteProjectBySlug } from '@/data/project-repository'
 import LocationView from '@/components/location/LocationView';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { projectHasContent } from '@/lib/project-content';
+import { pickProject, LOCATION_FIELDS } from '@/lib/project-dto';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -36,5 +37,5 @@ export default async function UbicacionPage({ params }: PageProps) {
   if (!view.isDraftPreview && !projectHasContent(project).location) notFound();
 
   const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode, await getLocale());
-  return <LocationView project={project} typeConfig={typeConfig} />;
+  return <LocationView project={pickProject(project, LOCATION_FIELDS)} typeConfig={typeConfig} />;
 }

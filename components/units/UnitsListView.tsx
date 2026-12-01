@@ -18,10 +18,11 @@ import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import MobileUnitsList from './MobileUnitsList';
 import { filtersFromQuery, filtersToQuery, DEFAULT_UNIT_FILTERS, type UnitFilters } from '@/lib/unit-filters-url';
 import { findSimilarUnits } from '@/lib/similar-units';
-import type { Project, Unit, UnitCategory, UnitStatus, UnitType } from '@/types';
+import type { Unit, UnitCategory, UnitStatus, UnitType } from '@/types';
+import type { UnitsListProject } from '@/lib/project-dto';
 
 interface UnitsListViewProps {
-  project: Project;
+  project: UnitsListProject;
   initialQuery?: string;
   typeConfig: ProjectTypeConfig;
 }

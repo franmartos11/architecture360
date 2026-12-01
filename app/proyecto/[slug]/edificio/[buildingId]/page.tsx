@@ -70,7 +70,9 @@ export default async function BuildingPage({ params, searchParams }: PageProps) 
   return (
     <FloorPlanWrapper
       building={building}
-      units={project.units}
+      // Solo las de este edificio: el visor filtra todo por building.id, y
+      // mandarlas todas ponía el inventario entero en el HTML de cada edificio.
+      units={project.units.filter(u => u.buildingId === building.id)}
       projectSlug={slug}
       amenities={project.amenities}
       pointsOfInterest={project.pointsOfInterest}

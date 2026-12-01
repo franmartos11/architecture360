@@ -14,10 +14,11 @@ import { useLocale, useT } from '@/lib/i18n/client';
 import { intlLocale } from '@/lib/i18n/locales';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import type { T } from '@/lib/i18n/t';
-import type { Project, Amenity, Building } from '@/types';
+import type { Amenity, Building } from '@/types';
+import type { AmenitiesProject } from '@/lib/project-dto';
 
 interface AmenitiesViewProps {
-  project: Project;
+  project: AmenitiesProject;
   /** Preselecciona el filtro por torre, ej. al llegar desde la unidad de un edificio específico */
   initialBuildingFilter?: string;
   typeConfig: ProjectTypeConfig;

@@ -6,6 +6,7 @@ import { getSiteProject, getSiteProjectBySlug } from '@/data/project-repository'
 import AmenitiesView from '@/components/amenities/AmenitiesView';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { projectHasContent } from '@/lib/project-content';
+import { pickProject, AMENITIES_FIELDS } from '@/lib/project-dto';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -38,5 +39,5 @@ export default async function AmenitiesPage({ params, searchParams }: PageProps)
   if (!view.isDraftPreview && !projectHasContent(project).amenities) notFound();
 
   const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode, await getLocale());
-  return <AmenitiesView project={project} initialBuildingFilter={edificio} typeConfig={typeConfig} />;
+  return <AmenitiesView project={pickProject(project, AMENITIES_FIELDS)} initialBuildingFilter={edificio} typeConfig={typeConfig} />;
 }

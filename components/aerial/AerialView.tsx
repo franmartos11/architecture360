@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from '
 import { m as motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import Image, { getImageProps } from 'next/image';
-import type { Project, AerialSlide, AerialHotspot } from '@/types';
+import type { AerialSlide, AerialHotspot } from '@/types';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
@@ -14,6 +14,7 @@ import { pluralize } from '@/lib/units';
 import { useProjectNav } from '@/lib/project-nav-context';
 import { placePopover, type PopoverSide } from '@/lib/popover-placement';
 import { useLocale, useT } from '@/lib/i18n/client';
+import type { AerialProject } from '@/lib/project-dto';
 
 /** next/image: shimmer mientras carga la foto. */
 const BLUR = 'blur' as const;
@@ -26,7 +27,7 @@ const CARET: Partial<Record<PopoverSide, { className: string; eje: 'left' | 'top
   left: { className: '-translate-y-1/2 left-full border-y-8 border-y-transparent border-l-8 border-l-white', eje: 'top' },
 };
 interface AerialViewProps {
-  project: Project;
+  project: AerialProject;
 }
 
 // Celular parado: el mismo corte que la portada (ProjectHero) — desde 640px,
