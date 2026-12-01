@@ -439,6 +439,14 @@ export interface ThemeConfig {
   paymentPlanItems?: PaymentPlanStep[];
   paymentPlanNote?: string;
   highlightsItems?: HighlightItem[];
+  /**
+   * Foto de portada para el celular (vertical). La portada de siempre
+   * (masterplan_image) es horizontal y, a pantalla completa en un celular
+   * parado, se recorta y se estira ~3 veces. Opcional: sin esta, se usa la
+   * de siempre. Solo la usa el hero Inmersivo (los otros la muestran en una
+   * caja horizontal).
+   */
+  heroMobileImage?: string;
 }
 
 export interface CustomFont {

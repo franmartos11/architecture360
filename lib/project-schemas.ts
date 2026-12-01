@@ -66,6 +66,7 @@ export const themeConfigSchema = bounded(
     paymentPlanItems: z.array(paymentPlanStep).max(12).optional(),
     paymentPlanNote: z.string().max(500).optional(),
     highlightsItems: z.array(highlightItem).max(12).optional(),
+    heroMobileImage: safeUrl.optional(),
   }),
   20_000
 );

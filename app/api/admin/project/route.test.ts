@@ -700,4 +700,40 @@ describe('PATCH /api/admin/project: validación de los blobs JSON', () => {
     const sent = supabase.from.mock.results[0].value.update.mock.calls[0][0];
     expect(sent.theme_config).toEqual({ presetKey: 'natural', customColors: { bg: '#fafafa' } });
   });
+
+  it('la foto para celular se suma al tema guardado sin pisar lo demás', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [
+      { data: { theme_config: { presetKey: 'natural', faqItems: [{ q: 'a', a: 'b' }] } } },
+      { data: { id: 'project-1' } },
+    ] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', {
+      heroMobileImage: 'https://x.supabase.co/storage/v1/object/public/project-media/masterplan/celu.jpg',
+    }, { method: 'PATCH' }));
+
+    expect(res.status).toBe(200);
+    const update = supabase.from.mock.results.map(r => r.value.update.mock.calls[0]?.[0]).find(Boolean);
+    expect(update.theme_config).toEqual({
+      presetKey: 'natural',
+      faqItems: [{ q: 'a', a: 'b' }],
+      heroMobileImage: 'https://x.supabase.co/storage/v1/object/public/project-media/masterplan/celu.jpg',
+    });
+  });
+
+  it('la foto para celular vacía la saca del tema', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [
+      { data: { theme_config: { presetKey: 'natural', heroMobileImage: 'https://x.com/viejo.jpg' } } },
+      { data: { id: 'project-1' } },
+    ] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { heroMobileImage: '' }, { method: 'PATCH' }));
+
+    expect(res.status).toBe(200);
+    const update = supabase.from.mock.results.map(r => r.value.update.mock.calls[0]?.[0]).find(Boolean);
+    expect(update.theme_config).toEqual({ presetKey: 'natural' });
+  });
 });

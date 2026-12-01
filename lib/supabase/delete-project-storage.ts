@@ -7,7 +7,7 @@ interface TourNodeLike { imageUrl?: string | null }
 interface TourDataLike { nodes?: TourNodeLike[] | null }
 interface LevelLike { planImage?: string | null }
 interface BeforeAfterLike { beforeImage?: string | null; afterImage?: string | null }
-interface ThemeConfigLike { backgroundImageUrl?: string | null }
+interface ThemeConfigLike { backgroundImageUrl?: string | null; heroMobileImage?: string | null }
 interface FloorViewPhotoLike { url?: string | null }
 interface ConstructionUpdateLike { images?: unknown; video?: unknown }
 
@@ -65,6 +65,7 @@ export async function deleteProjectStorageFiles(supabase: SupabaseClient, projec
       urls.push(pair.beforeImage, pair.afterImage);
     }
     urls.push((project.theme_config as ThemeConfigLike | null)?.backgroundImageUrl);
+    urls.push((project.theme_config as ThemeConfigLike | null)?.heroMobileImage);
     collectFromTourData(project.common_areas_tour as TourDataLike | null, urls);
     collectFromConstructionProgress(project.construction_progress, urls);
   }

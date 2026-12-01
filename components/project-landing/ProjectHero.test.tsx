@@ -35,3 +35,25 @@ describe('ProjectHero: brief', () => {
     expect(screen.queryByRole('link', { name: /brief/i })).toBeNull();
   });
 });
+
+describe('ProjectHero: foto para celular', () => {
+  it('con foto para celular: <picture> con la de siempre desde sm y la vertical por defecto', () => {
+    const { container } = render(<MotionProvider><ProjectHero name="Torre" image="/hero.jpg" imageMobile="/hero-celu.jpg" /></MotionProvider>);
+    const source = container.querySelector('picture source');
+    expect(source?.getAttribute('media')).toBe('(min-width: 640px)');
+    expect(source?.getAttribute('srcset')).toContain('hero.jpg');
+    expect(container.querySelector('picture img')?.getAttribute('srcset')).toContain('hero-celu.jpg');
+  });
+
+  it('sin foto para celular: una sola imagen, sin <picture>', () => {
+    const { container } = render(<MotionProvider><ProjectHero name="Torre" image="/hero.jpg" /></MotionProvider>);
+    expect(container.querySelector('picture')).toBeNull();
+    expect(container.querySelector('header img')?.getAttribute('srcset')).toContain('hero.jpg');
+  });
+
+  it('los heros Comercial y Editorial no la usan (muestran la foto en una caja horizontal)', () => {
+    const { container } = render(<MotionProvider><ProjectHero variant="comercial" name="Torre" image="/hero.jpg" imageMobile="/hero-celu.jpg" /></MotionProvider>);
+    expect(container.querySelector('picture')).toBeNull();
+    expect(container.innerHTML).not.toContain('hero-celu');
+  });
+});

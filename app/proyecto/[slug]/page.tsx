@@ -115,6 +115,7 @@ export default async function ProjectLandingPage({ params }: PageProps) {
         badge={heroBadge}
         name={project.name}
         image={heroImage}
+        imageMobile={project.themeConfig?.heroMobileImage || undefined}
         tagline={project.tagline || (typeConfig.saleMode === 'venta' ? t('sitio.portada.taglinePorDefecto') : undefined)}
         meta={heroMetaLine || undefined}
         // Sin fachada cargada no hay botón a /masterplan (daría 404).

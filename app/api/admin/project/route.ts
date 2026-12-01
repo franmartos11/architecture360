@@ -46,6 +46,11 @@ const projectPatchSchema = z.object({
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   masterplanImage: safeUrl.nullable().optional(),
+  // Portada para el celular: vive dentro de theme_config, pero se manda
+  // aparte y se mezcla acá con lo guardado para no pisar colores, FAQ, etc.
+  // (las pantallas que la cargan no tienen el theme_config a mano).
+  // '' o null = sacarla.
+  heroMobileImage: z.union([safeUrl, z.literal('')]).nullable().optional(),
   briefPdfUrl: safeUrl.nullable().optional(),
   commonAreasTour: commonAreasTourSchema.optional(),
   tourOrientationDegrees: z.number().min(0).max(360).nullable().optional(),
@@ -211,6 +216,16 @@ export async function PATCH(request: Request) {
   if (body.tagline !== undefined) updates.tagline = sanitizeText(body.tagline, 300);
   if (body.sectionConfig !== undefined) updates.section_config = body.sectionConfig;
   if (body.themeConfig !== undefined) updates.theme_config = body.themeConfig;
+  if (body.heroMobileImage !== undefined) {
+    let base = body.themeConfig;
+    if (base === undefined) {
+      const { data: row } = await supabase.from('projects').select('theme_config').eq('id', projectId).maybeSingle();
+      base = (row?.theme_config ?? {}) as typeof base;
+    }
+    const resto: Record<string, unknown> = { ...(base ?? {}) };
+    delete resto.heroMobileImage;
+    updates.theme_config = body.heroMobileImage ? { ...resto, heroMobileImage: body.heroMobileImage } : resto;
+  }
   if (body.location !== undefined) updates.location = sanitizeText(body.location, 300);
   // Pin del proyecto: los tiempos de viaje de los puntos de interés se
   // miden desde acá, así que si se mueve hay que recalcularlos (ver abajo).

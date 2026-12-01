@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import ImageUploader from '@/components/admin/ImageUploader';
+import PortadaCelularUploader from '@/components/admin/PortadaCelularUploader';
 import { EditorSkeleton } from '@/components/admin/PanelSkeletons';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useActiveProjectId, withActiveProject } from '@/lib/active-project-context';
@@ -15,6 +16,8 @@ interface PortadaForm {
   tagline: string;
   location: string;
   masterplan_image: string;
+  /** theme_config.heroMobileImage — se manda aparte y el servidor la mezcla. */
+  hero_mobile_image: string;
 }
 
 // Nombre, bajada y ubicación del hero + su imagen de fondo — autocontenido
@@ -40,6 +43,7 @@ export default function PortadaEditor({ onSaved }: { onSaved: () => void }) {
           tagline: p.tagline ?? '',
           location: p.location ?? '',
           masterplan_image: p.masterplan_image ?? '',
+          hero_mobile_image: p.theme_config?.heroMobileImage ?? '',
         });
         setLoading(false);
       })
@@ -58,6 +62,7 @@ export default function PortadaEditor({ onSaved }: { onSaved: () => void }) {
         tagline: form.tagline,
         location: form.location,
         masterplanImage: form.masterplan_image,
+        heroMobileImage: form.hero_mobile_image,
       }),
     });
     setSaving(false);
@@ -88,6 +93,11 @@ export default function PortadaEditor({ onSaved }: { onSaved: () => void }) {
         value={form.masterplan_image}
         onChange={url => setForm({ ...form, masterplan_image: url })}
         folder="masterplan"
+      />
+
+      <PortadaCelularUploader
+        initialValue={form.hero_mobile_image}
+        onChange={url => setForm(f => (f ? { ...f, hero_mobile_image: url } : f))}
       />
 
       <div className="pt-4 border-t border-gray-100 flex items-center justify-end">

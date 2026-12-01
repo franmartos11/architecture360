@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, useId } from 'react';
-import Image from 'next/image';
+import Image, { getImageProps } from 'next/image';
 import { m, useScroll, useTransform, useReducedMotion, transform, type MotionValue } from 'framer-motion';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { EASE_OUT } from '@/lib/motion';
@@ -16,6 +16,11 @@ const BLUR = 'blur' as const;
 interface ProjectHeroProps {
   name: string;
   image: string;
+  /**
+   * Foto vertical para el celular (theme_config.heroMobileImage). Solo la usa
+   * el hero Inmersivo; sin esta, el celular recorta `image`.
+   */
+  imageMobile?: string;
   /** Variante de diseño (de lib/web-templates.ts). Por defecto "inmersiva". */
   variant?: WebTemplateKey;
   /** Chip corto arriba del título en las variantes Comercial y Editorial. */
@@ -44,10 +49,13 @@ const VB_W = 1600;
 const VB_H = 900;
 const MAX_TEXT_W = 1480;
 // Fondo de la máscara (en unidades del lienzo): desborda el SVG para tapar
-// toda la pantalla. Tiene que sobrar aun cuando el nombre queda chico (celular
-// apaisado: el SVG mide ~100px de alto y una unidad vale ~0,1px).
-const BG = 40000;
-const BG_RECT = { x: -BG, y: -BG, width: VB_W + 2 * BG, height: VB_H + 2 * BG };
+// toda la pantalla. Se calcula con el tamaño real (ver bgUnits): tiene que
+// alcanzar aun cuando el nombre queda chico (celular apaisado: una unidad
+// vale ~0,1px), pero NO puede ser enorme fijo — Safari dibuja la máscara en
+// un lienzo de ese tamaño, lo achica al pasarse de su límite y la foto
+// adentro de las letras sale pixelada (pasó con ±40000).
+const BG_DEFAULT = 3000;
+const bgRect = (bg: number) => ({ x: -bg, y: -bg, width: VB_W + 2 * bg, height: VB_H + 2 * bg });
 
 // Divide un nombre largo en renglones parejos. "Torre I" queda en uno;
 // "Residencial Los Álamos" en dos. En la PC no más de dos: las letras
@@ -286,7 +294,7 @@ function EditorialHero({ name, image, badge, tagline, meta, primary, secondary, 
   );
 }
 
-function InmersivaHero({ name, image, tagline, meta, primary, secondary, progress, briefUrl, previewCompact = false }: ProjectHeroProps) {
+function InmersivaHero({ name, image, imageMobile, tagline, meta, primary, secondary, progress, briefUrl, previewCompact = false }: ProjectHeroProps) {
   const ref = useRef<HTMLElement>(null);
   const textRef = useRef<SVGTextElement>(null);
   const maskId = `hero-mask-${useId().replace(/:/g, '')}`;
@@ -331,6 +339,29 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
   const pad = 40;
   const viewBox = `${VB_W / 2 - textW / 2 - pad} 0 ${textW + pad * 2} ${VB_H}`;
 
+  // Unidades del lienzo que hacen falta para tapar la pantalla entera desde
+  // la caja del SVG: el lado más largo de la pantalla en px, pasado a
+  // unidades con la escala de `meet`, con un 20% de margen.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [bg, setBg] = useState(BG_DEFAULT);
+  useLayoutEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const medir = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h) return;
+      const pxPorUnidad = Math.min(w / (textW + pad * 2), h / VB_H);
+      const lado = Math.max(window.innerWidth, window.innerHeight);
+      setBg(Math.ceil((lado / pxPorUnidad) * 1.2 / 500) * 500);
+    };
+    medir();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(medir) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', medir);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', medir); };
+  }, [textW]);
+  const BG_RECT = bgRect(bg);
+
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] });
   // Arranca con el nombre (la foto adentro de las letras) y al scrollear las
   // letras crecen y se desvanecen hasta dejar la foto entera. El tramo final
@@ -352,16 +383,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
     <header ref={ref} className={`relative ${previewCompact ? 'h-[660px]' : reduce ? 'h-[100svh]' : 'h-[230svh]'}`}>
       <div className={`${previewCompact ? 'relative h-full' : 'sticky top-0 h-[100svh]'} flex flex-col overflow-hidden bg-[var(--theme-bg)]`}>
         <m.div className="absolute inset-0" style={reduce ? undefined : { scale: photoScale }}>
-          <Image
-            src={image}
-            alt={t('sitio.hero.render', { nombre: name })}
-            fill
-            sizes="100vw"
-            placeholder={BLUR}
-            blurDataURL={shimmerDataUrl(1920, 1080)}
-            className="object-cover object-[50%_45%]"
-            priority
-          />
+          <HeroFoto image={image} imageMobile={imageMobile} alt={t('sitio.hero.render', { nombre: name })} />
         </m.div>
 
         {/* El nombre ocupa solo el alto que queda entre el header fijo (72px)
@@ -371,6 +393,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
             tapando toda la pantalla. */}
         <div className="relative flex-1 min-h-0 mt-[72px]">
         <m.svg
+          ref={svgRef}
           viewBox={viewBox}
           preserveAspectRatio="xMidYMid meet"
           aria-hidden="true"
@@ -471,6 +494,37 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
         </m.div>
       </div>
     </header>
+  );
+}
+
+// Foto de fondo del hero Inmersivo. Con foto para celular, un <picture>:
+// el celular parado baja la vertical y desde sm (incluido el celular
+// apaisado) la de siempre — cada uno descarga solo la suya. Sin foto para
+// celular, el <Image> de siempre.
+function HeroFoto({ image, imageMobile, alt }: { image: string; imageMobile?: string; alt: string }) {
+  if (!imageMobile) {
+    return (
+      <Image
+        src={image}
+        alt={alt}
+        fill
+        sizes="100vw"
+        placeholder={BLUR}
+        blurDataURL={shimmerDataUrl(1920, 1080)}
+        className="object-cover object-[50%_45%]"
+        priority
+      />
+    );
+  }
+  const comun = { alt, fill: true, sizes: '100vw', priority: true } as const;
+  const { props: { srcSet: srcSetPc } } = getImageProps({ ...comun, src: image });
+  const { props: { srcSet: srcSetCelu, ...resto } } = getImageProps({ ...comun, src: imageMobile });
+  return (
+    <picture>
+      <source media="(min-width: 640px)" srcSet={srcSetPc} sizes="100vw" />
+      {/* Art direction con getImageProps, como en las docs de next/image. */}
+      <img {...resto} srcSet={srcSetCelu} alt={alt} className="object-cover object-center sm:object-[50%_45%]" />
+    </picture>
   );
 }
 
