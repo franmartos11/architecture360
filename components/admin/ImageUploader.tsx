@@ -23,6 +23,13 @@ interface ImageUploaderProps {
    * resolución completa. Para fotos de celular (avance de obra) conviene.
    */
   compress?: boolean;
+  /**
+   * Ancho mínimo recomendado (px). Si la foto es más chica se sube igual,
+   * con un aviso. Por defecto 2400 para la portada (carpeta «masterplan»):
+   * en el hero ocupa la pantalla entera y, en un celular vertical, una de
+   * 1600 px se estira ~3 veces y se ve borrosa.
+   */
+  minWidth?: number;
 }
 
 // Subida de imagen a Supabase Storage con drag&drop, más un campo de
@@ -35,6 +42,7 @@ export default function ImageUploader({
   label,
   onUploadingChange,
   compress = folder !== 'tours' && folder !== 'floorplans',
+  minWidth = folder === 'masterplan' ? 2400 : undefined,
 }: ImageUploaderProps) {
   const [uploading, setUploading] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
@@ -62,6 +70,12 @@ export default function ImageUploader({
       if (prepared.warning) setWarning(prepared.warning);
     } else if (compress) {
       toUpload = await compressImage(file);
+    }
+    if (minWidth && folder !== 'tours') {
+      const ancho = await anchoDe(file);
+      if (ancho && ancho < minWidth) {
+        setWarning(`La imagen mide ${ancho} px de ancho: en celulares se va a ver borrosa. Conviene una de ${minWidth} px o más.`);
+      }
     }
     const result = await uploadViaSignedUrl<{ url: string }>(
       '/api/admin/upload',
@@ -182,4 +196,17 @@ export default function ImageUploader({
       </div>
     </div>
   );
+}
+
+// Ancho real de la foto (null si el navegador no la puede decodificar).
+async function anchoDe(file: File): Promise<number | null> {
+  if (typeof createImageBitmap !== 'function') return null;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const w = bitmap.width;
+    bitmap.close();
+    return w;
+  } catch {
+    return null;
+  }
 }

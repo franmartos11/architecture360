@@ -49,10 +49,12 @@ const MAX_TEXT_W = 1480;
 const BG = 40000;
 const BG_RECT = { x: -BG, y: -BG, width: VB_W + 2 * BG, height: VB_H + 2 * BG };
 
-// Divide un nombre largo en dos renglones parejos. "Torre I" queda en uno;
-// "Residencial Los Álamos" en dos. Más de dos no: las letras quedarían tan
-// finas que la foto ya no se lee adentro.
-function splitName(name: string): string[] {
+// Divide un nombre largo en renglones parejos. "Torre I" queda en uno;
+// "Residencial Los Álamos" en dos. En la PC no más de dos: las letras
+// quedarían tan finas que la foto ya no se lee adentro. En un celular
+// vertical es al revés — el ancho es el límite, y con renglones más cortos
+// las letras salen MÁS grandes —, así que ahí un nombre largo va en tres.
+function splitName(name: string, vertical = false): string[] {
   const words = name.trim().split(/\s+/);
   if (name.length <= 12 || words.length < 2) return [name.trim()];
   let best = [name, ''];
@@ -63,7 +65,17 @@ function splitName(name: string): string[] {
     const diff = Math.abs(a.length - b.length);
     if (diff < bestDiff) { bestDiff = diff; best = [a, b]; }
   }
-  return best;
+  if (!vertical || words.length < 3 || Math.max(...best.map(l => l.length)) <= 12) return best;
+  let best3 = best;
+  let longest = Math.max(...best.map(l => l.length));
+  for (let i = 1; i < words.length - 1; i++) {
+    for (let j = i + 1; j < words.length; j++) {
+      const l3 = [words.slice(0, i), words.slice(i, j), words.slice(j)].map(w => w.join(' '));
+      const max = Math.max(...l3.map(l => l.length));
+      if (max < longest) { longest = max; best3 = l3; }
+    }
+  }
+  return best3;
 }
 
 // Tamaño estimado antes de medir (SSR y primer frame): ~0.56em por letra
@@ -281,7 +293,18 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
   const reduce = useReducedMotion();
   const t = useT();
 
-  const lines = splitName(name);
+  // Celular vertical: se sabe recién en el navegador (el HTML del servidor
+  // sale con la versión de PC y se corrige antes de pintar).
+  const [vertical, setVertical] = useState(false);
+  useLayoutEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px) and (orientation: portrait)');
+    const sync = () => setVertical(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  const lines = splitName(name, vertical && !previewCompact);
   const [fontSize, setFontSize] = useState(() => estimateFontSize(lines));
 
   // Ajuste fino con la tipografía real del tema (cada desarrolladora elige
@@ -295,7 +318,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
     };
     fit();
     document.fonts?.ready.then(fit).catch(() => {});
-  }, [name, lines.length]);
+  }, [name, lines.length, vertical]);
 
   // Recorte horizontal del lienzo al ancho real del texto: en pantallas
   // verticales (mobile) `meet` queda limitado por el ancho, y sin esto el
@@ -304,7 +327,7 @@ function InmersivaHero({ name, image, tagline, meta, primary, secondary, progres
   useLayoutEffect(() => {
     const w = textRef.current?.getBBox().width ?? 0;
     if (w > 0) setTextW(Math.min(MAX_TEXT_W, w));
-  }, [fontSize]);
+  }, [fontSize, lines.length, vertical]);
   const pad = 40;
   const viewBox = `${VB_W / 2 - textW / 2 - pad} 0 ${textW + pad * 2} ${VB_H}`;
 

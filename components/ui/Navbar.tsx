@@ -43,9 +43,10 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
   // En la ficha de una unidad, "Unidades" también es la sección activa.
   const unitsActive = isActive(hrefs.units) || /\/unidad\/[^/]+\/?$/.test(pathname);
 
-  // Como la barra de aspasoftware.com: en la portada arranca transparente
-  // (texto con el color del tema, sobre el fondo del hero) y al scrollear se
-  // oscurece con vidrio esmerilado. En el resto de las páginas va siempre
+  // En la portada arranca transparente (texto con el color del tema, sobre
+  // el fondo del hero) y al scrollear toma vidrio esmerilado del color de
+  // fondo del tema: antes se oscurecía y el cambio a gris oscuro se notaba
+  // mucho sobre las secciones claras. En el resto de las páginas va siempre
   // oscura: hay vistas (360, masterplan) que pasan por debajo de la barra.
   const onHome = isActive(hrefs.home);
   const [scrolled, setScrolled] = useState(false);
@@ -63,8 +64,8 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
   // Color del contenido de la barra. Solo la barra lo usa (no el menú ni el
   // modal de contacto, que tienen su propio fondo oscuro).
   const navVars = {
-    '--nav-fg': clear ? 'var(--theme-text)' : 'var(--theme-text-on-dark)',
-    '--nav-fg-muted': clear ? 'var(--theme-text-muted)' : 'var(--theme-text-on-dark-muted)',
+    '--nav-fg': onHome ? 'var(--theme-text)' : 'var(--theme-text-on-dark)',
+    '--nav-fg-muted': onHome ? 'var(--theme-text-muted)' : 'var(--theme-text-on-dark-muted)',
   } as React.CSSProperties;
 
   // Volver (barra mínima): en todas las páginas menos la portada y la ficha
@@ -101,7 +102,9 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
         className={`absolute inset-0 -z-10 border-b transition-[background-color,border-color,backdrop-filter] duration-500 ${
           clear
             ? 'bg-transparent border-transparent'
-            : 'bg-[var(--theme-bg-alt)]/[.86] backdrop-blur-[24px] backdrop-saturate-[1.6] border-white/[.08]'
+            : onHome
+              ? 'bg-[var(--theme-bg)]/[.86] backdrop-blur-[24px] backdrop-saturate-[1.6] border-[var(--theme-border)]'
+              : 'bg-[var(--theme-bg-alt)]/[.86] backdrop-blur-[24px] backdrop-saturate-[1.6] border-white/[.08]'
         }`}
       />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
