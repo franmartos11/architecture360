@@ -8,10 +8,15 @@ import { REVEAL_BOOT, REVEAL_SCRIPT } from '@/lib/reveal-script';
 import { siteUrl } from '@/lib/site-url';
 
 // Fuentes auto-hosteadas desde app/fonts (no se bajan de Google en el build).
+// Sin preload (ni esta ni Archivo): el layout raíz envuelve también el
+// sitio de cada proyecto, que no las usa, y precargarlas ahí le quitaba
+// ancho de banda al CSS del primer dibujo. Donde se usan, el navegador las
+// pide al aplicar el estilo.
 const inter = localFont({
   src: "./fonts/inter.woff2",
   variable: "--font-inter",
   weight: "300 800",
+  preload: false,
 });
 
 // Tipografía de marca de Atrium (landing, auth, red social) — se expone acá
@@ -22,6 +27,7 @@ const archivo = localFont({
   src: "./fonts/archivo.woff2",
   variable: "--font-archivo",
   weight: "500 900",
+  preload: false,
 });
 
 const SITE_URL = siteUrl();

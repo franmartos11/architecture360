@@ -52,10 +52,18 @@ export async function POST(request: Request) {
     // silencio, no un error: "leads" no tiene policy de SELECT para
     // anon a propósito (para que nadie lea leads ajenos desde el
     // navegador), así que el conteo necesita el cliente de service-role.
-    const limited = await rateLimitOrRespond(
-      { key: `leads:ip:${ip}`, windowSeconds: RATE_LIMIT_WINDOW_SECONDS, max: RATE_LIMIT_MAX_LEADS },
-      'Demasiados envíos seguidos — esperá unos minutos e intentá de nuevo.'
-    );
+    // Si el control mismo falla (base o RPC caída), el lead se guarda igual:
+    // perder una consulta real cuesta más que dejar pasar algún spam. El
+    // resto de las rutas sigue fallando cerrado (ver lib/rate-limit.ts).
+    let limited: Response | null = null;
+    try {
+      limited = await rateLimitOrRespond(
+        { key: `leads:ip:${ip}`, windowSeconds: RATE_LIMIT_WINDOW_SECONDS, max: RATE_LIMIT_MAX_LEADS },
+        'Demasiados envíos seguidos — esperá unos minutos e intentá de nuevo.'
+      );
+    } catch (err) {
+      console.error('[leads] falló el rate limit; el lead se guarda igual', err);
+    }
     if (limited) return limited;
   }
 

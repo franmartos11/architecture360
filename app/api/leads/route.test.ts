@@ -63,6 +63,33 @@ describe('POST /api/leads', () => {
     expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'dueño@example.com', subject: expect.stringContaining('Torre del Mar') }));
   });
 
+  it('si el rate limit falla (base caída), el lead se guarda igual', async () => {
+    vi.mocked(rateLimitOrRespond).mockRejectedValue(new Error('rate limit: timeout'));
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(createClient).mockResolvedValue(mockSupabase({ results: [{ data: null }] }) as never);
+    const admin = mockSupabase({ results: [{ error: null }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+
+    const res = await POST(req(VALID_BODY, { 'x-forwarded-for': '1.2.3.4' }));
+
+    expect(res.status).toBe(200);
+    expect(admin.from).toHaveBeenCalledWith('leads');
+    expect(errorLog).toHaveBeenCalled();
+    errorLog.mockRestore();
+  });
+
+  it('pasado el límite: 429 y no guarda', async () => {
+    vi.mocked(rateLimitOrRespond).mockResolvedValue(new Response(null, { status: 429 }) as never);
+    const admin = mockSupabase({ results: [] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    vi.mocked(createClient).mockResolvedValue(mockSupabase({ results: [] }) as never);
+
+    const res = await POST(req(VALID_BODY, { 'x-forwarded-for': '1.2.3.4' }));
+
+    expect(res.status).toBe(429);
+    expect(admin.from).not.toHaveBeenCalledWith('leads');
+  });
+
   it.each([
     ['sin casilla: wants_updates false', {}, false],
     ['casilla marcada: wants_updates true', { wantsUpdates: true }, true],
