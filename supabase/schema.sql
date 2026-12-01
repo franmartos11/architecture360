@@ -615,6 +615,11 @@ create table if not exists aerial_slides (
 
 -- Para bases que ya tenían aerial_slides creada antes de que existiera video_url.
 alter table aerial_slides add column if not exists video_url text;
+-- Foto aparte para el celular (vertical, opcional). En el celular parado la
+-- fachada ocupa la pantalla y la foto horizontal se recorta: con esta, el
+-- celular baja la vertical y usa sus propias siluetas (aerial_hotspots con
+-- variant = 'mobile').
+alter table aerial_slides add column if not exists mobile_image_url text;
 
 create table if not exists aerial_hotspots (
   id uuid primary key default gen_random_uuid(),
@@ -628,6 +633,13 @@ create table if not exists aerial_hotspots (
 -- Para bases que ya tenían aerial_hotspots creada antes de que existiera
 -- la columna polygon (el CREATE TABLE de arriba no la agrega retroactivamente).
 alter table aerial_hotspots add column if not exists polygon jsonb;
+
+-- Cada torre se marca aparte en la foto de computadora ('desktop', la de
+-- siempre) y en la del celular ('mobile', sobre aerial_slides.mobile_image_url):
+-- son fotos distintas, así que las siluetas y los pines también.
+alter table aerial_hotspots add column if not exists variant text not null default 'desktop';
+alter table aerial_hotspots drop constraint if exists aerial_hotspots_variant_check;
+alter table aerial_hotspots add constraint aerial_hotspots_variant_check check (variant in ('desktop', 'mobile'));
 
 -- ─── Amenities (pileta, gym, SUM, etc.) ──────────────────────────────
 -- building_id nulo = amenity de todo el complejo; con valor = exclusiva

@@ -37,6 +37,9 @@ export async function POST(request: Request) {
       x: body.x,
       y: body.y,
       polygon: body.polygon ?? null,
+      // Solo las del celular llevan variant: las de siempre usan el default
+      // de la columna (y siguen andando en una base sin actualizar).
+      ...(body.variant === 'mobile' ? { variant: 'mobile' } : {}),
     })
     .select()
     .single();

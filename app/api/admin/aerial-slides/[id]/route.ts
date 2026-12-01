@@ -23,6 +23,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const updates: Record<string, unknown> = {};
   if (body.imageUrl !== undefined) updates.image_url = body.imageUrl;
   if (body.videoUrl !== undefined) updates.video_url = body.videoUrl || null;
+  if (body.mobileImageUrl !== undefined) updates.mobile_image_url = body.mobileImageUrl || null;
   if (body.label !== undefined) updates.label = sanitizeText(body.label, 150);
   if (body.sortOrder !== undefined) updates.sort_order = body.sortOrder;
 

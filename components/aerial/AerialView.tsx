@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { m as motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
+import Image, { getImageProps } from 'next/image';
 import type { Project, AerialSlide, AerialHotspot } from '@/types';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
@@ -27,6 +27,21 @@ const CARET: Partial<Record<PopoverSide, { className: string; eje: 'left' | 'top
 };
 interface AerialViewProps {
   project: Project;
+}
+
+// Celular parado: el mismo corte que la portada (ProjectHero) — desde 640px,
+// incluido el celular apaisado, va la foto de siempre. En el servidor no se
+// sabe: arranca como computadora y se corrige al hidratar (el <picture> de
+// abajo igual baja la foto correcta desde el principio).
+const MOBILE_QUERY = '(max-width: 639px)';
+const mobileMql = () => (typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_QUERY) : null);
+function subscribeMobile(onChange: () => void) {
+  const mql = mobileMql();
+  mql?.addEventListener('change', onChange);
+  return () => mql?.removeEventListener('change', onChange);
+}
+function useIsMobile() {
+  return useSyncExternalStore(subscribeMobile, () => mobileMql()?.matches ?? false, () => false);
 }
 
 export default function AerialView({ project }: AerialViewProps) {
@@ -75,6 +90,12 @@ export default function AerialView({ project }: AerialViewProps) {
       : [];
 
   const slide: AerialSlide | undefined = slides[currentSlide];
+
+  // Con foto para celular, el celular parado la muestra (en vez de la de
+  // siempre y del video) con sus propias siluetas, marcadas aparte sobre ella.
+  const isMobile = useIsMobile();
+  const useMobilePhoto = isMobile && !!slide?.mobileImageUrl;
+  const hotspots = slide ? (useMobilePhoto ? slide.mobileHotspots ?? [] : slide.hotspots) : [];
 
   const building = activeHotspot
     ? project.buildings.find(b => b.id === activeHotspot.buildingId)
@@ -169,6 +190,15 @@ export default function AerialView({ project }: AerialViewProps) {
     setPrevSlideForReset(currentSlide);
     setMediaLoaded(false);
     setAnimationDone(false);
+    setHoveredBuildingId(null);
+  }
+  // Pasar de la foto de siempre a la del celular (o al revés: girar el
+  // teléfono) cambia la foto y las marcas: la tarjeta abierta queda colgada
+  // de un pin que ya no está.
+  const [prevMobilePhoto, setPrevMobilePhoto] = useState(useMobilePhoto);
+  if (useMobilePhoto !== prevMobilePhoto) {
+    setPrevMobilePhoto(useMobilePhoto);
+    setActiveHotspot(null);
     setHoveredBuildingId(null);
   }
 
@@ -281,7 +311,7 @@ export default function AerialView({ project }: AerialViewProps) {
             }
           }}
         >
-          {slide.videoUrl ? (
+          {slide.videoUrl && !useMobilePhoto ? (
             <video
               key={slide.videoUrl}
               ref={attachVideo}
@@ -293,6 +323,13 @@ export default function AerialView({ project }: AerialViewProps) {
               loop
               playsInline
               onLoadedMetadata={handleVideoLoad}
+            />
+          ) : slide.mobileImageUrl ? (
+            <SlideFoto
+              image={slide.imageUrl}
+              imageMobile={slide.mobileImageUrl}
+              alt={slide.label}
+              onLoad={handleImageLoad}
             />
           ) : (
             <Image
@@ -318,14 +355,14 @@ export default function AerialView({ project }: AerialViewProps) {
           para que se comporte igual en mouse y en touch: en celular no
           existe "hover" real, así que si dependiera de :hover el
           resaltado queda pegado de forma inconsistente después de tocar. */}
-      {slide.hotspots.some(h => h.polygon && h.polygon.length > 0) && (
+      {hotspots.some(h => h.polygon && h.polygon.length > 0) && (
         <svg
           className="absolute inset-0 w-full h-full z-10"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           style={{ pointerEvents: isReady ? 'auto' : 'none' }}
         >
-          {slide.hotspots.filter(h => h.polygon && h.polygon.length > 0).map(hotspot => {
+          {hotspots.filter(h => h.polygon && h.polygon.length > 0).map(hotspot => {
             const isActive = activeHotspot?.buildingId === hotspot.buildingId;
             const isHovered = isReady && hoveredBuildingId === hotspot.buildingId;
             return (
@@ -353,7 +390,7 @@ export default function AerialView({ project }: AerialViewProps) {
       )}
 
       {/* ── Building hotspots ──────────────────────────────────── */}
-      {slide.hotspots.map(hotspot => {
+      {hotspots.map(hotspot => {
         const b = project.buildings.find(b => b.id === hotspot.buildingId);
         const isActive = activeHotspot?.buildingId === hotspot.buildingId;
         const pos = mapPoint(hotspot.x, hotspot.y);
@@ -580,6 +617,27 @@ export default function AerialView({ project }: AerialViewProps) {
       </div>
       )}
     </div>
+  );
+}
+
+// Foto de una vista con versión para celular: un <picture>, como la portada
+// (ProjectHero) — el celular parado baja la vertical y desde 640px la de
+// siempre; cada uno descarga solo la suya. onLoad avisa el tamaño de la que
+// quedó, que es con el que se ubican las siluetas.
+function SlideFoto({ image, imageMobile, alt, onLoad }: {
+  image: string;
+  imageMobile: string;
+  alt: string;
+  onLoad: (e: React.SyntheticEvent<HTMLImageElement>) => void;
+}) {
+  const comun = { alt, fill: true, sizes: '100vw', priority: true } as const;
+  const { props: { srcSet: srcSetPc } } = getImageProps({ ...comun, src: image });
+  const { props: { srcSet: srcSetCelu, ...resto } } = getImageProps({ ...comun, src: imageMobile });
+  return (
+    <picture>
+      <source media="(min-width: 640px)" srcSet={srcSetPc} sizes="100vw" />
+      <img {...resto} srcSet={srcSetCelu} alt={alt} className="object-cover" draggable={false} onLoad={onLoad} />
+    </picture>
   );
 }
 

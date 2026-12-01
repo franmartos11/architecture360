@@ -88,6 +88,14 @@ export interface AerialSlide {
   videoUrl?: string; // opcional — si está, se reproduce en loop en vez de la foto fija
   label: string; // e.g. "Vista Norte"
   hotspots: AerialHotspot[];
+  /**
+   * Foto vertical para el celular parado (opcional). Con esta, el celular la
+   * muestra en vez de la de siempre (y en vez del video) y usa
+   * `mobileHotspots`, marcados aparte sobre ella.
+   */
+  mobileImageUrl?: string;
+  /** Siluetas y pines sobre `mobileImageUrl`. */
+  mobileHotspots?: AerialHotspot[];
 }
 
 // ─── Unit dot on a floor plan ──────────────────────────────────────

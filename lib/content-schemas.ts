@@ -11,6 +11,7 @@ import { finite, nullable, safeUrl, polygon, idString } from '@/lib/schema-parts
 const aerialSlideFields = {
   imageUrl: safeUrl,
   videoUrl: nullable(safeUrl), // '' se guarda como null (la ruta lo normaliza)
+  mobileImageUrl: nullable(safeUrl), // foto para el celular; '' o null la saca
   label: z.string().max(500),
   sortOrder: finite(-1_000_000, 1_000_000),
 };
@@ -28,6 +29,8 @@ const hotspotFields = {
   x: finite(-1000, 1000),
   y: finite(-1000, 1000),
   polygon: nullable(polygon),
+  /** En qué foto: la de siempre ('desktop', por defecto) o la del celular. */
+  variant: z.enum(['desktop', 'mobile']),
 };
 
 /** POST /api/admin/aerial-hotspots. */
@@ -37,6 +40,7 @@ export const aerialHotspotCreateSchema = z.object({
   x: hotspotFields.x,
   y: hotspotFields.y,
   polygon: hotspotFields.polygon.optional(),
+  variant: hotspotFields.variant.optional(),
 });
 /** PATCH /api/admin/aerial-hotspots/[id]. */
 export const aerialHotspotPatchSchema = z.object({

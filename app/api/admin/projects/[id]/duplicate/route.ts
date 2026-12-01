@@ -155,6 +155,7 @@ async function copyProjectContent(supabase: SupabaseClient, sourceProjectId: str
       .from('aerial_slides')
       .insert(slides.map(s => ({
         project_id: newProjectId, image_url: s.image_url, video_url: s.video_url, label: s.label, sort_order: s.sort_order,
+        ...(s.mobile_image_url ? { mobile_image_url: s.mobile_image_url } : {}),
       })))
       .select('id');
     if (error) throw error;
@@ -167,6 +168,7 @@ async function copyProjectContent(supabase: SupabaseClient, sourceProjectId: str
         slide_id: slideIdMap.get(h.slide_id),
         building_id: buildingIdMap.get(h.building_id) ?? h.building_id,
         x: h.x, y: h.y, polygon: h.polygon,
+        ...(h.variant === 'mobile' ? { variant: 'mobile' } : {}),
       })));
       if (hotspotsError) throw hotspotsError;
     }

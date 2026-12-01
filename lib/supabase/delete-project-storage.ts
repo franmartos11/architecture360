@@ -105,8 +105,10 @@ export async function deleteProjectStorageFiles(supabase: SupabaseClient, projec
     for (const level of (u.levels ?? []) as LevelLike[]) urls.push(level.planImage);
   }
 
-  const { data: slides } = await supabase.from('aerial_slides').select('image_url, video_url').eq('project_id', projectId);
-  for (const s of slides ?? []) urls.push(s.image_url, s.video_url);
+  // '*' y no las columnas a mano: mobile_image_url puede no existir todavía
+  // en una base sin actualizar, y pedirla haría fallar la consulta entera.
+  const { data: slides } = await supabase.from('aerial_slides').select('*').eq('project_id', projectId);
+  for (const s of slides ?? []) urls.push(s.image_url, s.video_url, s.mobile_image_url);
 
   const { data: amenities } = await supabase.from('amenities').select('images').eq('project_id', projectId);
   for (const a of amenities ?? []) {

@@ -64,10 +64,15 @@ export default function GaleriaPage() {
     }
   };
 
-  const handleUpdateSlide = async (id: string, updates: { imageUrl?: string; videoUrl?: string }) => {
+  const handleUpdateSlide = async (id: string, updates: { imageUrl?: string; videoUrl?: string; mobileImageUrl?: string }) => {
     setSlides(prev => prev.map(s => (
       s.id === id
-        ? { ...s, ...(updates.imageUrl !== undefined ? { image_url: updates.imageUrl } : {}), ...(updates.videoUrl !== undefined ? { video_url: updates.videoUrl || null } : {}) }
+        ? {
+            ...s,
+            ...(updates.imageUrl !== undefined ? { image_url: updates.imageUrl } : {}),
+            ...(updates.videoUrl !== undefined ? { video_url: updates.videoUrl || null } : {}),
+            ...(updates.mobileImageUrl !== undefined ? { mobile_image_url: updates.mobileImageUrl || null } : {}),
+          }
         : s
     )));
     const res = await fetch(`/api/admin/aerial-slides/${id}`, {
@@ -113,7 +118,10 @@ export default function GaleriaPage() {
       >
         <div className="grid gap-3 items-start" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))' }}>
           {slides.map(slide => {
-            const slideHotspots = hotspots.filter(h => h.slide_id === slide.id);
+            // Las marcas de la foto de siempre; las del celular van aparte
+            // (sobre la foto vertical) y solo cuentan si esa foto está.
+            const slideHotspots = hotspots.filter(h => h.slide_id === slide.id && (h.variant ?? 'desktop') === 'desktop');
+            const mobileHotspots = slide.mobile_image_url ? hotspots.filter(h => h.slide_id === slide.id && h.variant === 'mobile') : [];
             const isExpanded = expandedSlideId === slide.id;
             const delimitLabel = hasUnitStep ? `Delimitar ${pluralize(buildingLabelLower)} →` : `Marcar ${agree.el} ${buildingLabelLower} →`;
             return (
@@ -123,6 +131,8 @@ export default function GaleriaPage() {
                   <span className="absolute top-2.5 left-2.5 flex gap-1.5">
                     <Pill tone="dark">{slide.video_url ? 'Video' : 'Foto'}</Pill>
                     {hasUnitStep && slideHotspots.length === 0 && <Pill tone="warn">Sin hotspots</Pill>}
+                    {slide.mobile_image_url && <Pill tone="dark">+ celular</Pill>}
+                    {hasUnitStep && slide.mobile_image_url && slideHotspots.length > 0 && mobileHotspots.length === 0 && <Pill tone="warn">Celular sin marcar</Pill>}
                   </span>
                   <button type="button" aria-label={`Borrar ${slide.label}`} onClick={() => handleDeleteSlide(slide.id)}
                     className="absolute top-2 right-2 w-9 h-9 rounded-lg bg-white/95 flex items-center justify-center text-sm text-gray-700 hover:text-red-700">✕</button>
@@ -132,12 +142,13 @@ export default function GaleriaPage() {
                     <p className="m-0 font-semibold text-sm text-gray-900 truncate">{slide.label}</p>
                     <span className="text-[11px] text-gray-500 shrink-0">{slideHotspots.length} {slideHotspots.length === 1 ? 'hotspot' : 'hotspots'}</span>
                   </div>
-                  {slideHotspots.length > 0 && (
+                  {slideHotspots.length + mobileHotspots.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
-                      {slideHotspots.map(h => {
+                      {[...slideHotspots, ...mobileHotspots].map(h => {
                         const b = buildings.find(bb => bb.id === h.building_id);
                         return (
                           <span key={h.id} className="min-h-[24px] pl-2 pr-1 flex items-center gap-1 rounded-full bg-gray-100 text-[11px] text-gray-700">
+                            {h.variant === 'mobile' && <span aria-label="En la foto para celular" title="En la foto para celular">📱</span>}
                             {b?.name ?? `(${buildingLabelLower} ${agree.borrado})`}
                             <button type="button" aria-label="Quitar hotspot" onClick={() => handleDeleteHotspot(h.id)} className="w-5 h-5 rounded-full text-gray-500 hover:text-red-700">×</button>
                           </span>
@@ -154,6 +165,17 @@ export default function GaleriaPage() {
                     <div className="grid grid-cols-1 gap-3 pt-3 border-t border-gray-200">
                       <ImageUploader label="Foto (poster / respaldo)" value={slide.image_url} onChange={url => handleUpdateSlide(slide.id, { imageUrl: url })} folder="aerial" />
                       <VideoUploader label="Video (opcional — reemplaza la foto si está)" value={slide.video_url ?? ''} onChange={url => handleUpdateSlide(slide.id, { videoUrl: url })} folder="aerial" />
+                      <div className="flex flex-col gap-1">
+                        <ImageUploader label="Foto para celular (opcional)" value={slide.mobile_image_url ?? ''} onChange={url => handleUpdateSlide(slide.id, { mobileImageUrl: url })} folder="aerial" minWidth={1300} />
+                        <p className="m-0 text-xs text-gray-500">
+                          Vertical, de al menos 1300 × 2300 px. En el celular parado se muestra esta en vez de la foto (y del video), y las marcas se hacen aparte sobre ella.
+                        </p>
+                        {slide.mobile_image_url && (
+                          <Link href={`/admin/proyecto/aereas/${slide.id}?foto=celular`} className="text-xs font-medium text-brand-600 hover:text-brand-700">
+                            {hasUnitStep ? `Delimitar ${pluralize(buildingLabelLower)}` : `Marcar ${agree.el} ${buildingLabelLower}`} en la foto para celular →
+                          </Link>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

@@ -28,6 +28,9 @@ export async function POST(request: Request) {
       project_id: projectId,
       image_url: body.imageUrl,
       video_url: body.videoUrl || null,
+      // Solo si viene: así crear una vista no depende de que la base ya
+      // tenga la columna.
+      ...(body.mobileImageUrl ? { mobile_image_url: body.mobileImageUrl } : {}),
       label: sanitizeText(body.label, 150),
       sort_order: body.sortOrder ?? 0,
     })
