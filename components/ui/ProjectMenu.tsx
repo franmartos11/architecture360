@@ -6,7 +6,10 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import Dialog from '@/components/ui/Dialog';
-import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
+import dynamic from 'next/dynamic';
+// Se carga la primera vez que se abre (ver `contactoMontado`): es un
+// formulario completo y no hace falta para el primer dibujo.
+const LeadCaptureModal = dynamic(() => import('@/components/ui/LeadCaptureModal'), { ssr: false });
 import { useContactModal } from '@/hooks/useContactModal';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import { exploreGroup, projectNavHrefs, projectSectionFor, type ProjectNavInfo } from '@/lib/project-nav';
@@ -31,6 +34,9 @@ const TRIGGER_CLASS: Record<Variant, string> = {
 export function ProjectMenuButton({ info, variant = 'bar' }: { info: ProjectNavInfo; variant?: Variant }) {
   const [open, setOpen] = useState(false);
   const contactModal = useContactModal();
+  // El modal se monta (y se baja su JS) recién la primera vez que se abre.
+  const [contactoMontado, setContactoMontado] = useState(false);
+  if (contactModal.isOpen && !contactoMontado) setContactoMontado(true);
   const t = useT();
   const close = useCallback(() => setOpen(false), []);
   const [leadMessage, setLeadMessage] = useState<string | undefined>();
@@ -62,7 +68,7 @@ export function ProjectMenuButton({ info, variant = 'bar' }: { info: ProjectNavI
         onContact={contact}
       />
 
-      {info.showLeads && (
+      {info.showLeads && contactoMontado && (
         <LeadCaptureModal
           isOpen={contactModal.isOpen}
           onClose={contactModal.close}

@@ -1,5 +1,5 @@
 import Reveal from '@/components/ui/Reveal';
-import CommentSection from '@/components/CommentSection';
+import CommentSectionLazy from './CommentSectionLazy';
 import { Container, SectionHeading } from './ui';
 import type { SectionProps } from './types';
 import { crearT } from '@/lib/i18n/t';
@@ -16,7 +16,7 @@ export default function CommentsSection({ project, locale = 'es' }: SectionProps
           <SectionHeading eyebrow={t('sitio.comentarios.eyebrow')} title={t('sitio.comentarios.titulo')} muted={t('sitio.comentarios.tituloAtenuado')} className="mb-10" />
         </Reveal>
         <div className="max-w-3xl">
-          <CommentSection entityType="project" entityId={project.id} />
+          <CommentSectionLazy entityType="project" entityId={project.id} />
         </div>
       </Container>
     </section>

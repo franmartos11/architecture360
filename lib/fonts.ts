@@ -6,14 +6,21 @@ import localFont from 'next/font/local';
 // intermitente y tiraba el deploy. Cada una se carga UNA sola vez acá y se
 // referencia por variable CSS (--font-<key>) desde los presets — así
 // "cambiar de tema" es solo cambiar qué variable usa font-family.
+//
+// preload: false en todas menos Montserrat (la del sitio y la de casi todos
+// los presets): con preload, Next precargaba las 8 en cada página del sitio
+// (~300 KB) aunque el proyecto use una o dos, y le sacaban ancho de banda al
+// CSS que bloquea el primer dibujo — en un celular con 4G lento la página
+// tardaba ~4,5 s en pintar algo. Sin preload, el navegador baja solo las que
+// el tema usa de verdad.
 const montserrat = localFont({ src: '../app/fonts/montserrat.woff2', weight: '300 700', variable: '--font-montserrat' });
-const inter = localFont({ src: '../app/fonts/inter.woff2', weight: '300 800', variable: '--font-inter-theme' });
-const interTight = localFont({ src: '../app/fonts/inter-tight.woff2', weight: '400 700', variable: '--font-inter-tight' });
-const spaceGrotesk = localFont({ src: '../app/fonts/space-grotesk.woff2', weight: '400 700', variable: '--font-space-grotesk' });
-const fraunces = localFont({ src: '../app/fonts/fraunces.woff2', weight: '300 600', variable: '--font-fraunces' });
-const sourceSerif = localFont({ src: '../app/fonts/source-serif-4.woff2', weight: '400 600', variable: '--font-source-serif' });
-const karla = localFont({ src: '../app/fonts/karla.woff2', weight: '400 700', variable: '--font-karla' });
-const manrope = localFont({ src: '../app/fonts/manrope.woff2', weight: '400 700', variable: '--font-manrope' });
+const inter = localFont({ src: '../app/fonts/inter.woff2', weight: '300 800', variable: '--font-inter-theme', preload: false });
+const interTight = localFont({ src: '../app/fonts/inter-tight.woff2', weight: '400 700', variable: '--font-inter-tight', preload: false });
+const spaceGrotesk = localFont({ src: '../app/fonts/space-grotesk.woff2', weight: '400 700', variable: '--font-space-grotesk', preload: false });
+const fraunces = localFont({ src: '../app/fonts/fraunces.woff2', weight: '300 600', variable: '--font-fraunces', preload: false });
+const sourceSerif = localFont({ src: '../app/fonts/source-serif-4.woff2', weight: '400 600', variable: '--font-source-serif', preload: false });
+const karla = localFont({ src: '../app/fonts/karla.woff2', weight: '400 700', variable: '--font-karla', preload: false });
+const manrope = localFont({ src: '../app/fonts/manrope.woff2', weight: '400 700', variable: '--font-manrope', preload: false });
 
 export type FontKey = 'montserrat' | 'inter' | 'inter-tight' | 'space-grotesk' | 'fraunces' | 'source-serif' | 'karla' | 'manrope';
 

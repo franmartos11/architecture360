@@ -295,6 +295,19 @@ export const getPublicProjectBySlug = cache(async (slug: string): Promise<Projec
  */
 class PublicProjectNotFound extends Error {}
 
+/**
+ * Falló una consulta al armar el proyecto. Se tira en vez de seguir con la
+ * lista vacía: adentro de unstable_cache, un error no se guarda, pero un
+ * proyecto "sin unidades" por un timeout pasajero quedaba cacheado una hora
+ * para todos los visitantes.
+ */
+export class ProjectLoadError extends Error {
+  constructor(tabla: string, cause: { message?: string; code?: string }) {
+    super(`No se pudo leer ${tabla}: ${cause.message ?? 'error desconocido'}`);
+    this.name = 'ProjectLoadError';
+  }
+}
+
 export interface SiteProjectView {
   project: Project;
   /** true cuando es un borrador que ve su dueño o un miembro: el sitio NO es público. */
@@ -437,7 +450,10 @@ async function fetchProjectBySlug(
   // camino público preguntaba primero "¿está publicado?" y recién después
   // traía el proyecto, pagando una ida y vuelta de más.
   const projectQuery = supabase.from('projects').select('*').eq('slug', slug);
-  const { data: project } = await (onlyPublished ? projectQuery.eq('published', true) : projectQuery).maybeSingle();
+  const { data: project, error: projectError } = await (onlyPublished ? projectQuery.eq('published', true) : projectQuery).maybeSingle();
+  // Un error de la base no es "no existe": se tira (500) en vez de devolver
+  // undefined, que el sitio mostraba como 404 a visitantes y a Google.
+  if (projectError) throw new ProjectLoadError('projects', projectError);
   if (!project) return undefined;
 
   // Todo lo que solo depende de project.id se pide en paralelo. buildings,
@@ -450,16 +466,18 @@ async function fetchProjectBySlug(
   const [buildingsResult, { slides, hotspots }, amenities, pointsOfInterest, collaborators, bimModels, whatsappDigits, publicChat, traducciones] = await Promise.all([
     supabase.from('buildings').select('*, floors(*, units(*))').eq('project_id', project.id),
     (async () => {
-      const { data: slideRows } = await supabase
+      const { data: slideRows, error: slidesError } = await supabase
         .from('aerial_slides')
         .select('*')
         .eq('project_id', project.id)
         .order('sort_order');
+      if (slidesError) throw new ProjectLoadError('aerial_slides', slidesError);
       const slides = (slideRows ?? []) as AerialSlideRow[];
 
-      const { data: hotspotRows } = slides.length
+      const { data: hotspotRows, error: hotspotsError } = slides.length
         ? await supabase.from('aerial_hotspots').select('*').in('slide_id', slides.map(s => s.id))
-        : { data: [] };
+        : { data: [], error: null };
+      if (hotspotsError) throw new ProjectLoadError('aerial_hotspots', hotspotsError);
       return { slides, hotspots: (hotspotRows ?? []) as AerialHotspotRow[] };
     })(),
     supabase
@@ -467,19 +485,19 @@ async function fetchProjectBySlug(
       .select('*')
       .eq('project_id', project.id)
       .order('sort_order')
-      .then(({ data }) => (data ?? []) as AmenityRow[]),
+      .then(({ data, error }) => { if (error) throw new ProjectLoadError('amenities', error); return (data ?? []) as AmenityRow[]; }),
     supabase
       .from('points_of_interest')
       .select('*')
       .eq('project_id', project.id)
       .order('sort_order')
-      .then(({ data }) => (data ?? []) as PointOfInterestRow[]),
+      .then(({ data, error }) => { if (error) throw new ProjectLoadError('points_of_interest', error); return (data ?? []) as PointOfInterestRow[]; }),
     supabase
       .from('project_collaborators')
       .select('contribution, profile:profiles(handle, display_name, avatar_image)')
       .eq('project_id', project.id)
       .eq('status', 'accepted')
-      .then(({ data }) => (data ?? []) as unknown as CollaboratorJoinRow[]),
+      .then(({ data, error }) => { if (error) throw new ProjectLoadError('project_collaborators', error); return (data ?? []) as unknown as CollaboratorJoinRow[]; }),
     getPublicBimModelsByProject(project.id, supabase),
     onlyPublished
       ? Promise.resolve(supabase.rpc('public_project_whatsapp', { p_project_id: project.id }))
@@ -497,6 +515,7 @@ async function fetchProjectBySlug(
   // buildings (el nivel de arriba), no sobre lo embebido — al revés de las
   // consultas sueltas que esto reemplazó, donde el tope caía justo sobre
   // `units`, que es la tabla que más crece.
+  if (buildingsResult.error) throw new ProjectLoadError('buildings', buildingsResult.error);
   const { buildings, floors, units } = flattenBuildingTree(
     (buildingsResult.data ?? []) as NestedBuildingRow[]
   );

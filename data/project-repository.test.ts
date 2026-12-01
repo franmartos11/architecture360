@@ -20,16 +20,16 @@ import { createPublicClient } from '@/lib/supabase/public';
 import { getLocale } from '@/lib/i18n/server';
 import { traducirProyecto } from '@/lib/i18n/contenido/ejecutar';
 import { huella } from '@/lib/i18n/contenido/campos';
-import { getSiteProject } from './project-repository';
+import { getSiteProject, getPublicProjectBySlug, ProjectLoadError } from './project-repository';
 
 /** Cliente falso: cada tabla devuelve sus filas, sin importar la cadena de filtros. */
-function clienteFalso(tablas: Record<string, unknown>) {
+function clienteFalso(tablas: Record<string, unknown>, falla?: string) {
   const consultadas: string[] = [];
-  const chain = (data: unknown): unknown => {
+  const chain = (data: unknown, error: unknown = null): unknown => {
     const p: unknown = new Proxy(() => {}, {
       get(_t, prop) {
-        if (prop === 'then') return (res: (r: unknown) => void) => res({ data, error: null });
-        if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve({ data, error: null });
+        if (prop === 'then') return (res: (r: unknown) => void) => res({ data: error ? null : data, error });
+        if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve({ data: error ? null : data, error });
         return () => p;
       },
     });
@@ -37,7 +37,7 @@ function clienteFalso(tablas: Record<string, unknown>) {
   };
   return {
     consultadas,
-    from: (t: string) => { consultadas.push(t); return chain(tablas[t] ?? []); },
+    from: (t: string) => { consultadas.push(t); return chain(t in tablas ? tablas[t] : [], t === falla ? { message: 'timeout' } : null); },
     rpc: () => Promise.resolve({ data: null, error: null }),
   };
 }
@@ -99,5 +99,22 @@ describe('carga de código', () => {
     const fuente = readFileSync(new URL('./project-repository.ts', import.meta.url), 'utf8');
     expect(fuente).not.toMatch(/^import .*['"]@\/lib\/i18n\/contenido\/ejecutar['"]/m);
     expect(fuente).toMatch(/import\(['"]@\/lib\/i18n\/contenido\/ejecutar['"]\)/);
+  });
+});
+
+describe('getPublicProjectBySlug: errores de la base', () => {
+  it('si falla la consulta del proyecto tira (500), no devuelve "no existe" (404)', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es']), slug: 'cae-proyecto' } }, 'projects') as never);
+    await expect(getPublicProjectBySlug('cae-proyecto')).rejects.toBeInstanceOf(ProjectLoadError);
+  });
+
+  it('si falla una tabla hija tira, en vez de cachear el proyecto sin esos datos', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es']), slug: 'cae-amenities' } }, 'amenities') as never);
+    await expect(getPublicProjectBySlug('cae-amenities')).rejects.toThrow(/amenities/);
+  });
+
+  it('sin errores y sin fila: "no existe" (undefined)', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: null }) as never);
+    await expect(getPublicProjectBySlug('no-existe')).resolves.toBeUndefined();
   });
 });
