@@ -20,7 +20,7 @@ export default function HighlightsSection({ project, locale = 'es' }: SectionPro
           <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             {items.map((item, i) => (
               <Reveal key={`${item.title}-${i}`} delay={Math.min(i, 3) * 0.05} className="pt-4 border-t border-[var(--theme-border)] flex flex-col gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--theme-accent)]">
+                <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[var(--theme-accent)]">
                   {item.kicker}
                 </span>
                 <h3 className="m-0 font-[family-name:var(--theme-font-heading)] text-2xl font-medium tracking-[-0.02em] text-[var(--theme-text)]">
@@ -52,7 +52,7 @@ export default function HighlightsSection({ project, locale = 'es' }: SectionPro
                   : 'bg-[var(--theme-bg-alt)] text-[var(--theme-text-on-dark)] border-[var(--theme-border-on-dark)]'
               }`}
             >
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--theme-accent)]">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--theme-accent)]">
                 {item.kicker}
               </span>
               <h3 className={`m-0 font-[family-name:var(--theme-font-heading)] text-xl font-bold tracking-[-0.015em] ${

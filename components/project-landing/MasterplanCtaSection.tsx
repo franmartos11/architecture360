@@ -124,7 +124,9 @@ export default function MasterplanCtaSection({ project, basePath, typeConfig, lo
   }
 
   return (
-    <section id="explorar" className="py-[var(--theme-spacing)] bg-[var(--theme-bg-alt)] text-[var(--theme-text-on-dark)]">
+    // Abajo, en el celu, la mitad del aire: la última fila es corta y
+    // quedaba un bloque oscuro vacío antes de la sección siguiente.
+    <section id="explorar" className="pt-[var(--theme-spacing)] pb-[calc(var(--theme-spacing)/2)] sm:pb-[var(--theme-spacing)] bg-[var(--theme-bg-alt)] text-[var(--theme-text-on-dark)]">
       <Container>
         <SectionHeading
           onDark

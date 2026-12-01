@@ -48,18 +48,26 @@ export function projectStats(project: Project, typeConfig: ProjectTypeConfig, lo
   return stats.slice(0, 4);
 }
 
+// En el celu (2 columnas), una cifra impar que queda sola ocupa la fila entera.
+const ULTIMA_SOLA = 'max-lg:[&>:last-child:nth-child(odd)]:col-span-2';
+const LG_COLS: Record<number, string> = { 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' };
+
 export default function StatsSection({ project, typeConfig, locale = 'es' }: SectionProps) {
   const stats = projectStats(project, typeConfig, locale);
   // Una sola cifra no es una "fila de cifras".
   if (stats.length < 2) return null;
   const template = resolveWebTemplateKey(project.themeConfig?.webTemplate);
+  // Tantas columnas como cifras: con 3 en una grilla fija de 4 sobraba una
+  // columna vacía en PC, y en el celu la tercera quedaba sola en su fila.
+  const lgCols = LG_COLS[stats.length] ?? 'lg:grid-cols-4';
+  const tresEnFila = stats.length === 3 && !stats.some(s => s.prefix);
 
   if (template === 'comercial') {
     return (
       <section className="py-[calc(var(--theme-spacing)/2)] bg-[var(--theme-bg)]">
         <Container>
           <Reveal>
-            <dl className="m-0 grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <dl className={`m-0 grid grid-cols-2 ${lgCols} ${ULTIMA_SOLA} gap-4`}>
               {stats.map(s => (
                 <div
                   key={s.label}
@@ -84,10 +92,10 @@ export default function StatsSection({ project, typeConfig, locale = 'es' }: Sec
       <section className="py-[calc(var(--theme-spacing)/2)] bg-[var(--theme-bg-alt)] text-[var(--theme-text-on-dark)]">
         <Container>
           <Reveal>
-            <dl className="m-0 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--theme-border-on-dark)]">
+            <dl className={`m-0 grid grid-cols-2 ${lgCols} ${ULTIMA_SOLA} divide-y lg:divide-y-0 lg:divide-x divide-[var(--theme-border-on-dark)]`}>
               {stats.map(s => (
                 <div key={s.label} className="py-5 lg:py-2 lg:px-6 first:lg:pl-0 flex flex-col gap-1.5">
-                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--theme-text-on-dark-muted)]">{s.label}</dt>
+                  <dt className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--theme-text-on-dark-muted)]">{s.label}</dt>
                   <dd className="m-0 font-[family-name:var(--theme-font-heading)] text-[clamp(34px,4.8vw,58px)] leading-none font-medium tracking-[-0.03em] text-[var(--theme-text-on-dark)] tabular-nums">
                     {s.prefix && <span className="text-[0.4em] text-[var(--theme-text-on-dark-muted)]">{s.prefix} </span>}
                     {s.value}
@@ -105,9 +113,9 @@ export default function StatsSection({ project, typeConfig, locale = 'es' }: Sec
     <section className="py-[calc(var(--theme-spacing)/2)] bg-[var(--theme-bg)]">
       <Container>
         <Reveal>
-          <dl className="m-0 grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--theme-border)]">
+          <dl className={`m-0 grid ${tresEnFila ? 'grid-cols-3' : `grid-cols-2 ${ULTIMA_SOLA}`} ${lgCols} border-t border-[var(--theme-border)]`}>
             {stats.map(s => (
-              <div key={s.label} className="pt-7 pr-6 pb-6 flex flex-col gap-2.5">
+              <div key={s.label} className="pt-7 pr-3 sm:pr-6 pb-6 flex flex-col gap-2.5 min-w-0">
                 <dt className="text-[13px] font-semibold text-[var(--theme-text-muted)]">{s.label}</dt>
                 <dd className="m-0 font-[family-name:var(--theme-font-heading)] text-[clamp(44px,6vw,72px)] leading-none font-medium tracking-[-0.04em] text-[var(--theme-text)] tabular-nums">
                   {s.prefix && <span className="text-[0.4em] tracking-normal text-[var(--theme-text-muted)]">{s.prefix} </span>}

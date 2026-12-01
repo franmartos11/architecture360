@@ -57,6 +57,9 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
     return () => window.removeEventListener('scroll', onScroll);
   }, [onHome]);
   const clear = onHome && !scrolled;
+  // «Dónde estás» de la barra mínima: en la portada sería «Proyecto» al lado
+  // del nombre del proyecto, que no dice nada y le quitaba lugar al nombre.
+  const barSection = onHome ? null : section;
   // Color del contenido de la barra. Solo la barra lo usa (no el menú ni el
   // modal de contacto, que tienen su propio fondo oscuro).
   const navVars = {
@@ -122,9 +125,13 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             aria-label={info.projectLocation
               ? t('sitio.nav.inicioConLugar', { nombre: info.projectName, lugar: info.projectLocation })
               : t('sitio.nav.inicio', { nombre: info.projectName })}
-            className="hit-44 shrink-0 min-w-0 flex flex-col"
+            // En la portada no hay «dónde estás» al lado: el nombre puede
+            // usar todo el ancho libre (antes salía «Duplex Rincones …»
+            // aun en 1920 y, en un iPhone SE, solo «P» del «Proyecto»). En el celu
+            // va en hasta dos renglones: un nombre largo no entra en uno.
+            className={`hit-44 min-w-0 flex flex-col ${onHome ? 'shrink' : 'shrink-0'}`}
           >
-            <span className="block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] truncate max-w-[40vw] md:max-w-[280px]">
+            <span className={`block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] min-[1200px]:max-w-full ${onHome ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate md:max-w-[460px]' : 'truncate max-w-[40vw] md:max-w-[280px]'}`}>
               {info.projectName}
             </span>
             {info.projectLocation && (
@@ -134,7 +141,7 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             )}
           </Link>
 
-          <span aria-hidden="true" className={`w-px h-7 shrink-0 bg-[var(--nav-fg)]/20 min-[1200px]:hidden ${section ? '' : 'hidden'}`} />
+          <span aria-hidden="true" className={`w-px h-7 shrink-0 bg-[var(--nav-fg)]/20 min-[1200px]:hidden ${barSection ? '' : 'hidden'}`} />
 
           {/* Barra completa (≥1200px) */}
           <div className="hidden min-[1200px]:flex items-center gap-1">
@@ -177,24 +184,24 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
           {/* Barra mínima (<1200px): dónde estás. En Explorar 3D, mobile
               apila "Explorar 3D" sobre la vista; desde sm van en una línea. */}
           <div className="min-[1200px]:hidden flex-1 min-w-0 flex items-center text-[var(--nav-fg)]">
-            {section?.group ? (
+            {barSection?.group ? (
               <>
                 <span className="md:hidden min-w-0 flex flex-col">
-                  <span className="text-xs text-[var(--nav-fg-muted)]">{section.group}</span>
-                  <span className="text-[15px] font-semibold truncate">{section.label}</span>
+                  <span className="text-xs text-[var(--nav-fg-muted)]">{barSection.group}</span>
+                  <span className="text-[15px] font-semibold truncate">{barSection.label}</span>
                 </span>
                 <span className="hidden md:flex items-baseline gap-2.5 min-w-0 text-[15px]">
-                  <span className="text-[var(--nav-fg-muted)] whitespace-nowrap">{section.group}</span>
+                  <span className="text-[var(--nav-fg-muted)] whitespace-nowrap">{barSection.group}</span>
                   <span aria-hidden="true" className="text-[var(--nav-fg)]/35">/</span>
-                  <span className="font-semibold truncate">{section.label}</span>
-                  {section.detail && <span className="text-sm text-[var(--nav-fg-muted)] truncate">{section.detail}</span>}
+                  <span className="font-semibold truncate">{barSection.label}</span>
+                  {barSection.detail && <span className="text-sm text-[var(--nav-fg-muted)] truncate">{barSection.detail}</span>}
                 </span>
               </>
-            ) : section && (
+            ) : barSection && (
               <span className="min-w-0 flex items-baseline gap-2 sm:gap-3 text-sm sm:text-[15px]">
-                <span className="font-semibold truncate">{section.label}</span>
-                {section.detail && (
-                  <span className="hidden sm:inline text-[13px] sm:text-sm text-[var(--nav-fg-muted)] truncate">{section.detail}</span>
+                <span className="font-semibold truncate">{barSection.label}</span>
+                {barSection.detail && (
+                  <span className="hidden sm:inline text-[13px] sm:text-sm text-[var(--nav-fg-muted)] truncate">{barSection.detail}</span>
                 )}
               </span>
             )}

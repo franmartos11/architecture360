@@ -67,7 +67,7 @@ export const sitio = {
   'sitio.lead.msgBrief': 'Hola, quiero el brief de {proyecto}',
   'sitio.lead.msgBriefConNombre': 'Hola, soy {nombre}, quiero el brief de {proyecto}',
   'sitio.lead.telefonoEjemplo': '+54 11 1234 5678',
-  'sitio.lead.celularEjemplo': '387 123 4567',
+  'sitio.lead.celularEjemplo': 'Cód. de área + número',
 
   // Calculadora de la ficha
   'sitio.hipoteca.planesTitulo': 'Planes de pago',

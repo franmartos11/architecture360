@@ -56,7 +56,7 @@ export default function LocationSection({ project, basePath, locale = 'es' }: Se
                   )}
                 </div>
                 <div className="p-4">
-                  <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--theme-accent)]">{categoria(p.category)}</span>
+                  <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--theme-accent)]">{categoria(p.category)}</span>
                   <h3 className="m-0 mt-1 font-[family-name:var(--theme-font-heading)] text-lg font-bold text-[var(--theme-text)]">{p.name}</h3>
                 </div>
               </Reveal>

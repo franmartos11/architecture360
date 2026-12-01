@@ -29,7 +29,7 @@ export default function FaqSection({ project, locale = 'es' }: SectionProps) {
                 key={`${item.question}-${i}`}
                 className="p-6 rounded-[var(--theme-radius)] bg-[var(--theme-surface)] border border-[var(--theme-border)] shadow-sm flex flex-col gap-2"
               >
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--theme-accent)]">
+                <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--theme-accent)]">
                   {t('sitio.faq.consulta', { n: String(i + 1).padStart(2, '0') })}
                 </span>
                 <h3 className="m-0 font-[family-name:var(--theme-font-heading)] text-lg font-bold text-[var(--theme-text)]">
