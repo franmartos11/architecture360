@@ -18,8 +18,8 @@ export type FichaProject = Pick<DbProjectRow,
   | 'process_gallery' | 'before_after' | 'published' | 'project_type' | 'sale_mode' | 'construction_progress' | 'theme_config'
 >;
 export type FichaBuilding = Pick<DbBuildingRow, 'id' | 'slug' | 'name' | 'total_floors'>;
-export type FichaSlide = Pick<AerialSlideRow, 'id' | 'image_url' | 'video_url' | 'label' | 'sort_order'>;
-export type FichaHotspot = Pick<AerialHotspotRow, 'id' | 'slide_id' | 'building_id' | 'x' | 'y'>;
+export type FichaSlide = Pick<AerialSlideRow, 'id' | 'image_url' | 'video_url' | 'mobile_image_url' | 'label' | 'sort_order'>;
+export type FichaHotspot = Pick<AerialHotspotRow, 'id' | 'slide_id' | 'building_id' | 'x' | 'y' | 'variant'>;
 
 export interface FichaCollaborator {
   id: string;

@@ -94,9 +94,29 @@ describe('POST /api/admin/aerial-hotspots/bulk', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.results).toEqual([
-      { slideId: 'slide-1', buildingId: 'building-1', success: true, data: { id: 'hotspot-new', slide_id: 'slide-1', building_id: 'building-1' }, error: null },
-      { slideId: 'slide-1', buildingId: 'building-2', success: true, data: { id: 'hotspot-existing', slide_id: 'slide-1', building_id: 'building-2' }, error: null },
+      { slideId: 'slide-1', buildingId: 'building-1', variant: 'desktop', success: true, data: { id: 'hotspot-new', slide_id: 'slide-1', building_id: 'building-1' }, error: null },
+      { slideId: 'slide-1', buildingId: 'building-2', variant: 'desktop', success: true, data: { id: 'hotspot-existing', slide_id: 'slide-1', building_id: 'building-2' }, error: null },
     ]);
+  });
+
+  it('foto para celular: la misma torre ya marcada en la de siempre se inserta aparte, sin pisarla', async () => {
+    vi.mocked(resolveProjectIdFromSlide).mockResolvedValue('project-1');
+    vi.mocked(resolveProjectIdFromBuilding).mockResolvedValue('project-1');
+    const supabase = mockSupabase({
+      results: [
+        { data: [{ id: 'hotspot-pc', slide_id: 'slide-1', building_id: 'building-1' }] }, // sin variant: base sin actualizar = de siempre
+        { data: { id: 'hotspot-celu', slide_id: 'slide-1', building_id: 'building-1', variant: 'mobile' } },
+      ],
+    });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+
+    const res = await POST(jsonRequest('http://localhost/api/admin/aerial-hotspots/bulk', { items: [{ ...ITEM_A, variant: 'mobile' }] }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.results[0]).toMatchObject({ variant: 'mobile', success: true, data: { id: 'hotspot-celu' } });
+    const writes = supabase.from.mock.results.map(r => r.value);
+    expect(writes.some(w => w.update.mock.calls.length > 0)).toBe(false);
+    expect(writes.flatMap(w => w.insert.mock.calls)[0][0]).toMatchObject({ slide_id: 'slide-1', building_id: 'building-1', variant: 'mobile' });
   });
 
   it('uno de los items falla al escribir: el otro se guarda igual y cada uno informa su resultado', async () => {
@@ -114,8 +134,8 @@ describe('POST /api/admin/aerial-hotspots/bulk', () => {
     const res = await POST(jsonRequest('http://localhost/api/admin/aerial-hotspots/bulk', { items: [ITEM_A, ITEM_B] }));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.results[0]).toEqual({ slideId: 'slide-1', buildingId: 'building-1', success: false, data: null, error: 'No se pudo guardar' }); // sin el mensaje de la base
-    expect(body.results[1]).toEqual({ slideId: 'slide-1', buildingId: 'building-2', success: true, data: { id: 'hotspot-new-2', slide_id: 'slide-1', building_id: 'building-2' }, error: null });
+    expect(body.results[0]).toEqual({ slideId: 'slide-1', buildingId: 'building-1', variant: 'desktop', success: false, data: null, error: 'No se pudo guardar' }); // sin el mensaje de la base
+    expect(body.results[1]).toEqual({ slideId: 'slide-1', buildingId: 'building-2', variant: 'desktop', success: true, data: { id: 'hotspot-new-2', slide_id: 'slide-1', building_id: 'building-2' }, error: null });
   });
 });
 

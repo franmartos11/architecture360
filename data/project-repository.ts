@@ -21,7 +21,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { localizarProyecto } from '@/lib/i18n/contenido/localizar';
 import type { TraduccionGuardada } from '@/types';
 import type {
-  ProjectRow, BuildingRow, FloorRow, UnitRow, AerialSlideRow, AerialHotspotRow, AmenityRow, PointOfInterestRow,
+  ProjectRow, BuildingRow, FloorRow, UnitRow, AerialSlideRow, AerialHotspotRow, HotspotVariant, AmenityRow, PointOfInterestRow,
 } from '@/types/database';
 
 interface CollaboratorJoinRow {
@@ -169,6 +169,18 @@ function mapProject(
       tour3dUrl: a.tour_3d_url ?? undefined,
     }));
 
+  // Cada foto con sus marcas: las de la de siempre y, aparte, las de la
+  // foto del celular. Sin la columna variant (base sin actualizar) todo es
+  // de la de siempre.
+  const slideHotspots = (slideId: string, variant: HotspotVariant) => hotspotRows
+    .filter(h => h.slide_id === slideId && (h.variant ?? 'desktop') === variant)
+    .map(h => ({
+      buildingId: buildingSlugById.get(h.building_id) ?? '',
+      x: Number(h.x),
+      y: Number(h.y),
+      polygon: h.polygon ?? undefined,
+    }));
+
   const aerialSlides: AerialSlide[] = slideRows
     .sort((a, b) => a.sort_order - b.sort_order)
     .map(s => ({
@@ -176,14 +188,8 @@ function mapProject(
       imageUrl: s.image_url,
       videoUrl: s.video_url ?? undefined,
       label: s.label,
-      hotspots: hotspotRows
-        .filter(h => h.slide_id === s.id)
-        .map(h => ({
-          buildingId: buildingSlugById.get(h.building_id) ?? '',
-          x: Number(h.x),
-          y: Number(h.y),
-          polygon: h.polygon ?? undefined,
-        })),
+      hotspots: slideHotspots(s.id, 'desktop'),
+      ...(s.mobile_image_url ? { mobileImageUrl: s.mobile_image_url, mobileHotspots: slideHotspots(s.id, 'mobile') } : {}),
     }));
 
   const pointsOfInterest: PointOfInterest[] = poiRows

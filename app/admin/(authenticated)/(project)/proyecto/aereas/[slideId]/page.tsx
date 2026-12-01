@@ -6,6 +6,7 @@ import { useState, useEffect, useRef, use, useMemo, startTransition } from 'reac
 import { useSearchParams } from 'next/navigation';
 import { useTransitionRouter } from '@/components/ui/TransitionUtils';
 import PolygonCanvas, { type PolygonShape } from '@/components/admin/PolygonCanvas';
+import ImageUploader from '@/components/admin/ImageUploader';
 import { PageSkeleton, Skeleton, SkeletonCard } from '@/components/ui/Skeleton';
 import ErrorState from '@/components/ui/ErrorState';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -14,12 +15,15 @@ import { useProjectTypeConfig } from '@/lib/project-type-context';
 import { buildingAgreement } from '@/lib/project-types';
 import { pluralize } from '@/lib/units';
 import type {
-  BuildingRow as DbBuildingRow, AerialSlideRow, AerialHotspotRow,
+  BuildingRow as DbBuildingRow, AerialSlideRow, AerialHotspotRow, HotspotVariant,
 } from '@/types/database';
 
 type BuildingRow = Pick<DbBuildingRow, 'id' | 'slug' | 'name'>;
-type SlideRow = Pick<AerialSlideRow, 'id' | 'image_url' | 'label'>;
-type HotspotRow = Pick<AerialHotspotRow, 'id' | 'slide_id' | 'building_id' | 'x' | 'y' | 'polygon'>;
+type SlideRow = Pick<AerialSlideRow, 'id' | 'image_url' | 'mobile_image_url' | 'label'>;
+type HotspotRow = Pick<AerialHotspotRow, 'id' | 'slide_id' | 'building_id' | 'x' | 'y' | 'polygon' | 'variant'>;
+
+const VARIANTS: HotspotVariant[] = ['desktop', 'mobile'];
+const variantOf = (h: HotspotRow): HotspotVariant => h.variant ?? 'desktop';
 type Point = { x: number; y: number };
 
 const PALETTE = ['#37463f', '#968676', '#3b82f6', '#e11d48', '#059669', '#d97706', '#7c3aed', '#0891b2'];
@@ -31,11 +35,12 @@ function centroid(points: Point[]) {
   };
 }
 
-// Todo lo que se edita (puntos y pin) se indexa por slide + edificio a la
-// vez, no solo por edificio: con varias aéreas abiertas en la misma
-// pantalla, cada combinación slide×edificio tiene su propio dibujo.
-function keyOf(slideId: string, buildingId: string) {
-  return `${slideId}::${buildingId}`;
+// Todo lo que se edita (puntos y pin) se indexa por slide + edificio + foto
+// a la vez, no solo por edificio: con varias aéreas abiertas en la misma
+// pantalla, cada combinación slide×edificio tiene su propio dibujo, y la
+// foto del celular (otra foto, vertical) tiene el suyo aparte.
+function keyOf(slideId: string, buildingId: string, variant: HotspotVariant) {
+  return `${slideId}::${buildingId}::${variant}`;
 }
 
 export default function AdminAerialSlidePolygonsPage({ params }: { params: Promise<{ slideId: string }> }) {
@@ -78,13 +83,16 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   const [activeSlideId, setActiveSlideId] = useState<string | null>(initialSlideId);
   const [activeBuildingId, setActiveBuildingId] = useState<string | null>(initialBuildingId);
   const [mode, setMode] = useState<'point' | 'rectangle' | 'pin'>('rectangle');
+  // Qué foto se está marcando: la de siempre o la del celular. Como la
+  // aérea, es estado de la página (cambiar no pierde nada sin guardar).
+  const [variant, setVariant] = useState<HotspotVariant>(searchParams.get('foto') === 'celular' ? 'mobile' : 'desktop');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingAll, setSavingAll] = useState(false);
   // Forma que PolygonCanvas dio por terminada y que hay que guardar recién
   // en el efecto siguiente, ya con `points` actualizado (ver handleComplete).
-  const [pendingSave, setPendingSave] = useState<{ slideId: string; buildingId: string } | null>(null);
+  const [pendingSave, setPendingSave] = useState<{ slideId: string; buildingId: string; variant: HotspotVariant } | null>(null);
 
   const hasUnsavedChanges = Object.values(dirty).some(Boolean);
 
@@ -102,18 +110,12 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
         setBuildings(b);
         const h: HotspotRow[] = data.hotspots ?? [];
         setHotspots(h);
-        setPoints(Object.fromEntries(
-          s.flatMap(slide => b.map(building => {
-            const hotspot = h.find(hs => hs.slide_id === slide.id && hs.building_id === building.id);
-            return [keyOf(slide.id, building.id), hotspot?.polygon ?? []];
-          }))
-        ));
-        setPinOverrides(Object.fromEntries(
-          s.flatMap(slide => b.map(building => {
-            const hotspot = h.find(hs => hs.slide_id === slide.id && hs.building_id === building.id);
-            return [keyOf(slide.id, building.id), hotspot ? { x: hotspot.x, y: hotspot.y } : null];
-          }))
-        ));
+        const combos = s.flatMap(slide => b.flatMap(building => VARIANTS.map(v => ({
+          key: keyOf(slide.id, building.id, v),
+          hotspot: h.find(hs => hs.slide_id === slide.id && hs.building_id === building.id && variantOf(hs) === v),
+        }))));
+        setPoints(Object.fromEntries(combos.map(({ key, hotspot }) => [key, hotspot?.polygon ?? []])));
+        setPinOverrides(Object.fromEntries(combos.map(({ key, hotspot }) => [key, hotspot ? { x: hotspot.x, y: hotspot.y } : null])));
         setDirty({});
         if (b.length > 0) {
           setActiveBuildingId(prev => (prev && b.some(building => building.id === prev)) ? prev : b[0].id);
@@ -140,11 +142,12 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   // remonta la página ni se pierde el estado en memoria al saltar de aérea.
   useEffect(() => {
     if (!activeSlideId) return;
-    const url = activeBuildingId
-      ? `/admin/proyecto/aereas/${activeSlideId}?building=${activeBuildingId}`
-      : `/admin/proyecto/aereas/${activeSlideId}`;
-    window.history.replaceState(null, '', url);
-  }, [activeSlideId, activeBuildingId]);
+    const query = new URLSearchParams();
+    if (activeBuildingId) query.set('building', activeBuildingId);
+    if (variant === 'mobile') query.set('foto', 'celular');
+    const qs = query.toString();
+    window.history.replaceState(null, '', `/admin/proyecto/aereas/${activeSlideId}${qs ? `?${qs}` : ''}`);
+  }, [activeSlideId, activeBuildingId, variant]);
 
   // Avisar antes de salir si hay algo sin guardar: cubre cerrar/recargar
   // la pestaña o tipear otra URL. La navegación interna (los dos links de
@@ -165,22 +168,25 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   }
 
   const activeSlide = slides.find(s => s.id === activeSlideId) ?? null;
+  // La foto sobre la que se marca: en «Celular», la vertical (si no hay,
+  // en vez del lienzo se ofrece subirla).
+  const canvasImage = activeSlide ? (variant === 'mobile' ? activeSlide.mobile_image_url ?? '' : activeSlide.image_url) : '';
 
   const shapes: PolygonShape[] = useMemo(
     () => activeSlideId
       ? buildings.map((b, i) => ({
           id: b.id,
           label: b.name,
-          points: points[keyOf(activeSlideId, b.id)] ?? [],
+          points: points[keyOf(activeSlideId, b.id, variant)] ?? [],
           color: PALETTE[i % PALETTE.length],
         }))
       : [],
-    [buildings, points, activeSlideId]
+    [buildings, points, activeSlideId, variant]
   );
 
   const handlePointsChange = (buildingId: string, newPoints: Point[]) => {
     if (!activeSlideId) return;
-    const key = keyOf(activeSlideId, buildingId);
+    const key = keyOf(activeSlideId, buildingId, variant);
     setPoints(prev => ({ ...prev, [key]: newPoints }));
     setDirty(prev => ({ ...prev, [key]: true }));
     bumpVersion(key);
@@ -189,8 +195,8 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   // Arma, para una combinación slide+edificio, el payload a mandar al
   // servidor (o null si no hay nada guardable todavía) — lo usan tanto el
   // guardado individual como "Guardar todo".
-  function buildPayload(slideId: string, buildingId: string) {
-    const key = keyOf(slideId, buildingId);
+  function buildPayload(slideId: string, buildingId: string, v: HotspotVariant) {
+    const key = keyOf(slideId, buildingId, v);
     const shapePoints = points[key] ?? [];
     const manualPin = pinOverrides[key];
     const hasPolygon = shapePoints.length >= 3;
@@ -204,9 +210,9 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   // Guarda UNA combinación slide+edificio. Toma el slide por parámetro (y no
   // de `activeSlideId`) para que el guardado diferido de handleComplete mande
   // siempre contra la aérea en la que se dibujó la forma.
-  const saveHotspot = async (slideId: string, buildingId: string) => {
-    const key = keyOf(slideId, buildingId);
-    const payload = buildPayload(slideId, buildingId);
+  const saveHotspot = async (slideId: string, buildingId: string, v: HotspotVariant) => {
+    const key = keyOf(slideId, buildingId, v);
+    const payload = buildPayload(slideId, buildingId, v);
     if (!payload) return;
     // Versión de esta forma en el momento justo de armar el payload que se
     // manda: si al volver la respuesta la versión cambió, es porque el
@@ -217,7 +223,7 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
     const versionAtSave = editVersionRef.current[key] ?? 0;
     setSavingId(buildingId);
 
-    const existing = hotspots.find(h => h.slide_id === slideId && h.building_id === buildingId);
+    const existing = hotspots.find(h => h.slide_id === slideId && h.building_id === buildingId && variantOf(h) === v);
     const res = existing
       ? await fetch(`/api/admin/aerial-hotspots/${existing.id}`, {
           method: 'PATCH',
@@ -227,7 +233,7 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
       : await fetch('/api/admin/aerial-hotspots', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, slideId, buildingId }),
+          body: JSON.stringify({ ...payload, slideId, buildingId, ...(v === 'mobile' ? { variant: v } : {}) }),
         });
 
     setSavingId(null);
@@ -237,7 +243,7 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
       // volver a pedir todo el proyecto: con varias aéreas abiertas, ese
       // refetch pisaría cambios sin guardar de las otras.
       setHotspots(prev => {
-        const others = prev.filter(h => !(h.slide_id === slideId && h.building_id === buildingId));
+        const others = prev.filter(h => !(h.slide_id === slideId && h.building_id === buildingId && variantOf(h) === v));
         return [...others, saved];
       });
       if ((editVersionRef.current[key] ?? 0) === versionAtSave) {
@@ -252,7 +258,7 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   // Guardado a mano desde el panel lateral: siempre sobre la aérea activa.
   const handleSave = async (buildingId: string) => {
     if (!activeSlideId) return;
-    await saveHotspot(activeSlideId, buildingId);
+    await saveHotspot(activeSlideId, buildingId, variant);
   };
 
   // PolygonCanvas avisa que la forma quedó terminada ("Listo", Escape, o
@@ -266,14 +272,14 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   // apunte siempre a la foto en la que se dibujó.
   const handleComplete = (buildingId: string) => {
     if (!activeSlideId) return;
-    setPendingSave({ slideId: activeSlideId, buildingId });
+    setPendingSave({ slideId: activeSlideId, buildingId, variant });
   };
 
   useEffect(() => {
     if (!pendingSave) return;
     const scheduled = pendingSave;
     void (async () => {
-      await saveHotspot(scheduled.slideId, scheduled.buildingId);
+      await saveHotspot(scheduled.slideId, scheduled.buildingId, scheduled.variant);
       // Se limpia solo si en el medio no se agendó OTRA forma: si el admin
       // terminó una segunda mientras esta se estaba guardando, ese pedido
       // nuevo tiene que sobrevivir a la limpieza de este.
@@ -290,14 +296,14 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
     // llegó después de que el payload ya había salido.
     const versionAtSave: Record<string, number> = {};
     const items = slides.flatMap(slide =>
-      buildings.flatMap(building => {
-        const key = keyOf(slide.id, building.id);
+      buildings.flatMap(building => VARIANTS.flatMap(v => {
+        const key = keyOf(slide.id, building.id, v);
         if (!dirty[key]) return [];
-        const payload = buildPayload(slide.id, building.id);
+        const payload = buildPayload(slide.id, building.id, v);
         if (!payload) return [];
         versionAtSave[key] = editVersionRef.current[key] ?? 0;
-        return [{ slideId: slide.id, buildingId: building.id, ...payload }];
-      })
+        return [{ slideId: slide.id, buildingId: building.id, ...payload, ...(v === 'mobile' ? { variant: v } : {}) }];
+      }))
     );
     if (items.length === 0) return;
     setSavingAll(true);
@@ -310,20 +316,21 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
 
     if (res.ok) {
       const { results } = await res.json() as {
-        results: { slideId: string; buildingId: string; success: boolean; data: HotspotRow | null; error: string | null }[];
+        results: { slideId: string; buildingId: string; variant?: HotspotVariant; success: boolean; data: HotspotRow | null; error: string | null }[];
       };
       const okResults = results.filter(r => r.success && r.data);
       setHotspots(prev => {
         let next = prev;
         for (const r of okResults) {
-          next = [...next.filter(h => !(h.slide_id === r.slideId && h.building_id === r.buildingId)), r.data as HotspotRow];
+          const v = r.variant ?? 'desktop';
+          next = [...next.filter(h => !(h.slide_id === r.slideId && h.building_id === r.buildingId && variantOf(h) === v)), r.data as HotspotRow];
         }
         return next;
       });
       setDirty(prev => {
         const next = { ...prev };
         for (const r of okResults) {
-          const key = keyOf(r.slideId, r.buildingId);
+          const key = keyOf(r.slideId, r.buildingId, r.variant ?? 'desktop');
           if ((editVersionRef.current[key] ?? 0) === versionAtSave[key]) delete next[key];
         }
         return next;
@@ -339,7 +346,7 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
 
   const handleClear = (buildingId: string) => {
     if (!activeSlideId) return;
-    const key = keyOf(activeSlideId, buildingId);
+    const key = keyOf(activeSlideId, buildingId, variant);
     setPoints(prev => ({ ...prev, [key]: [] }));
     setDirty(prev => ({ ...prev, [key]: true }));
     bumpVersion(key);
@@ -356,7 +363,21 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
   if (loadError) return <ErrorState message={`No se pudo cargar la ${aerialLower}.`} onRetry={load} />;
   if (!activeSlide) return <ErrorState message={`${typeConfig.aerialLabel} no encontrada.`} />;
 
-  const activePinKey = activeSlideId && activeBuildingId ? keyOf(activeSlideId, activeBuildingId) : null;
+  const activePinKey = activeSlideId && activeBuildingId ? keyOf(activeSlideId, activeBuildingId, variant) : null;
+
+  // Foto para el celular de la aérea activa: se guarda sola, como en Galería.
+  const handleMobileImage = async (url: string) => {
+    if (!activeSlide) return;
+    const slideId = activeSlide.id;
+    setSlides(prev => prev.map(sl => (sl.id === slideId ? { ...sl, mobile_image_url: url || null } : sl)));
+    const res = await fetch(`/api/admin/aerial-slides/${slideId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobileImageUrl: url }),
+    });
+    if (res.ok) toast(url ? 'Foto para celular guardada.' : 'Foto para celular quitada.');
+    else toast('No se pudo guardar la foto para celular.', 'error');
+  };
   const activePinPoints = activePinKey ? points[activePinKey] ?? [] : [];
 
   return (
@@ -401,8 +422,9 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
             <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
               {slides.map(slide => {
                 const isActive = slide.id === activeSlideId;
-                const markedCount = buildings.filter(b => hotspots.some(h => h.slide_id === slide.id && h.building_id === b.id)).length;
-                const slideIsDirty = buildings.some(b => dirty[keyOf(slide.id, b.id)]);
+                const markedCount = buildings.filter(b => hotspots.some(h => h.slide_id === slide.id && h.building_id === b.id && variantOf(h) === variant)).length;
+                const slideIsDirty = buildings.some(b => VARIANTS.some(v => dirty[keyOf(slide.id, b.id, v)]));
+                const thumb = variant === 'mobile' ? slide.mobile_image_url || slide.image_url : slide.image_url;
                 return (
                   <button
                     key={slide.id}
@@ -412,14 +434,16 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
                   >
                     <div
                       className="h-20 bg-cover bg-center bg-gray-100"
-                      style={slide.image_url ? { backgroundImage: `url(${slide.image_url})` } : undefined}
+                      style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}
                     />
                     {slideIsDirty && (
                       <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white" title="Cambios sin guardar" />
                     )}
                     <div className="px-2 py-1.5 bg-white">
                       <p className="text-xs font-medium text-gray-900 truncate">{slide.label}</p>
-                      <p className="text-[11px] text-gray-400">{markedCount} de {buildings.length} marcados</p>
+                      <p className="text-[11px] text-gray-400">
+                        {variant === 'mobile' && !slide.mobile_image_url ? 'Sin foto para celular' : `${markedCount} de ${buildings.length} marcados`}
+                      </p>
                     </div>
                   </button>
                 );
@@ -429,6 +453,23 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
             <div className="space-y-3">
+              <div className="flex items-center gap-3 flex-wrap">
+              {/* Foto que se marca: la de siempre o la vertical del celular,
+                  cada una con sus siluetas y pines. */}
+              <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 w-fit" role="group" aria-label="Foto que se marca">
+                {VARIANTS.map(v => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setVariant(v)}
+                    aria-pressed={variant === v}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${variant === v ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-700'}`}
+                  >
+                    {v === 'desktop' ? '🖥 Computadora' : '📱 Celular'}
+                  </button>
+                ))}
+              </div>
+              {canvasImage && (
               <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 w-fit">
                 <button
                   onClick={() => setMode('rectangle')}
@@ -449,6 +490,20 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
                   📍 Pin
                 </button>
               </div>
+              )}
+              </div>
+              {variant === 'mobile' && (
+                <p className="text-xs text-gray-500 max-w-2xl">
+                  En el celular parado la {aerialLower} muestra esta foto vertical y estas marcas, aparte de las de la computadora. Sin foto para celular, el celular recorta la de siempre y usa sus marcas.
+                </p>
+              )}
+              {!canvasImage ? (
+                <div className="bg-white rounded-2xl border border-gray-200 p-5 max-w-md">
+                  <ImageUploader label="Foto para celular" value="" onChange={handleMobileImage} folder="aerial" minWidth={1300} />
+                  <p className="text-xs text-gray-500 mt-2">Vertical, de al menos 1300 × 2300 px. Después de subirla marcás {pluralize(buildingLabelLower)} sobre ella.</p>
+                </div>
+              ) : (
+              <div className={variant === 'mobile' ? 'max-w-[380px]' : undefined}>
               <PolygonCanvas
                 // El historial de "Deshacer" vive adentro de PolygonCanvas,
                 // indexado solo por el id de la forma (acá, el edificio) — no
@@ -459,8 +514,8 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
                 // aérea, React remonta el canvas y el historial arranca limpio
                 // en cada foto (el estado de la página —points, pinOverrides,
                 // dirty— no se toca, así que no se pierde nada de lo cargado).
-                key={activeSlide.id}
-                imageUrl={activeSlide.image_url}
+                key={`${activeSlide.id}-${variant}-${canvasImage}`}
+                imageUrl={canvasImage}
                 shapes={shapes}
                 activeId={activeBuildingId}
                 mode={mode}
@@ -474,6 +529,13 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
                   bumpVersion(activePinKey);
                 }}
               />
+              </div>
+              )}
+              {variant === 'mobile' && canvasImage && (
+                <div className="max-w-[380px]">
+                  <ImageUploader label="Foto para celular" value={canvasImage} onChange={handleMobileImage} folder="aerial" minWidth={1300} />
+                </div>
+              )}
             </div>
 
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
@@ -483,7 +545,7 @@ export default function AdminAerialSlidePolygonsPage({ params }: { params: Promi
               <div className="divide-y divide-gray-100 max-h-[70vh] overflow-y-auto">
                 {buildings.map((b, i) => {
                   const isActive = b.id === activeBuildingId;
-                  const key = activeSlideId ? keyOf(activeSlideId, b.id) : '';
+                  const key = activeSlideId ? keyOf(activeSlideId, b.id, variant) : '';
                   const pointCount = points[key]?.length ?? 0;
                   const isDirty = !!dirty[key];
                   return (

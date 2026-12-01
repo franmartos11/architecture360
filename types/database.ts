@@ -169,6 +169,8 @@ export interface AerialSlideRow {
   project_id: string;
   image_url: string;
   video_url: string | null;
+  /** Foto vertical para el celular (opcional). Ver supabase/schema.sql. */
+  mobile_image_url?: string | null;
   label: string;
   sort_order: number;
 }
@@ -180,7 +182,12 @@ export interface AerialHotspotRow {
   x: number;
   y: number;
   polygon: { x: number; y: number }[] | null;
+  /** En qué foto está marcado: la de siempre o la del celular. Sin la
+   *  columna (base sin actualizar) es 'desktop'. */
+  variant?: HotspotVariant;
 }
+
+export type HotspotVariant = 'desktop' | 'mobile';
 
 export interface AmenityRow {
   id: string;

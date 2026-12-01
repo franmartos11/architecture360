@@ -8,8 +8,9 @@ import { aerialHotspotBulkSchema } from '@/lib/content-schemas';
 // trabaja sobre todas las vistas aéreas del proyecto a la vez, así que en
 // vez de mandar un POST/PATCH por edificio (como hace el endpoint singular
 // de esta misma carpeta) se manda una sola tanda con todo lo pendiente.
-// Hace upsert por fila (slide_id, building_id): PATCH si ya existe esa
-// combinación, INSERT si no.
+// Hace upsert por fila (slide_id, building_id, variant): PATCH si ya existe
+// esa combinación, INSERT si no. variant separa las marcas de la foto de
+// siempre de las de la foto del celular.
 
 interface BulkItem {
   slideId: string;
@@ -17,6 +18,7 @@ interface BulkItem {
   x: number;
   y: number;
   polygon?: { x: number; y: number }[];
+  variant?: 'desktop' | 'mobile';
 }
 
 function isValidItem(item: unknown): item is BulkItem {
@@ -77,13 +79,13 @@ export async function POST(request: Request) {
   // involucradas, para saber cuáles items son PATCH y cuáles INSERT.
   const { data: existingHotspots, error: existingError } = await supabase
     .from('aerial_hotspots')
-    .select('id, slide_id, building_id')
+    .select('*')
     .in('slide_id', uniqueSlideIds);
   if (existingError) return serverError(existingError);
 
   const existingIdByKey = new Map<string, string>();
-  for (const h of (existingHotspots ?? []) as { id: string; slide_id: string; building_id: string }[]) {
-    existingIdByKey.set(`${h.slide_id}:${h.building_id}`, h.id);
+  for (const h of (existingHotspots ?? []) as { id: string; slide_id: string; building_id: string; variant?: string }[]) {
+    existingIdByKey.set(`${h.slide_id}:${h.building_id}:${h.variant ?? 'desktop'}`, h.id);
   }
 
   // Un resultado por ítem (no todo-o-nada): si uno falla en la escritura,
@@ -91,7 +93,8 @@ export async function POST(request: Request) {
   // pendiente.
   const results = await Promise.all(
     items.map(async item => {
-      const key = `${item.slideId}:${item.buildingId}`;
+      const variant = item.variant ?? 'desktop';
+      const key = `${item.slideId}:${item.buildingId}:${variant}`;
       const existingId = existingIdByKey.get(key);
       const payload = { x: item.x, y: item.y, polygon: item.polygon ?? null };
 
@@ -99,7 +102,7 @@ export async function POST(request: Request) {
         ? await supabase.from('aerial_hotspots').update(payload).eq('id', existingId).select().single()
         : await supabase
             .from('aerial_hotspots')
-            .insert({ slide_id: item.slideId, building_id: item.buildingId, ...payload })
+            .insert({ slide_id: item.slideId, building_id: item.buildingId, ...payload, ...(variant === 'mobile' ? { variant } : {}) })
             .select()
             .single();
 
@@ -107,6 +110,7 @@ export async function POST(request: Request) {
       return {
         slideId: item.slideId,
         buildingId: item.buildingId,
+        variant,
         success: !error,
         data: error ? null : data,
         error: error ? 'No se pudo guardar' : null,
