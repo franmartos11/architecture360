@@ -21,6 +21,10 @@ import { clientIp } from '@/lib/request-ip';
 // Spec: docs/superpowers/specs/2026-11-24-ficha-pdf-unidad-design.md
 
 export const runtime = 'nodejs';
+// Bajar las fotos, achicarlas (sharp) y armar el PDF lleva unos segundos;
+// con fotos pesadas puede pasar el límite por defecto de la función, y
+// entonces Vercel responde con su página de error (HTML) en vez de la ficha.
+export const maxDuration = 60;
 
 // Origen de la app para las imágenes con ruta relativa (archivos de public/).
 // La URL configurada antes que el Host del pedido, que podría venir armado.

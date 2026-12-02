@@ -124,6 +124,8 @@ export const unidad: Record<keyof typeof es, string> = {
   // Ficha PDF
   'unidad.ficha.descargar': 'Download fact sheet',
   'unidad.ficha.descargarAria': 'Download fact sheet for unit {nombre} (PDF)',
+  'unidad.ficha.generando': 'Generating fact sheet…',
+  'unidad.ficha.error': 'We couldn’t generate the fact sheet. Please try again in a moment.',
 
   // Comparador
   'unidad.comparar.salir': 'Exit comparison',

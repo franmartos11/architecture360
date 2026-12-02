@@ -41,3 +41,47 @@ describe('DownloadFichaButton', () => {
     expect(track).toHaveBeenCalledWith('ficha', { unitId: U });
   });
 });
+
+describe('DownloadFichaButton — descarga', () => {
+  const realFetch = globalThis.fetch;
+  const createObjectURL = vi.fn(() => 'blob:ficha');
+  const revokeObjectURL = vi.fn();
+  let clicked: { href: string; download: string }[] = [];
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    clicked.push({ href: this.href, download: this.download });
+  });
+
+  afterEach(() => {
+    cleanup();
+    globalThis.fetch = realFetch;
+    clicked = [];
+    createObjectURL.mockClear();
+    vi.spyOn(console, 'error').mockRestore();
+  });
+  Object.assign(URL, { createObjectURL, revokeObjectURL });
+
+  it('guarda el PDF con el nombre que manda el servidor', async () => {
+    globalThis.fetch = vi.fn(async () => new Response(new Blob(['%PDF-1.3']), {
+      status: 200,
+      headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="ficha-torre-sol-n01-07.pdf"' },
+    })) as typeof fetch;
+    render(<DownloadFichaButton projectSlug="torre-sol" unitDbId={U} unitName="N01-07" variant="desktop" />);
+    fireEvent.click(screen.getByRole('link', { name: /Descargar ficha/ }));
+    await waitFor(() => expect(clicked).toEqual([{ href: 'blob:ficha', download: 'ficha-torre-sol-n01-07.pdf' }]));
+    expect(globalThis.fetch).toHaveBeenCalledWith(`/api/ficha/torre-sol/${U}`);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(clickSpy).toHaveBeenCalled();
+  });
+
+  it('si llega una página de error (HTML) no la descarga y avisa', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    globalThis.fetch = vi.fn(async () => new Response('<html>504</html>', {
+      status: 504, headers: { 'content-type': 'text/html; charset=utf-8' },
+    })) as typeof fetch;
+    render(<DownloadFichaButton projectSlug="torre-sol" unitDbId={U} unitName="N01-07" variant="mobile" />);
+    fireEvent.click(screen.getByRole('link', { name: /Descargar ficha/ }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(clicked).toEqual([]);
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+});

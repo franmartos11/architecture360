@@ -123,6 +123,8 @@ export const unidad = {
   // Ficha PDF
   'unidad.ficha.descargar': 'Descargar ficha',
   'unidad.ficha.descargarAria': 'Descargar ficha de la unidad {nombre} (PDF)',
+  'unidad.ficha.generando': 'Generando ficha…',
+  'unidad.ficha.error': 'No se pudo generar la ficha. Probá de nuevo en un momento.',
 
   // Comparador
   'unidad.comparar.salir': 'Salir del comparador',
