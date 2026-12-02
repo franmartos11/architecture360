@@ -290,6 +290,14 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
   }, [sunAzimuths, orientationDegrees]);
 
   const showNodeNav = !hideNodeNav && !!tourData && tourData.nodes.length > 1 && !isLoading && !error;
+  // Fila de ambientes del celular: el elegido queda centrado a la vista.
+  const nodeNavRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const nav = nodeNavRef.current;
+    if (!nav || !currentNodeId || nav.scrollWidth <= nav.clientWidth) return;
+    const el = nav.querySelector<HTMLElement>(`[data-node="${CSS.escape(currentNodeId)}"]`);
+    if (el) nav.scrollTo({ left: el.offsetLeft - (nav.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' });
+  }, [currentNodeId, showNodeNav]);
   const goToNode = (nodeId: string) => {
     const targetScene = scenesRef.current[nodeId];
     if (targetScene && nodeId !== currentNodeId) {
@@ -304,22 +312,31 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
       <div ref={containerRef} className="pano-container w-full h-full absolute inset-0" />
 
       {/* Floating navigation menu (only if multi-node) */}
+      {/* En el celular, una sola fila abajo que se desliza de costado: en
+          varios renglones arriba, con 5–6 ambientes tapaba media imagen.
+          Desde md, como siempre: arriba y en los renglones que hagan falta. */}
       {showNodeNav && (
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 flex flex-wrap justify-center gap-2 p-1.5 bg-gray-900/40 backdrop-blur-md rounded-2xl shadow-lg border border-white/10 max-w-[90vw]">
-          {tourData.nodes.map(node => (
-            <button
-              key={node.id}
-              onClick={() => goToNode(node.id)}
-              aria-current={currentNodeId === node.id ? 'true' : undefined}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all duration-300 ${
-                currentNodeId === node.id
-                  ? 'bg-white text-gray-900 shadow-md scale-105'
-                  : 'text-white/80 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              {node.name}
-            </button>
-          ))}
+        <div className="absolute z-20 inset-x-0 bottom-2.5 px-2.5 flex justify-center md:inset-x-auto md:bottom-auto md:top-6 md:left-1/2 md:-translate-x-1/2 md:px-0">
+          <div
+            ref={nodeNavRef}
+            className="relative flex gap-1 md:gap-2 p-1 md:p-1.5 max-w-full md:max-w-[90vw] overflow-x-auto md:overflow-visible md:flex-wrap md:justify-center bg-gray-900/55 md:bg-gray-900/40 backdrop-blur-md rounded-full md:rounded-2xl shadow-lg border border-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {tourData.nodes.map(node => (
+              <button
+                key={node.id}
+                data-node={node.id}
+                onClick={() => goToNode(node.id)}
+                aria-current={currentNodeId === node.id ? 'true' : undefined}
+                className={`shrink-0 whitespace-nowrap px-3.5 md:px-4 py-1.5 rounded-full md:rounded-xl text-xs font-semibold transition-all duration-300 ${
+                  currentNodeId === node.id
+                    ? 'bg-white text-gray-900 shadow-md md:scale-105'
+                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {node.name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -327,7 +344,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
       {!isLoading && !error && currentNote && (
         <div
           className={`absolute left-1/2 -translate-x-1/2 z-10 max-w-[min(90vw,420px)] px-4 py-2.5 rounded-xl bg-gray-900/70 backdrop-blur-sm border border-white/10 shadow-lg text-center text-sm text-white/90 transition-opacity duration-500 pointer-events-none ${
-            showNodeNav ? 'top-24' : 'top-6'
+            showNodeNav ? 'top-6 md:top-24' : 'top-6'
           } ${noteVisible ? 'opacity-100' : 'opacity-0'}`}
         >
           {currentNote}
@@ -357,7 +374,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
 
       {/* Indicador de sol — hacia dónde salió y se pone el sol hoy, relativo a hacia dónde estás mirando ahora */}
       {!isLoading && !error && sunAzimuths && orientationDegrees != null && (
-        <div className="absolute bottom-6 left-6 z-20 flex flex-col items-center gap-1.5">
+        <div className={`absolute left-6 z-20 flex flex-col items-center gap-1.5 ${showNodeNav ? 'bottom-16 md:bottom-6' : 'bottom-6'}`}>
           <div className="relative w-16 h-16 rounded-full bg-gray-900/50 backdrop-blur-sm border border-white/10">
             <div
               ref={sunriseMarkerRef}

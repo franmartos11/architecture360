@@ -14,6 +14,10 @@ import { etiquetaPiso } from '@/lib/i18n/catalogo';
 
 type PlanView = '3d' | '2d' | 'ambientes' | 'cochera';
 
+// Lugar que ocupan los selectores flotantes de la ficha mobile, según
+// cuántos renglones haya (10 px arriba + ~38 por renglón con su separación).
+const FLOATING_ROWS_OFFSET = ['', 'mt-12', 'mt-[88px]', 'mt-[128px]'] as const;
+
 export default function PlanoTab({
   unit,
   hasRooms,
@@ -74,6 +78,81 @@ export default function PlanoTab({
   const isCochera = planView === 'cochera';
   const isAmbientes = planView === 'ambientes';
   const is3d = planView === '3d';
+  // Con una sola vista el selector no elige nada (la vista inicial ya es
+  // esa, ver UnitViewer): no se muestra. En la ficha mobile además tapaba
+  // el selector de planta, que flotaba en el mismo lugar.
+  const viewCount = [showLevels, !!unit.plan3dUrl, !!unit.technicalPlanUrl, parkingGroups.length > 0].filter(Boolean).length;
+  const showViewToggle = viewCount > 1;
+  const showParkingPicker = isCochera && parkingGroups.length > 1;
+  const showLevelPicker = isAmbientes && levels.length > 1;
+  const floatingRows = [showViewToggle, showParkingPicker, showLevelPicker].filter(Boolean).length;
+
+  const parkingPicker = showParkingPicker && (
+    <div className={`flex items-center gap-1 rounded-xl p-1 pointer-events-auto ${fill ? 'bg-white/90 shadow-[0_1px_4px_rgba(0,0,0,0.15)] backdrop-blur-sm' : 'bg-gray-100 shadow-inner'}`}>
+      {parkingGroups.map((g, i) => (
+        <button
+          key={g.floorId}
+          onClick={() => setActiveParkingIdx(i)}
+          className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-all duration-200 ${activeParkingIdx === i ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
+        >
+          {g.label}
+        </button>
+      ))}
+    </div>
+  );
+  const levelPicker = showLevelPicker && (
+    <div className={`flex items-center gap-1 rounded-xl p-1 pointer-events-auto ${fill ? 'bg-white/90 shadow-[0_1px_4px_rgba(0,0,0,0.15)] backdrop-blur-sm' : 'bg-gray-100 shadow-inner'}`}>
+      {levels.map((l, i) => (
+        <button
+          key={l.label}
+          onClick={() => setActiveLevelIdx(i)}
+          className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-all duration-200 ${activeLevelIdx === i ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
+        >
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const viewToggle = () => (
+    <div className={`flex items-center gap-1 rounded-xl p-1 pointer-events-auto ${fill ? 'bg-white/90 shadow-[0_1px_4px_rgba(0,0,0,0.15)] backdrop-blur-sm' : 'bg-gray-100 shadow-inner'}`}>
+      {showLevels && (
+        <button
+          onClick={() => onPlanViewChange('ambientes')}
+          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === 'ambientes' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
+        >
+          {t(hasRooms ? 'unidad.plano.ambientes' : 'unidad.plano.plantas')}
+        </button>
+      )}
+      {!!unit.plan3dUrl && (
+        <button
+          onClick={() => onPlanViewChange('3d')}
+          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === '3d' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
+        >
+          {t('unidad.plano.plano3d')}
+        </button>
+      )}
+      {!!unit.technicalPlanUrl && (
+        <button
+          onClick={() => onPlanViewChange('2d')}
+          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === '2d' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
+        >
+          {t('unidad.plano.tecnico')}
+        </button>
+      )}
+      {/* Solo si este depto tiene al menos una cochera marcada y con
+          plano — mismo criterio de "sin contenido no se muestra" que
+          usan los tabs del visor. */}
+      {parkingGroups.length > 0 && (
+        <button
+          onClick={() => onPlanViewChange('cochera')}
+          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === 'cochera' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
+        >
+          {t('unidad.plano.cochera')}
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <motion.div
@@ -84,83 +163,40 @@ export default function PlanoTab({
       transition={{ duration: 0.3 }}
       className={`absolute inset-0 flex flex-col ${fill ? '' : 'pt-3 md:pt-16'}`}
     >
-      {/* Toggle bar */}
-      <div className={fill ? 'absolute top-2.5 inset-x-0 z-10 flex justify-center pointer-events-none' : 'flex-shrink-0 flex items-center justify-center gap-1 px-4 pt-3 pb-2'}>
-        <div className={`flex items-center gap-1 rounded-xl p-1 pointer-events-auto ${fill ? 'bg-white/90 shadow-[0_1px_4px_rgba(0,0,0,0.15)] backdrop-blur-sm' : 'bg-gray-100 shadow-inner'}`}>
-          {showLevels && (
-            <button
-              onClick={() => onPlanViewChange('ambientes')}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === 'ambientes' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              {t(hasRooms ? 'unidad.plano.ambientes' : 'unidad.plano.plantas')}
-            </button>
-          )}
-          {!!unit.plan3dUrl && (
-            <button
-              onClick={() => onPlanViewChange('3d')}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === '3d' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              {t('unidad.plano.plano3d')}
-            </button>
-          )}
-          {!!unit.technicalPlanUrl && (
-            <button
-              onClick={() => onPlanViewChange('2d')}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === '2d' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              {t('unidad.plano.tecnico')}
-            </button>
-          )}
-          {/* Solo si este depto tiene al menos una cochera marcada y con
-              plano — mismo criterio de "sin contenido no se muestra" que
-              usan los tabs del visor. */}
-          {parkingGroups.length > 0 && (
-            <button
-              onClick={() => onPlanViewChange('cochera')}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${planView === 'cochera' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              {t('unidad.plano.cochera')}
-            </button>
-          )}
+      {/* Ficha mobile (fill): los selectores flotan arriba, apilados — antes
+          el de vista flotaba y el de planta iba debajo en el flujo, y el
+          primero tapaba al segundo. */}
+      {fill && (showViewToggle || showParkingPicker || showLevelPicker) && (
+        <div className="absolute top-2.5 inset-x-0 z-10 flex flex-col items-center gap-1.5 pointer-events-none">
+          {showViewToggle && viewToggle()}
+          {parkingPicker}
+          {levelPicker}
         </div>
-      </div>
+      )}
+
+      {!fill && showViewToggle && (
+        <div className="flex-shrink-0 flex items-center justify-center gap-1 px-4 pt-3 pb-2">
+          {viewToggle()}
+        </div>
+      )}
 
       {/* Selector de subsuelo — solo si tiene cocheras en más de un piso */}
-      {isCochera && parkingGroups.length > 1 && (
-        <div className="flex-shrink-0 flex items-center justify-center gap-1 px-4 pb-2">
-          <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 shadow-inner">
-            {parkingGroups.map((g, i) => (
-              <button
-                key={g.floorId}
-                onClick={() => setActiveParkingIdx(i)}
-                className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-all duration-200 ${activeParkingIdx === i ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
-              >
-                {g.label}
-              </button>
-            ))}
-          </div>
+      {!fill && showParkingPicker && (
+        <div className={`flex-shrink-0 flex items-center justify-center gap-1 px-4 pb-2 ${showViewToggle ? '' : 'pt-3'}`}>
+          {parkingPicker}
         </div>
       )}
 
       {/* Selector de planta — solo si hay más de una (casa de 2+ niveles) */}
-      {isAmbientes && levels.length > 1 && (
-        <div className="flex-shrink-0 flex items-center justify-center gap-1 px-4 pb-2">
-          <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 shadow-inner">
-            {levels.map((l, i) => (
-              <button
-                key={l.label}
-                onClick={() => setActiveLevelIdx(i)}
-                className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-all duration-200 ${activeLevelIdx === i ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-600'}`}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
+      {!fill && showLevelPicker && (
+        <div className={`flex-shrink-0 flex items-center justify-center gap-1 px-4 pb-2 ${showViewToggle ? '' : 'pt-3'}`}>
+          {levelPicker}
         </div>
       )}
 
-      {/* Plan image with zoom */}
-      <div className="flex-1 relative overflow-hidden">
+      {/* Plan image with zoom. En la ficha mobile arranca debajo de los
+          selectores flotantes: encima tapaban la parte de arriba del plano. */}
+      <div className={`flex-1 relative overflow-hidden ${fill ? FLOATING_ROWS_OFFSET[floatingRows] : ''}`}>
         {isCochera && activeParking ? (
           <ParkingPlanViewer key={activeParking.planImage} planImage={activeParking.planImage} spots={activeParking.spots} />
         ) : isAmbientes && showLevels && activeLevel.planImage ? (

@@ -25,7 +25,9 @@ describe('PlanoTab — plano de cada planta sin ambientes', () => {
         <PlanoTab unit={unit} hasRooms={false} hasPlantaPlans planView="ambientes" onPlanViewChange={() => {}} onSelectRoom={() => {}} />
       </MotionProvider>,
     );
-    expect(screen.getByRole('button', { name: 'Plantas' })).toBeTruthy();
+    // Única vista: no hay selector de vista (no elegiría nada y en la ficha
+    // mobile tapaba el de planta); sí el de planta.
+    expect(screen.queryByRole('button', { name: 'Plantas' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Planta alta' })).toBeTruthy();
     expect(screen.getByAltText('plano de planta').getAttribute('src')).toBe('/pb.png');
     expect(screen.queryByRole('button', { name: 'Plano 3D' })).toBeNull();
