@@ -138,7 +138,10 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             // usar todo el ancho libre (antes salía «Duplex Rincones …»
             // aun en 1920 y, en un iPhone SE, solo «P» del «Proyecto»). En el celu
             // va en hasta dos renglones: un nombre largo no entra en uno.
-            className={`hit-44 min-w-0 flex flex-col ${onHome ? 'shrink' : 'shrink-0'}`}
+            // En el resto de las páginas, en el celu va el bloque apilado de
+            // abajo (nombre arriba, sección abajo) en vez de esta fila; en la
+            // tablet el que se acorta es el nombre, no la sección.
+            className={`hit-44 min-w-0 shrink flex flex-col ${barSection ? 'max-sm:hidden' : ''}`}
           >
             <span className={`block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] min-[1200px]:max-w-full ${onHome ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate md:max-w-[460px]' : 'truncate max-w-[40vw] md:max-w-[280px]'}`}>
               {info.projectName}
@@ -150,7 +153,24 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             )}
           </Link>
 
-          <span aria-hidden="true" className={`w-px h-7 shrink-0 bg-[var(--nav-fg)]/20 min-[1200px]:hidden ${barSection ? '' : 'hidden'}`} />
+          {/* Celular, fuera de la portada: nombre y sección en una fila no
+              entraban (el nombre se llevaba todo y quedaba «U…», o «Explorar
+              3D» se partía y se metía abajo del botón de contacto). Van
+              apilados y cada renglón usa todo el ancho libre. */}
+          {barSection && (
+            <div className="sm:hidden flex-1 min-w-0 flex flex-col leading-tight">
+              <Link
+                href={hrefs.home}
+                aria-label={t('sitio.nav.inicio', { nombre: info.projectName })}
+                className="hit-44 block self-start max-w-full truncate text-xs text-[var(--nav-fg-muted)]"
+              >
+                {info.projectName}
+              </Link>
+              <span className="block truncate text-[15px] font-semibold text-[var(--nav-fg)]">{barSection.label}</span>
+            </div>
+          )}
+
+          <span aria-hidden="true" className={`w-px h-7 shrink-0 bg-[var(--nav-fg)]/20 min-[1200px]:hidden max-sm:hidden ${barSection ? '' : 'hidden'}`} />
 
           {/* Barra completa (≥1200px) */}
           <div className="hidden min-[1200px]:flex items-center gap-1">
@@ -192,11 +212,11 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
 
           {/* Barra mínima (<1200px): dónde estás. En Explorar 3D, mobile
               apila "Explorar 3D" sobre la vista; desde sm van en una línea. */}
-          <div className="min-[1200px]:hidden flex-1 min-w-0 flex items-center text-[var(--nav-fg)]">
+          <div className="min-[1200px]:hidden max-sm:hidden shrink-0 max-w-[45%] min-w-0 flex items-center text-[var(--nav-fg)]">
             {barSection?.group ? (
               <>
                 <span className="md:hidden min-w-0 flex flex-col">
-                  <span className="text-xs text-[var(--nav-fg-muted)]">{barSection.group}</span>
+                  <span className="text-xs text-[var(--nav-fg-muted)] truncate">{barSection.group}</span>
                   <span className="text-[15px] font-semibold truncate">{barSection.label}</span>
                 </span>
                 <span className="hidden md:flex items-baseline gap-2.5 min-w-0 text-[15px]">
@@ -216,7 +236,7 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 justify-self-end">
+          <div className="flex items-center gap-2 shrink-0 ml-auto justify-self-end">
             {/* En el celular el idioma va en el menú. */}
             <LanguageSwitcher className="hidden min-[1200px]:inline-flex" />
             {info.showLeads && (
