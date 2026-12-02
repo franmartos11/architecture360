@@ -38,6 +38,14 @@ const project = {
 const call = (unitId: string, qs = '') =>
   GET(new Request(`http://localhost/api/ficha/torre-sol/${unitId}${qs}`), { params: Promise.resolve({ slug: 'torre-sol', unitId }) });
 
+// Como el navegador: si la ruta redirige al link con la versión, lo sigue.
+const download = async (unitId: string, qs = '') => {
+  const first = await call(unitId, qs);
+  if (first.status !== 307) return first;
+  const loc = first.headers.get('location')!;
+  return call(unitId, loc.slice(loc.indexOf('?')));
+};
+
 const bodyStart = async (res: Response) => Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString('latin1');
 
 describe('GET /api/ficha/[slug]/[unitId]', () => {
@@ -53,10 +61,34 @@ describe('GET /api/ficha/[slug]/[unitId]', () => {
 
   it('límite por IP: 429 sin armar nada', async () => {
     vi.mocked(rateLimitOrRespond).mockResolvedValue(NextResponse.json({ error: 'x' }, { status: 429 }));
-    const res = await call(UNIT_ID);
+    const res = await download(UNIT_ID);
     expect(res.status).toBe(429);
-    expect(getSiteProject).not.toHaveBeenCalled();
+    expect(loadPdfImage).not.toHaveBeenCalled();
     expect(rateLimitOrRespond).toHaveBeenCalledWith(expect.objectContaining({ key: 'ficha:ip:1.2.3.4' }), expect.any(String));
+  });
+
+  it('la redirección a la versión no cuenta para el límite ni arma nada', async () => {
+    const res = await call(UNIT_ID, '?ref=inmo-sur');
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toMatch(new RegExp(`^/api/ficha/torre-sol/${UNIT_ID}\\?ref=inmo-sur&v=[0-9a-f]{16}$`));
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(rateLimitOrRespond).not.toHaveBeenCalled();
+    expect(loadPdfImage).not.toHaveBeenCalled();
+  });
+
+  it('versión vieja o inventada: redirige a la de ahora', async () => {
+    const res = await call(UNIT_ID, '?v=deadbeefdeadbeef');
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).not.toContain('deadbeef');
+  });
+
+  it('la versión cambia con los datos de la ficha y con el ref', async () => {
+    const v = async (qs = '') => (await call(UNIT_ID, qs)).headers.get('location')!.match(/v=([0-9a-f]+)/)![1];
+    const base = await v();
+    expect(await v()).toBe(base);
+    expect(await v('?ref=inmo-sur')).not.toBe(base);
+    vi.mocked(getSiteProject).mockResolvedValue({ project: { ...project, units: [{ ...unit, price: 120000 }] }, isDraftPreview: false, canPublish: false });
+    expect(await v()).not.toBe(base);
   });
   afterEach(() => errorSpy.mockRestore());
 
@@ -75,12 +107,12 @@ describe('GET /api/ficha/[slug]/[unitId]', () => {
     expect((await call('22222222-2222-4222-8222-222222222222')).status).toBe(404);
   });
 
-  it('arma el PDF', async () => {
-    const res = await call(UNIT_ID, '?ref=inmo-sur');
+  it('arma el PDF (con la versión en el link) y lo deja guardar en la red', async () => {
+    const res = await download(UNIT_ID, '?ref=inmo-sur');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/pdf');
     expect(res.headers.get('content-disposition')).toBe('inline; filename="ficha-torre-sol-n01-07.pdf"');
-    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=86400, s-maxage=31536000, immutable');
     expect(await bodyStart(res)).toBe('%PDF');
     expect(projectCanonical).toHaveBeenCalledWith('torre-sol', '/edificio/b1/unidad/N01-07');
     expect(readFinancingPlans).toHaveBeenCalledWith(expect.anything(), 'p1');
@@ -91,7 +123,7 @@ describe('GET /api/ficha/[slug]/[unitId]', () => {
   it('codifica el código de la unidad en la URL del QR', async () => {
     const odd = { ...unit, id: 'PB 1/A' };
     vi.mocked(getSiteProject).mockResolvedValue({ project: { ...project, units: [odd] }, isDraftPreview: false, canPublish: false });
-    await call(UNIT_ID);
+    await download(UNIT_ID);
     expect(projectCanonical).toHaveBeenCalledWith('torre-sol', `/edificio/b1/unidad/${encodeURIComponent('PB 1/A')}`);
   });
 
@@ -102,15 +134,16 @@ describe('GET /api/ficha/[slug]/[unitId]', () => {
     vi.mocked(readFinancingPlans).mockResolvedValue(
       Array.from({ length: 6 }, (_, i) => ({ ...newPlan(), id: `p${i}`, name: `${'Plan largo '.repeat(5)}${i}`.slice(0, 60), note: 'Cuotas en pesos al tipo de cambio del día.' })),
     );
-    const res = await call(UNIT_ID);
+    const res = await download(UNIT_ID);
     expect(res.status).toBe(200);
     expect(await bodyStart(res)).toBe('%PDF');
   });
 
-  it('borrador: sale con la franja de vista previa', async () => {
+  it('borrador: sale con la franja de vista previa, sin versión y sin guardarse', async () => {
     vi.mocked(getSiteProject).mockResolvedValue({ project, isDraftPreview: true, canPublish: false });
     const res = await call(UNIT_ID);
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
   });
 
   it('error al armar: 500 y log', async () => {

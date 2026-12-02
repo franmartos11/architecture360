@@ -9,6 +9,7 @@ import { readFinancingPlans } from '@/lib/financing-server';
 import { buildFichaContent, fichaFileName } from '@/lib/ficha/content';
 import { loadPdfImage } from '@/lib/ficha/images';
 import { qrPng } from '@/lib/ficha/qr';
+import { fichaVersion } from '@/lib/ficha/version';
 import { FichaDocument } from '@/lib/ficha/FichaDocument';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/request-ip';
@@ -42,16 +43,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const { slug, unitId } = await params;
   if (!isUuid(unitId)) return notFound();
 
-  // Armar una ficha cuesta CPU (sharp + react-pdf) y tráfico de Storage.
-  const ip = clientIp(request);
-  if (ip) {
-    const limited = await rateLimitOrRespond(
-      { key: `ficha:ip:${ip}`, windowSeconds: 600, max: 30 },
-      'Descargaste muchas fichas seguidas. Esperá unos minutos e intentá de nuevo.'
-    );
-    if (limited) return limited;
-  }
-
   const view = await getSiteProject(slug);
   const project = view?.project;
   const unit = project?.units.find(u => u.dbId === unitId);
@@ -62,12 +53,42 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode);
     const plans = await readFinancingPlans(await createClient(), project.id);
     const unitUrl = await projectCanonical(slug, `/edificio/${building.id}/unidad/${encodeURIComponent(unit.id)}`);
+    const requestUrl = new URL(request.url);
     const content = buildFichaContent({
       project, unit, buildingName: building.name, building, typeConfig, plans, unitUrl,
-      ref: new URL(request.url).searchParams.get('ref'),
+      ref: requestUrl.searchParams.get('ref'),
       isDraft: view.isDraftPreview,
       now: new Date(),
     });
+
+    // Proyecto publicado: la ficha se arma una vez por versión (ver
+    // lib/ficha/version.ts) y Vercel la guarda. Un link sin la versión de
+    // ahora (el del botón, uno viejo, uno inventado) se manda al de la
+    // versión actual: así nunca se guarda una ficha bajo una versión que no
+    // es la suya. Los borradores (solo miembros) no se guardan.
+    const cacheable = !view.isDraftPreview;
+    if (cacheable) {
+      const version = fichaVersion(content);
+      if (requestUrl.searchParams.get('v') !== version) {
+        requestUrl.searchParams.set('v', version);
+        return new NextResponse(null, {
+          status: 307,
+          // Relativo: el host del pedido puede ser el dominio propio del cliente.
+          headers: { Location: `${requestUrl.pathname}${requestUrl.search}`, 'Cache-Control': 'private, no-store' },
+        });
+      }
+    }
+
+    // Armar una ficha cuesta CPU (sharp + react-pdf) y tráfico de Storage: el
+    // límite va acá, no antes de la redirección, que es barata.
+    const ip = clientIp(request);
+    if (ip) {
+      const limited = await rateLimitOrRespond(
+        { key: `ficha:ip:${ip}`, windowSeconds: 600, max: 30 },
+        'Descargaste muchas fichas seguidas. Esperá unos minutos e intentá de nuevo.'
+      );
+      if (limited) return limited;
+    }
 
     const origin = appOrigin(request);
     const [hero, plan, qr, galleryBufs, extraPlanBufs] = await Promise.all([
@@ -90,7 +111,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="${fichaFileName(project.name, unit.name)}"`,
-        'Cache-Control': 'private, no-store',
+        // Con la versión en el link, el contenido de esta URL no cambia más:
+        // la red de Vercel la guarda un año y el navegador un día.
+        'Cache-Control': cacheable ? 'public, max-age=86400, s-maxage=31536000, immutable' : 'private, no-store',
       },
     });
   } catch (err) {
