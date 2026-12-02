@@ -42,6 +42,10 @@ const PLAN_SIZES = '(max-width: 768px) 100vw, 1400px';
 // Padding del área del plano — lo comparten el área (que se mide) y cada
 // capa de piso (que es absolute y no lo hereda).
 const PLAN_PADDING = 'p-0 wide:p-8 wide:pt-16';
+// Relación de aspecto de cada plano ya medido, por URL. Vive mientras dure
+// la visita: cambiar de edificio es cambiar de página y el visor se vuelve
+// a montar, pero no hace falta volver a medir.
+const planRatioCache = new Map<string, number>();
 
 // Estado escrito (mobile): los colores de estado son para puntos y pines;
 // como texto chico sobre blanco no llegan al contraste mínimo.
@@ -197,7 +201,13 @@ export default function FloorPlanViewer({
   // edificio no, para no cambiar el plano de siempre.
   const [layers, setLayers] = useState({ siluetas: unitIsLand, etiquetas: true, fotos: false });
   const [layersOpen, setLayersOpen] = useState(false);
-  const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null);
+  // Arranca ya con la primera unidad del piso (lo mismo que hace el efecto de
+  // "al llegar a un piso", más abajo, pero desde el primer cuadro): en mobile
+  // la tarjeta de abajo aparecía un momento después, achicaba el área del
+  // plano y el plano saltaba a otro encuadre.
+  const [selectedUnit, setSelectedUnit] = useState<Unit | null>(
+    () => getUnitsByBuildingAndFloor(allUnits, building.id, startFloor)[0] ?? null,
+  );
   // Abrir una unidad en el plano cuenta como verla, igual que entrar a su ficha.
   useUnitViewTracking(selectedUnit?.dbId);
   // Lo que no es una unidad: una amenity ubicada en el plano o una cochera
@@ -243,7 +253,18 @@ export default function FloorPlanViewer({
   // Relación de aspecto de cada plano, medida al precargarlo (0 = no se
   // pudo medir: se usa el ancho completo). Que exista = el plano está
   // descargado y decodificado, listo para mostrarse sin espera.
-  const [planRatios, setPlanRatios] = useState<Record<string, number>>({});
+  // Arranca con lo ya medido en esta visita (planRatioCache): al volver a un
+  // edificio el plano entra sin esperar la medición.
+  const [planRatios, setPlanRatiosState] = useState<Record<string, number>>(() =>
+    Object.fromEntries(building.floors.flatMap(f => (f.planImage && planRatioCache.has(f.planImage) ? [[f.planImage, planRatioCache.get(f.planImage)!]] : []))),
+  );
+  const setPlanRatios = useCallback((update: (prev: Record<string, number>) => Record<string, number>) => {
+    setPlanRatiosState(prev => {
+      const next = update(prev);
+      for (const [src, r] of Object.entries(next)) planRatioCache.set(src, r);
+      return next;
+    });
+  }, []);
   const [planArea, setPlanArea] = useState<{ w: number; h: number; narrow: boolean } | null>(null);
 
   // Precarga de todos los planos del edificio, con el mismo srcSet/sizes que
@@ -263,7 +284,7 @@ export default function FloorPlanViewer({
         .then(ratio => { if (alive) setPlanRatios(prev => (src in prev ? prev : { ...prev, [src]: ratio })); });
     }
     return () => { alive = false; };
-  }, [building.floors]);
+  }, [building.floors, setPlanRatios]);
 
   // Área disponible para el plano (sin el padding), para calcular el ajuste
   // en el render — así cada piso entra con su tamaño desde el primer cuadro.
@@ -319,6 +340,8 @@ export default function FloorPlanViewer({
 
   // El mayor rectángulo con la forma del plano que entra completo en el área.
   const planRatio = floor?.planImage ? planRatios[floor.planImage] : undefined;
+  // Listo para dibujarse en su tamaño final (0 = no se pudo medir: va igual).
+  const planReady = !!floor?.planImage && !!planArea && floor.planImage in planRatios;
   let planFitSize: { w: number; h: number } | null = null;
   if (planRatio && planArea) {
     let w = planArea.w;
@@ -524,9 +547,33 @@ export default function FloorPlanViewer({
     router.push(`${basePath}/edificio/${building.id}/unidad/${selectedUnit.id}?tab=${tab}`);
   }, [selectedUnit, basePath, building.id, router]);
 
+  // Cambiar de edificio es cambiar de página. La pastilla se mueve al tocar
+  // (sin esperar a la página nueva) y el selector queda quieto durante la
+  // transición: html[data-building-switch] le da su propio
+  // view-transition-name (ver globals.css), así no sube con la página.
+  const [pendingBuilding, setPendingBuilding] = useState<string | null>(null);
+  const shownBuilding = pendingBuilding ?? building.id;
   const handleSwitchBuilding = useCallback((id: string) => {
-    if (id !== building.id) router.push(`${basePath}/edificio/${id}`);
+    if (id === building.id) return;
+    setPendingBuilding(id);
+    const root = document.documentElement;
+    root.setAttribute('data-building-switch', '');
+    // Por si la navegación no llega (error, offline): no dejar la marca puesta.
+    window.setTimeout(() => root.removeAttribute('data-building-switch'), 4000);
+    router.push(`${basePath}/edificio/${id}`);
   }, [building.id, basePath, router]);
+  // Ya en la página nueva: se saca la marca cuando terminó la transición,
+  // para que las navegaciones a otras páginas animen el selector como siempre.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!root.hasAttribute('data-building-switch')) return;
+    const id = window.setTimeout(() => root.removeAttribute('data-building-switch'), 600);
+    return () => window.clearTimeout(id);
+  }, []);
+  // Los otros edificios quedan precargados: el cambio no espera al servidor.
+  useEffect(() => {
+    for (const b of buildings) if (b.id !== building.id) router.prefetch(`${basePath}/edificio/${b.id}`);
+  }, [buildings, building.id, basePath, router]);
 
   const floorNumbers = building.floors
     .map(f => f.number)
@@ -942,19 +989,15 @@ export default function FloorPlanViewer({
           selector de piso. ─────────────────────────────────────────── */}
       <div className={`order-1 wide:hidden w-full flex-none flex-col gap-2.5 bg-white px-4 pt-3 ${buildings.length > 1 || hasFloorStep ? 'flex' : 'hidden'}`}>
         {buildings.length > 1 && (
-          <div className="flex gap-0.5 p-0.5 self-start bg-gray-100 rounded-full">
-            {buildings.map(b => (
-              <button
-                key={b.id}
-                onClick={() => handleSwitchBuilding(b.id)}
-                aria-pressed={b.id === building.id}
-                className={`hit-44 h-8 px-3.5 rounded-full text-xs font-semibold transition-colors ${
-                  b.id === building.id ? 'bg-gray-900 text-white' : 'text-gray-600'
-                }`}
-              >
-                {b.name}
-              </button>
-            ))}
+          // Centrado, con la pastilla que se desliza (como Pisos / Plantas).
+          <div data-building-tabs="" className="self-center max-w-full">
+            <Segmented
+              className="min-w-[240px] max-w-full"
+              ariaLabel={t('plano.edificios')}
+              value={shownBuilding}
+              onChange={handleSwitchBuilding}
+              options={buildings.map(b => ({ value: b.id, label: b.name }))}
+            />
           </div>
         )}
 
@@ -1016,13 +1059,14 @@ export default function FloorPlanViewer({
 
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
             {buildings.length > 1 && (
-              <div className="flex gap-1 p-1 bg-white/95 rounded-full shadow-sm">
+              <div data-building-tabs="" className="flex gap-1 p-1 bg-white/95 rounded-full shadow-sm">
                 {buildings.map(b => (
                   <button
                     key={b.id}
                     onClick={() => handleSwitchBuilding(b.id)}
+                    aria-pressed={b.id === shownBuilding}
                     className={`h-7 px-3.5 rounded-full text-[11.5px] font-semibold transition-colors ${
-                      b.id === building.id ? 'bg-gray-900 text-white' : 'text-gray-500'
+                      b.id === shownBuilding ? 'bg-gray-900 text-white' : 'text-gray-500'
                     }`}
                   >
                     {b.name}
@@ -1128,6 +1172,14 @@ export default function FloorPlanViewer({
               animate="center"
               exit="exit"
               className={`absolute inset-0 flex items-center justify-center ${PLAN_PADDING}`}
+            >
+            {/* Hasta conocer el área y la forma del plano, el plano espera
+                invisible y después aparece con un fundido: antes se veía un
+                cuadro con el ajuste provisorio y saltaba al encuadre final
+                (al entrar y, sobre todo, al pasar de un edificio a otro). */}
+            <div
+              className="w-full h-full"
+              style={{ opacity: planReady ? 1 : 0, transition: reducedMotion ? undefined : 'opacity 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
             >
             <TransformWrapper
               // Con el tamaño del área en la key: si cambia (en mobile, al
@@ -1448,6 +1500,7 @@ export default function FloorPlanViewer({
                 </>
               )}
             </TransformWrapper>
+            </div>
             </motion.div>
             </AnimatePresence>
           ) : (

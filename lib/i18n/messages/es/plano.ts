@@ -114,6 +114,7 @@ export const plano = {
   'plano.capa.etiquetas': 'Etiquetas',
   'plano.capa.fotos': 'Fotos',
   'plano.vista': 'Vista',
+  'plano.edificios': 'Edificios',
   'plano.vista.pisos': 'Pisos',
   'plano.vista.plantas': 'Plantas',
   'plano.soloDisponibles': 'Solo disponibles',

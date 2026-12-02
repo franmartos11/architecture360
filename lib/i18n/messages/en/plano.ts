@@ -115,6 +115,7 @@ export const plano: Record<keyof typeof es, string> = {
   'plano.capa.etiquetas': 'Labels',
   'plano.capa.fotos': 'Photos',
   'plano.vista': 'View',
+  'plano.edificios': 'Buildings',
   'plano.vista.pisos': 'Floors',
   'plano.vista.plantas': 'Floor plans',
   'plano.soloDisponibles': 'Available only',

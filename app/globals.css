@@ -163,6 +163,24 @@ html.js [data-reveal][data-revealed='anim'] {
 ::view-transition-old(site-nav) {
   display: none;
 }
+/* Cambio de edificio en el plano (Dúplex 1 → Dúplex 2): el selector es el
+   mismo en las dos páginas y su pastilla ya se movió al tocar, así que queda
+   quieto mientras la página nueva entra. Solo durante ese cambio
+   (html[data-building-switch], ver FloorPlanViewer): en las demás
+   navegaciones el selector se va con su página. */
+html[data-building-switch] [data-building-tabs] {
+  view-transition-name: building-tabs;
+}
+::view-transition-group(building-tabs) {
+  animation: none;
+  z-index: 1;
+}
+::view-transition-new(building-tabs) {
+  animation: none;
+}
+::view-transition-old(building-tabs) {
+  display: none;
+}
 ::view-transition-old(.page-swap) {
   animation: none;
 }
