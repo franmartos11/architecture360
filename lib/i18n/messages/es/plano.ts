@@ -117,7 +117,6 @@ export const plano = {
   'plano.volverPlano': 'Volver al plano',
   'plano.noDisponible': 'Plano no disponible',
   'plano.cargando': 'Cargando plano…',
-  'plano.unidadSinCargar': 'Unidad "{id}" sin cargar en el admin',
   'plano.resumen.titulo': 'Resumen de planta',
   'plano.resumen.ayuda': 'Seleccioná una unidad en el plano interactivo para ver fotografías interiores y sus especificaciones completas.',
   'plano.resumen.incluye': 'incluye {nombres}',

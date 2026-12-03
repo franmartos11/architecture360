@@ -3380,3 +3380,37 @@ alter table projects add constraint projects_contacto_modo_check
 alter table projects drop constraint if exists projects_contacto_whatsapp_origen_check;
 alter table projects add constraint projects_contacto_whatsapp_origen_check
   check (contacto_whatsapp_origen in ('bot', 'manual'));
+
+-- ─── Pines del plano siguen al código de la unidad (2026-12-03) ─────
+-- floors.unit_dots guarda cada pin con el CÓDIGO de la unidad ({unitId:
+-- code, x, y}). Renombrar una unidad (ficha o asistente guiado) dejaba el
+-- pin apuntando al código viejo: el plano público perdía la etiqueta.
+-- Este trigger lo mueve al código nuevo en el mismo UPDATE. Si ya había un
+-- pin con el código nuevo, era un pin huérfano (el código es único por
+-- piso, ninguna unidad lo tenía): se descarta para no duplicar la etiqueta.
+-- security definer: el UPDATE de la unidad ya pasó RLS y el trigger solo
+-- toca el piso de esa misma unidad.
+create or replace function units_rename_floor_dots() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update floors f
+     set unit_dots = (
+       select coalesce(jsonb_agg(
+                case when e.d->>'unitId' = old.code
+                     then jsonb_set(e.d, '{unitId}', to_jsonb(new.code))
+                     else e.d end
+                order by e.ord), '[]'::jsonb)
+         from jsonb_array_elements(f.unit_dots) with ordinality as e(d, ord)
+        where e.d->>'unitId' is distinct from new.code
+     )
+   where f.id = new.floor_id
+     and f.unit_dots @> jsonb_build_array(jsonb_build_object('unitId', old.code));
+  return new;
+end;
+$$;
+
+drop trigger if exists units_rename_floor_dots on units;
+create trigger units_rename_floor_dots
+  after update of code on units
+  for each row when (old.code is distinct from new.code)
+  execute function units_rename_floor_dots();

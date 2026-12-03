@@ -1440,18 +1440,10 @@ export default function FloorPlanViewer({
                       >
                         {floor.unitDots.map(dot => {
                           const unit = unitsOnFloor.find(u => u.id === dot.unitId);
-                          if (!unit) {
-                            return (
-                              <div
-                                key={dot.unitId}
-                                className="absolute pointer-events-auto"
-                                style={{ left: `${dot.x}%`, top: `${dot.y}%`, transform: 'translate(-50%, -50%)' }}
-                                title={t('plano.unidadSinCargar', { id: dot.unitId })}
-                              >
-                                <div className="w-6 h-6 rounded-full bg-gray-200 border-2 border-dashed border-gray-400 flex items-center justify-center text-gray-500 text-[11px] font-bold shadow-sm">?</div>
-                              </div>
-                            );
-                          }
+                          // Pin que apunta a una unidad que no está en este
+                          // piso (borrada, renombrada o movida): en el sitio
+                          // público no se muestra; se corrige desde el admin.
+                          if (!unit) return null;
                           return (
                             <UnitDotMarker
                               key={dot.unitId} dot={dot} unit={unit}

@@ -118,7 +118,6 @@ export const plano: Record<keyof typeof es, string> = {
   'plano.volverPlano': 'Back to floor plan',
   'plano.noDisponible': 'Floor plan not available',
   'plano.cargando': 'Loading floor plan…',
-  'plano.unidadSinCargar': 'Unit "{id}" not set up yet',
   'plano.resumen.titulo': 'Floor overview',
   'plano.resumen.ayuda': 'Select a unit on the interactive plan to see interior photos and full specifications.',
   'plano.resumen.incluye': 'includes {nombres}',
