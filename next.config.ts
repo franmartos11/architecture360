@@ -12,6 +12,18 @@ const nextConfig: NextConfig = {
   // producción (ahí no hay HMR ni este chequeo), por eso condicionado a
   // que exista la env var.
   ...(ROOT_DOMAIN ? { allowedDevOrigins: [`*.${ROOT_DOMAIN}`] } : {}),
+  // La ficha PDF usa sharp. El rastreo de archivos de Next incluye el
+  // binario de sharp pero no la libvips que ese binario carga por su cuenta
+  // (la busca el sistema, no un require): en Vercel la función quedaba sin
+  // libvips-cpp.so, sharp explotaba al importarse y toda la ruta daba 500.
+  // En local andaba porque se usa node_modules completo.
+  outputFileTracingIncludes: {
+    // La clave es un glob: con [slug] literal no matcheaba (los corchetes
+    // son una clase de caracteres).
+    '/api/ficha/**': [
+      './node_modules/.pnpm/@img+sharp-libvips-*/node_modules/@img/sharp-libvips-*/lib/**/*',
+    ],
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [
