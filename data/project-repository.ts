@@ -15,6 +15,7 @@ import { parseConstructionProgress } from '@/lib/construction-progress-sanitize'
 import { hasRole, rankToRole } from '@/lib/project-roles';
 import { withoutDraftUpdates } from '@/lib/construction-progress-public';
 import { leerChatPublico } from '@/lib/chat/public-chat';
+import { resolverContacto } from '@/lib/contacto';
 import { parseLocales } from '@/lib/i18n/project-locales';
 import { after } from 'next/server';
 import { getLocale } from '@/lib/i18n/server';
@@ -522,6 +523,7 @@ async function fetchProjectBySlug(
 
   const mapped = mapProject(project as ProjectRow, buildings, floors, units, slides, hotspots, amenities, pointsOfInterest, collaborators, bimModels);
   if (whatsappDigits) mapped.whatsappNumber = whatsappDigits;
+  mapped.contacto = resolverContacto(project as ProjectRow, whatsappDigits);
   if (publicChat) mapped.chat = publicChat;
   if (traducciones) mapped.traducciones = traducciones;
   return mapped;

@@ -482,6 +482,56 @@ describe('PATCH /api/admin/project', () => {
     expect(supabase.from.mock.results[1].value.update.mock.calls[0][0]).toHaveProperty('brief_pdf_url', null);
   });
 
+  describe('botón de consulta (formulario o WhatsApp directo)', () => {
+    function conRol(role: string, results: unknown[] = [{ data: { id: 'project-1' }, error: null }]) {
+      vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+      const supabase = mockSupabase({ results: results as never });
+      vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role } as never);
+      return supabase;
+    }
+
+    it('un administrador guarda modo, origen y el número manual normalizado', async () => {
+      const supabase = conRol('administrador');
+      const res = await PATCH(jsonRequest('http://localhost/api/admin/project', {
+        contactoModo: 'whatsapp', contactoWhatsappOrigen: 'manual', contactoWhatsappManual: '+54 9 351 455-6677',
+      }));
+      expect(res.status).toBe(200);
+      expect(supabase.from.mock.results[0].value.update.mock.calls[0][0]).toMatchObject({
+        contacto_modo: 'whatsapp', contacto_whatsapp_origen: 'manual', contacto_whatsapp_manual: '5493514556677',
+      });
+    });
+
+    it('número manual inválido: 400 y no actualiza', async () => {
+      const supabase = conRol('dueño');
+      const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { contactoWhatsappManual: 'abc' }));
+      expect(res.status).toBe(400);
+      expect(supabase.from).not.toHaveBeenCalled();
+    });
+
+    it('número manual vacío o null: guarda null', async () => {
+      const supabase = conRol('dueño', [{ data: { id: 'project-1' }, error: null }, { data: { id: 'project-1' }, error: null }]);
+      await PATCH(jsonRequest('http://localhost/api/admin/project', { contactoWhatsappManual: '' }));
+      expect(supabase.from.mock.results[0].value.update.mock.calls[0][0]).toHaveProperty('contacto_whatsapp_manual', null);
+      await PATCH(jsonRequest('http://localhost/api/admin/project', { contactoWhatsappManual: null }));
+      expect(supabase.from.mock.results[1].value.update.mock.calls[0][0]).toHaveProperty('contacto_whatsapp_manual', null);
+    });
+
+    it('un editor no puede cambiarlo: 403', async () => {
+      for (const body of [{ contactoModo: 'whatsapp' }, { contactoWhatsappOrigen: 'manual' }, { contactoWhatsappManual: '5491122334455' }]) {
+        const supabase = conRol('editor');
+        const res = await PATCH(jsonRequest('http://localhost/api/admin/project', body));
+        expect(res.status).toBe(403);
+        expect(supabase.from).not.toHaveBeenCalled();
+      }
+    });
+
+    it('modo fuera del enum: 400', async () => {
+      conRol('dueño');
+      const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { contactoModo: 'otro' }));
+      expect(res.status).toBe(400);
+    });
+  });
+
   it('constructionProgress vacío: guarda null', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     const supabase = mockSupabase({ results: [{ data: { construction_progress: null } }, { data: { id: 'project-1' }, error: null }] });

@@ -18,6 +18,7 @@ vi.stubGlobal('fetch', (url: string) => {
 });
 
 import MortgageCalculatorModal from './MortgageCalculatorModal';
+import { ProjectContactoProvider } from '@/lib/project-contacto-context';
 
 beforeAll(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
@@ -35,6 +36,26 @@ describe('Calculadora de la unidad', () => {
     expect(screen.queryByText('Plazo del crédito')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Consultar por este plan' }));
     expect(screen.getByTestId('lead').textContent).toContain('Plan 36 para la unidad N01-07');
+  });
+
+  it('con WhatsApp directo: consultar por el plan abre WhatsApp con el plan y la unidad', async () => {
+    const abrir = vi.fn<(url: string, target?: string) => object>(() => ({}));
+    const original = window.open;
+    window.open = abrir as unknown as typeof window.open;
+    try {
+      render(
+        <ProjectContactoProvider contacto={{ modo: 'whatsapp', whatsapp: '5491122334455' }}>
+          <MortgageCalculatorModal isOpen onClose={() => {}} unitPrice={100_000} currency="USD" projectSlug="pozo" unit={UNIT} />
+        </ProjectContactoProvider>,
+      );
+      await screen.findByText('36 cuotas de');
+      fireEvent.click(screen.getByRole('button', { name: 'Consultar por este plan' }));
+      expect(abrir).toHaveBeenCalledTimes(1);
+      expect(decodeURIComponent(abrir.mock.calls[0][0] as string)).toContain('Plan 36 para la unidad N01-07');
+      expect(screen.queryByTestId('lead')).toBeNull();
+    } finally {
+      window.open = original;
+    }
   });
 
   it('sin planes: el simulador hipotecario de siempre', async () => {

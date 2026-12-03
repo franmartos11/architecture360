@@ -7,7 +7,7 @@ import Image from 'next/image';
 import { AnimatePresence } from 'framer-motion';
 import { TransitionLink } from '@/components/ui/TransitionUtils';
 import ShareMenu from '@/components/ui/ShareMenu';
-import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
+import { useProjectContacto } from '@/lib/project-contacto-context';
 import { formatPrice, getStatusColor, getStatusLabel, cocheraLabel } from '@/lib/units';
 import type { Amenity, Unit, UnitViewTab } from '@/types';
 import { useCalculatorSettings } from '@/hooks/useCalculatorSettings';
@@ -89,7 +89,7 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
   const t = useT();
   const { locale } = useLocale();
   // Sin bot de WhatsApp conectado al proyecto no se ofrece WhatsApp.
-  const whatsappNumber = useProjectWhatsapp();
+  const whatsappNumber = useProjectContacto().whatsapp;
   const pisoTexto = (n: number) => (n === 0 ? t('unidad.plantaBaja') : t('unidad.pisoN', { n }));
 
   const price = showPrice && unit.price ? unit.price : undefined;

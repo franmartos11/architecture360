@@ -121,6 +121,7 @@ export default function ProjectAdminShell({
     { label: 'Configuración', href: '/admin/settings' },
   ];
 
+  const showOperacionHeading = canSeeLeads || (hasUnitStep && !typeConfig.singleBuilding);
   const isLeads = pathname === '/admin/leads' || pathname.startsWith('/admin/leads/');
   const isMetricas = pathname === '/admin/metricas' || pathname.startsWith('/admin/metricas/');
   const isDashboard = pathname === '/admin';
@@ -183,7 +184,37 @@ export default function ProjectAdminShell({
 
         <nav ref={navRef} data-indicator-root="" className={`${mobileNavOpen ? 'flex' : 'hidden'} md:flex relative isolate flex-1 px-3 pb-5 flex-col gap-1`}>
           <SlidingIndicator box={navBox} className="rounded-lg bg-[#EAE7E0]" />
-          <p className="px-2.5 pt-2 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-500">Proyecto</p>
+          {/* Operación: Leads primero (lo que hay que atender), después el
+              Dashboard — que no aplica cuando el proyecto ES una sola cosa. */}
+          {showOperacionHeading && (
+            <p className="px-2.5 pt-2 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-500">Operación</p>
+          )}
+          {canSeeLeads && (
+            <Link href="/admin/leads" data-indicator="leads" aria-current={isLeads ? 'page' : undefined} className={itemClass(isLeads)}>
+              <NavIcon d="M3 12h5l2 3h4l2-3h5M5 5h14l2 7v7H3v-7z" />
+              <span className="flex-1">Leads</span>
+              {newLeadsCount > 0 && (
+                <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center">
+                  {newLeadsCount}
+                </span>
+              )}
+            </Link>
+          )}
+          {/* Métricas: mismo permiso que Leads (gestor+, proyecto para vender). */}
+          {canSeeLeads && (
+            <Link href="/admin/metricas" data-indicator="metricas" aria-current={isMetricas ? 'page' : undefined} className={itemClass(isMetricas)}>
+              <NavIcon d="M3 3v18h18M7 15l4-4 3 3 6-6" />
+              <span className="flex-1">Métricas</span>
+            </Link>
+          )}
+          {hasUnitStep && !typeConfig.singleBuilding && (
+            <Link href="/admin" data-indicator="dashboard" aria-current={isDashboard ? 'page' : undefined} className={itemClass(isDashboard)}>
+              <NavIcon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+              <span className="flex-1">Dashboard</span>
+            </Link>
+          )}
+
+          <p className={`px-2.5 ${showOperacionHeading ? 'pt-5' : 'pt-2'} pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-500`}>Proyecto</p>
 
           <div>
             <Link href="/admin/proyecto" data-indicator="ficha" aria-current={isFichaSection ? 'true' : undefined} className={itemClass(isFichaSection)}>
@@ -216,36 +247,6 @@ export default function ProjectAdminShell({
               <SubNav items={sitioSubItems.map(sub => ({ ...sub, active: pathname === sub.href || pathname.startsWith(`${sub.href}/`) }))} />
             </Collapse>
           </div>
-
-          {/* Operación: Leads primero (lo que hay que atender), después el
-              Dashboard — que no aplica cuando el proyecto ES una sola cosa. */}
-          {(canSeeLeads || (hasUnitStep && !typeConfig.singleBuilding)) && (
-            <p className="px-2.5 pt-5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-500">Operación</p>
-          )}
-          {canSeeLeads && (
-            <Link href="/admin/leads" data-indicator="leads" aria-current={isLeads ? 'page' : undefined} className={itemClass(isLeads)}>
-              <NavIcon d="M3 12h5l2 3h4l2-3h5M5 5h14l2 7v7H3v-7z" />
-              <span className="flex-1">Leads</span>
-              {newLeadsCount > 0 && (
-                <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center">
-                  {newLeadsCount}
-                </span>
-              )}
-            </Link>
-          )}
-          {/* Métricas: mismo permiso que Leads (gestor+, proyecto para vender). */}
-          {canSeeLeads && (
-            <Link href="/admin/metricas" data-indicator="metricas" aria-current={isMetricas ? 'page' : undefined} className={itemClass(isMetricas)}>
-              <NavIcon d="M3 3v18h18M7 15l4-4 3 3 6-6" />
-              <span className="flex-1">Métricas</span>
-            </Link>
-          )}
-          {hasUnitStep && !typeConfig.singleBuilding && (
-            <Link href="/admin" data-indicator="dashboard" aria-current={isDashboard ? 'page' : undefined} className={itemClass(isDashboard)}>
-              <NavIcon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-              <span className="flex-1">Dashboard</span>
-            </Link>
-          )}
 
           {navItems.length > 0 && (
             <div className="pt-3 mt-2 border-t border-gray-200/80 flex flex-col gap-1">

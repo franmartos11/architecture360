@@ -1,4 +1,5 @@
 import type { Locale } from '@/lib/i18n/locales';
+import type { ProjectContacto } from '@/lib/contacto';
 // ─── Unit availability status ──────────────────────────────────────
 export type UnitStatus = 'available' | 'reserved' | 'sold';
 
@@ -623,6 +624,8 @@ export interface Project {
   id: string;
   /** Número (solo dígitos) del bot de WhatsApp conectado; ausente si no hay bot conectado. */
   whatsappNumber?: string;
+  /** Botón de consulta: modo y número efectivo (bot o manual). Ver lib/contacto. */
+  contacto?: ProjectContacto;
   /** Chat del sitio (asistente del bot) encendido; ausente si no hay. */
   chat?: { nombreBot: string | null };
   /** Idiomas activos del sitio público: castellano siempre, primero. */

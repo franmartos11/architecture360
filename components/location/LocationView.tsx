@@ -69,7 +69,7 @@ function LocationViewInner({ project, typeConfig }: LocationViewProps) {
   const contactModal = useContactModal();
   const openLead = useCallback((message?: string) => {
     setLeadMessage(message);
-    contactModal.open();
+    contactModal.open(undefined, { message });
   }, [contactModal]);
 
   const hasCoords = project.latitude != null && project.longitude != null;

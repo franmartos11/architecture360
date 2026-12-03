@@ -5,13 +5,14 @@ import Image from 'next/image';
 import type { Unit } from '@/types';
 import { useProjectTypeConfig } from '@/lib/project-type-context';
 import { unitAgreement } from '@/lib/project-types';
-import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
+import { useProjectContacto } from '@/lib/project-contacto-context';
 import Dialog from '@/components/ui/Dialog';
 import { formatPrice } from '@/lib/units';
 import { WIDE_QUERY } from '@/components/floorplan/UnitSheet';
 import { readAttribution } from '@/lib/analytics/client-state';
 import { useTrack } from '@/components/analytics/SiteTracker';
 import { useLocale, useT } from '@/lib/i18n/client';
+import { mensajeConsulta, urlWhatsapp } from '@/lib/contacto';
 
 // Pantalla angosta (mobile): la consulta es una hoja desde abajo en vez del
 // modal centrado de escritorio.
@@ -55,8 +56,8 @@ export default function LeadCaptureModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  // Número del bot conectado al proyecto; sin bot no se ofrece WhatsApp.
-  const whatsappNumber = useProjectWhatsapp();
+  // Número efectivo del botón de consulta (bot o manual); sin número no se ofrece WhatsApp.
+  const whatsappNumber = useProjectContacto().whatsapp;
   const track = useTrack();
   const typeConfig = useProjectTypeConfig();
   const t = useT();
@@ -64,26 +65,13 @@ export default function LeadCaptureModal({
   // El +54 fijo (y anteponerlo al enviar) es para el comprador argentino; en
   // otro idioma el número va tal cual lo escribe, con su propio prefijo.
   const prefijoAr = locale === 'es';
-  const { hasFloorStep, unitIsLand, showPrice } = typeConfig;
+  const { unitIsLand, showPrice } = typeConfig;
   const isNarrow = useIsNarrow();
   const phoneRef = useRef<HTMLInputElement>(null);
   const uAgree = unitAgreement(typeConfig);
   const unitLabelLower = typeConfig.unitLabel.toLowerCase();
 
-  // Un lote no tiene modelo ni piso — y sin programa de ambientes tampoco
-  // hay garantía de modelName en una casa, así que ninguno de los dos se
-  // asume presente.
-  const defaultMessage = initialMessage
-    ? initialMessage
-    : unit
-      ? t('sitio.lead.msgUnidad', {
-          el: uAgree.el,
-          unidad: unitLabelLower,
-          nombre: unit.name,
-          modelo: !unitIsLand && unit.modelName ? ` (${unit.modelName})` : '',
-          piso: hasFloorStep ? t('sitio.lead.msgPiso', { piso: unit.floor }) : '',
-        })
-      : t('sitio.lead.msgProyecto');
+  const defaultMessage = mensajeConsulta({ unit, initialMessage, typeConfig, t });
 
   useEffect(() => {
     if (isOpen) {
@@ -95,11 +83,10 @@ export default function LeadCaptureModal({
   }, [isOpen, defaultMessage]);
 
   const handleWhatsApp = () => {
-    const text = encodeURIComponent(message || defaultMessage);
     if (!whatsappNumber) return;
     // Es un botón con window.open, no un link: el listener del tracker no lo ve.
     track('whatsapp', { unitId: unit?.dbId || undefined });
-    window.open(`https://wa.me/${whatsappNumber.replace(/\D/g, '')}?text=${text}`, '_blank');
+    window.open(urlWhatsapp(whatsappNumber, message || defaultMessage), '_blank');
     onClose();
   };
 

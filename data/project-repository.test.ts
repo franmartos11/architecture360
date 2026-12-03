@@ -102,6 +102,24 @@ describe('carga de código', () => {
   });
 });
 
+describe('getPublicProjectBySlug: botón de consulta', () => {
+  it('sin nada configurado: formulario, sin número', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es']), slug: 'contacto-nada' } }) as never);
+    const p = await getPublicProjectBySlug('contacto-nada');
+    expect(p?.contacto).toEqual({ modo: 'formulario', whatsapp: null });
+  });
+
+  it('WhatsApp con número manual, sin bot: lo resuelve al número manual', async () => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: {
+      ...fila(['es']), slug: 'contacto-manual',
+      contacto_modo: 'whatsapp', contacto_whatsapp_origen: 'manual', contacto_whatsapp_manual: '5491122334455',
+    } }) as never);
+    const p = await getPublicProjectBySlug('contacto-manual');
+    expect(p?.contacto).toEqual({ modo: 'whatsapp', whatsapp: '5491122334455' });
+    expect(p?.whatsappNumber).toBeUndefined(); // el número del bot no se pisa con el manual
+  });
+});
+
 describe('getPublicProjectBySlug: errores de la base', () => {
   it('si falla la consulta del proyecto tira (500), no devuelve "no existe" (404)', async () => {
     vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es']), slug: 'cae-proyecto' } }, 'projects') as never);

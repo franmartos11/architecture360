@@ -15,6 +15,7 @@ import { themeConfigSchema, sectionConfigSchema, processGallerySchema, beforeAft
 import { serverError } from '@/lib/api-errors';
 import { removeOrphanedMedia } from '@/lib/storage-cleanup';
 import type { ConstructionProgress } from '@/types';
+import { normalizarWhatsapp } from '@/lib/contacto';
 
 const SALE_MODE_KEYS = Object.keys(PROJECT_SALE_MODES) as [string, ...string[]];
 
@@ -52,6 +53,11 @@ const projectPatchSchema = z.object({
   // '' o null = sacarla.
   heroMobileImage: z.union([safeUrl, z.literal('')]).nullable().optional(),
   briefPdfUrl: safeUrl.nullable().optional(),
+  // Botón de consulta del sitio (Configuración): formulario o WhatsApp
+  // directo, al número del bot o a uno manual. Administrador o más.
+  contactoModo: z.enum(['formulario', 'whatsapp']).optional(),
+  contactoWhatsappOrigen: z.enum(['bot', 'manual']).optional(),
+  contactoWhatsappManual: z.string().max(40).nullable().optional(),
   commonAreasTour: commonAreasTourSchema.optional(),
   tourOrientationDegrees: z.number().min(0).max(360).nullable().optional(),
   academicInstitution: z.string().max(200).nullable().optional(),
@@ -182,6 +188,18 @@ export async function PATCH(request: Request) {
   if ((body.published !== undefined || body.slug !== undefined) && !hasRole(role, 'administrador')) {
     return NextResponse.json({ error: 'Solo un administrador o el dueño puede publicar o cambiar la dirección del sitio' }, { status: 403 });
   }
+  const tocaContacto = body.contactoModo !== undefined || body.contactoWhatsappOrigen !== undefined || body.contactoWhatsappManual !== undefined;
+  if (tocaContacto && !hasRole(role, 'administrador')) {
+    return NextResponse.json({ error: 'Solo un administrador o el dueño puede cambiar el botón de consulta' }, { status: 403 });
+  }
+  // Número manual: vacío/null lo borra; si vino algo, tiene que ser válido.
+  let contactoManual: string | null | undefined;
+  if (body.contactoWhatsappManual !== undefined) {
+    contactoManual = normalizarWhatsapp(body.contactoWhatsappManual);
+    if (body.contactoWhatsappManual?.trim() && !contactoManual) {
+      return NextResponse.json({ error: 'El número de WhatsApp tiene que tener entre 8 y 15 dígitos, con código de país.' }, { status: 400 });
+    }
+  }
 
   const updates: Record<string, unknown> = {};
   if (body.name !== undefined) updates.name = sanitizeText(body.name, 200);
@@ -238,6 +256,9 @@ export async function PATCH(request: Request) {
   if (body.longitude !== undefined) updates.longitude = body.longitude;
   if (body.masterplanImage !== undefined) updates.masterplan_image = body.masterplanImage;
   if (body.briefPdfUrl !== undefined) updates.brief_pdf_url = body.briefPdfUrl || null;
+  if (body.contactoModo !== undefined) updates.contacto_modo = body.contactoModo;
+  if (body.contactoWhatsappOrigen !== undefined) updates.contacto_whatsapp_origen = body.contactoWhatsappOrigen;
+  if (contactoManual !== undefined) updates.contacto_whatsapp_manual = contactoManual;
   if (body.commonAreasTour !== undefined) updates.common_areas_tour = body.commonAreasTour;
   if (body.tourOrientationDegrees !== undefined) updates.tour_orientation_degrees = body.tourOrientationDegrees;
   if (body.academicInstitution !== undefined) updates.academic_institution = sanitizeText(body.academicInstitution, 200);

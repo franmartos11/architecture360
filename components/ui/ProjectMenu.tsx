@@ -43,7 +43,7 @@ export function ProjectMenuButton({ info, variant = 'bar' }: { info: ProjectNavI
   const contact = useCallback((message?: string) => {
     setOpen(false);
     setLeadMessage(message);
-    contactModal.open();
+    contactModal.open(undefined, { message });
   }, [contactModal]);
 
   return (

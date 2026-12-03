@@ -58,7 +58,7 @@ function AmenitiesViewInner({ project, initialBuildingFilter, typeConfig }: Amen
   const contactModal = useContactModal();
   const openLead = useCallback((message?: string) => {
     setLeadMessage(message);
-    contactModal.open();
+    contactModal.open(undefined, { message });
   }, [contactModal]);
 
   const categoriesPresent = useMemo(() => {

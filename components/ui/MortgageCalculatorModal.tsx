@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { formatPrice } from '@/lib/units';
 import Dialog from '@/components/ui/Dialog';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
+import { useContactModal } from '@/hooks/useContactModal';
 import { useCalculatorSettings, type CalculatorSettings } from '@/hooks/useCalculatorSettings';
 import { planLeadMessage, type FinancingPlan } from '@/lib/financing';
 import { PlanBreakdown, PlanSelector } from '@/components/financing/PlanBreakdown';
@@ -25,7 +26,8 @@ interface MortgageCalculatorModalProps {
 // hipotecario. La configuración es la misma que usa el Cotizador del sitio.
 export default function MortgageCalculatorModal(props: MortgageCalculatorModalProps) {
   const settings = useCalculatorSettings(props.projectSlug);
-  const [leadMessage, setLeadMessage] = useState<string | null>(null);
+  const [leadMessage, setLeadMessage] = useState<string | undefined>();
+  const contactModal = useContactModal();
   const plans = settings?.financingPlans ?? [];
   const t = useT();
 
@@ -41,18 +43,18 @@ export default function MortgageCalculatorModal(props: MortgageCalculatorModalPr
           <PlansContent
             {...props}
             plans={plans}
-            onConsult={message => { props.onClose(); setLeadMessage(message); }}
+            onConsult={message => { props.onClose(); setLeadMessage(message); contactModal.open(undefined, { unit: props.unit ?? null, message }); }}
           />
         ) : (
           <MortgageContent {...props} settings={settings} />
         )}
       </Dialog>
       <LeadCaptureModal
-        isOpen={leadMessage !== null}
-        onClose={() => setLeadMessage(null)}
+        isOpen={contactModal.isOpen}
+        onClose={contactModal.close}
         unit={props.unit ?? null}
         projectSlug={props.projectSlug}
-        initialMessage={leadMessage ?? undefined}
+        initialMessage={leadMessage}
       />
     </>
   );

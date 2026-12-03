@@ -22,6 +22,12 @@ export interface ProjectRow {
   masterplan_image: string | null;
   /** PDF "brief" del proyecto para el cliente (URL pública en project-media). */
   brief_pdf_url: string | null;
+  /** Botón de consulta del sitio: 'formulario' | 'whatsapp'. */
+  contacto_modo?: string | null;
+  /** De dónde sale el número del botón: 'bot' | 'manual'. */
+  contacto_whatsapp_origen?: string | null;
+  /** Número manual (solo dígitos, con código de país). */
+  contacto_whatsapp_manual?: string | null;
   amenities: string[];
   common_areas_tour: TourData | null;
   tour_orientation_degrees: number | null;

@@ -7,7 +7,7 @@ vi.mock('@/lib/analytics/send', () => ({ sendEvent: vi.fn() }));
 
 import { sendEvent } from '@/lib/analytics/send';
 import SiteTracker from '@/components/analytics/SiteTracker';
-import { ProjectWhatsappProvider } from '@/lib/project-whatsapp-context';
+import { ProjectContactoProvider } from '@/lib/project-contacto-context';
 import LeadCaptureModal from './LeadCaptureModal';
 import type { Unit } from '@/types';
 
@@ -22,11 +22,11 @@ const UNIT = { id: 'N01-07', dbId: '44444444-4444-4444-8444-444444444444', name:
 describe('LeadCaptureModal — analítica', () => {
   it('"Consultar por WhatsApp" registra un evento whatsapp con la unidad', () => {
     render(
-      <ProjectWhatsappProvider numero="5493515550000">
+      <ProjectContactoProvider contacto={{ modo: 'formulario', whatsapp: '5493515550000' }}>
         <SiteTracker projectSlug="torre" isDraftPreview={false}>
           <LeadCaptureModal isOpen onClose={() => {}} unit={UNIT} projectSlug="torre" />
         </SiteTracker>
-      </ProjectWhatsappProvider>,
+      </ProjectContactoProvider>,
     );
     vi.mocked(sendEvent).mockClear();
     fireEvent.click(screen.getAllByRole('button', { name: /WhatsApp/ })[0]);

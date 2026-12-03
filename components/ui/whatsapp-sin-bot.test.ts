@@ -13,7 +13,7 @@ vi.mock('@/components/ui/ShareMenu', () => ({ default: () => null }));
 
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import UnitMobileView from '@/components/unit/UnitMobileView';
-import { ProjectWhatsappProvider } from '@/lib/project-whatsapp-context';
+import { ProjectContactoProvider } from '@/lib/project-contacto-context';
 import type { Unit } from '@/types';
 
 // En el sitio público, sin bot de WhatsApp conectado (sin número en el
@@ -37,7 +37,7 @@ function pantalla(angosta: boolean) {
 }
 
 function conNumero(numero: string | null, hijo: ReactNode) {
-  return ProjectWhatsappProvider({ numero, children: hijo });
+  return ProjectContactoProvider({ contacto: { modo: 'formulario', whatsapp: numero }, children: hijo });
 }
 
 const unidad = {

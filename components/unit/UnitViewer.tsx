@@ -24,7 +24,7 @@ import { getSunAzimuths } from '@/lib/sun-position';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { useContactModal } from '@/hooks/useContactModal';
-import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
+import { useProjectContacto } from '@/lib/project-contacto-context';
 import ShareMenu from '@/components/ui/ShareMenu';
 import EyeIcon from '@/components/ui/icons/EyeIcon';
 import ImageLightbox from './ImageLightbox';
@@ -277,7 +277,7 @@ export default function UnitViewer({
 
   const contactModal = useContactModal();
   // Sin bot de WhatsApp conectado al proyecto no se ofrece WhatsApp.
-  const whatsappNumber = useProjectWhatsapp();
+  const whatsappNumber = useProjectContacto().whatsapp;
 
   // Amenities relevant to this building
   const relevantAmenities = useMemo(
@@ -544,7 +544,7 @@ export default function UnitViewer({
           onBack={() => router.push(backHref ?? `${basePath}/edificio/${buildingId}`)}
           backLabel={t(backHref ? 'unidad.volverResultados' : 'unidad.volverPlano')}
           onCompare={canCompare ? () => setComparing(true) : undefined}
-          onContact={method => contactModal.open(method)}
+          onContact={method => contactModal.open(method, { unit })}
         />
         <AnimatePresence>
           {comparing && (
@@ -718,7 +718,7 @@ export default function UnitViewer({
             <div className="flex gap-2 mb-4">
               {showLeads && (
                 <button
-                  onClick={() => contactModal.open()}
+                  onClick={() => contactModal.open(undefined, { unit })}
                   className="flex-1 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 font-medium hover:bg-gray-50 transition-colors"
                 >
                   {t('unidad.consultarPrecio')}
@@ -995,7 +995,7 @@ export default function UnitViewer({
                 ].filter(item => item.type !== 'whatsapp' || whatsappNumber).map((item, i) => (
                   <button
                     key={i}
-                    onClick={() => contactModal.open(item.type)}
+                    onClick={() => contactModal.open(item.type, { unit })}
                     aria-label={item.label}
                     className="w-9 h-9 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
                   >

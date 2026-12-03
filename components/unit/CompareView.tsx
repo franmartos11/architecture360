@@ -141,7 +141,7 @@ export default function CompareView({ unit, allUnits, initialContentType, initia
           onPick={() => setPickerOpen(true)}
           onClearCompare={() => setCompareUnitId(null)}
           showPrice={showPrice}
-          onContact={showLeads && projectSlug ? u => { setContactUnit(u); contactModal.open(); } : undefined}
+          onContact={showLeads && projectSlug ? u => { setContactUnit(u); contactModal.open(undefined, { unit: u }); } : undefined}
         />
       ) : (
       <>

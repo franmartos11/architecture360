@@ -2016,6 +2016,20 @@ begin
     end if;
   end if;
 
+  -- Botón de consulta (a dónde van las consultas del sitio): administrador
+  -- o más. Sin esto un editor podría mandarse los leads a su número
+  -- escribiendo directo con su sesión, salteando el chequeo de la API.
+  if (new.contacto_modo is distinct from old.contacto_modo
+      or new.contacto_whatsapp_origen is distinct from old.contacto_whatsapp_origen
+      or new.contacto_whatsapp_manual is distinct from old.contacto_whatsapp_manual)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador o el dueño puede cambiar el botón de consulta'
+        using errcode = '42501';
+    end if;
+  end if;
+
   return new;
 end;
 $$;
@@ -2284,7 +2298,7 @@ create policy "recipient decline ownership transfers" on project_ownership_trans
 -- "owner write projects" (for all) se parte en tres: crear sigue siendo
 -- para uno mismo, editar pasa a cualquier miembro (rango >= 1; el trigger
 -- guard_project_owner_fields protege owner_id, show_in_portfolio,
--- published y slug) y borrar sigue siendo solo del dueño.
+-- published, slug y el botón de consulta) y borrar sigue siendo solo del dueño.
 -- "public read projects" no cambia (borrador: solo el dueño); "members
 -- read projects" suma la lectura para los miembros aceptados (ver la
 -- cabecera del bloque).
@@ -3353,3 +3367,16 @@ alter table content_translation_runs enable row level security;
 alter table wa_uso_ia drop constraint if exists wa_uso_ia_origen_check;
 alter table wa_uso_ia add constraint wa_uso_ia_origen_check
   check (origen in ('respuesta', 'seguimiento', 'simulador', 'web', 'traduccion'));
+
+-- Botón de consulta del sitio (Configuración): los botones "Consultar" abren
+-- el formulario o WhatsApp directo, al número del bot o a uno cargado a mano.
+-- Spec: docs/superpowers/specs/2026-12-02-boton-consulta-whatsapp-design.md
+alter table projects add column if not exists contacto_modo text not null default 'formulario';
+alter table projects add column if not exists contacto_whatsapp_origen text not null default 'bot';
+alter table projects add column if not exists contacto_whatsapp_manual text;
+alter table projects drop constraint if exists projects_contacto_modo_check;
+alter table projects add constraint projects_contacto_modo_check
+  check (contacto_modo in ('formulario', 'whatsapp'));
+alter table projects drop constraint if exists projects_contacto_whatsapp_origen_check;
+alter table projects add constraint projects_contacto_whatsapp_origen_check
+  check (contacto_whatsapp_origen in ('bot', 'manual'));

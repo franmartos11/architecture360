@@ -11,6 +11,7 @@ import TeamMembersCard from '@/components/admin/TeamMembersCard';
 import TransferOwnershipCard from '@/components/admin/TransferOwnershipCard';
 import CustomDomainsSection from '@/components/admin/CustomDomainsSection';
 import SitioEnIngles from '@/components/admin/SitioEnIngles';
+import BotonConsulta from '@/components/admin/BotonConsulta';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useActiveProjectId, withActiveProject } from '@/lib/active-project-context';
@@ -35,7 +36,7 @@ export default function SettingsPage() {
   const confirmDialog = useConfirm();
   const activeProjectId = useActiveProjectId();
   const publishState = usePublishState();
-  const [project, setProject] = useState<{ id: string; slug: string; name: string; project_type: string; sale_mode: string; published: boolean; locales?: string[] | null } | null>(null);
+  const [project, setProject] = useState<{ id: string; slug: string; name: string; project_type: string; sale_mode: string; published: boolean; locales?: string[] | null; contacto_modo?: string | null; contacto_whatsapp_origen?: string | null; contacto_whatsapp_manual?: string | null } | null>(null);
   const [savingMode, setSavingMode] = useState(false);
   const [savingPublished, setSavingPublished] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -46,7 +47,7 @@ export default function SettingsPage() {
     fetch(withActiveProject('/api/admin/project', activeProjectId))
       .then(res => res.json())
       .then(data => setProject(data.project
-        ? { id: data.project.id, slug: data.project.slug, name: data.project.name, project_type: data.project.project_type, sale_mode: data.project.sale_mode, published: data.project.published, locales: data.project.locales }
+        ? { id: data.project.id, slug: data.project.slug, name: data.project.name, project_type: data.project.project_type, sale_mode: data.project.sale_mode, published: data.project.published, locales: data.project.locales, contacto_modo: data.project.contacto_modo, contacto_whatsapp_origen: data.project.contacto_whatsapp_origen, contacto_whatsapp_manual: data.project.contacto_whatsapp_manual }
         : null))
       .catch(() => {});
   }, [activeProjectId]);
@@ -204,6 +205,17 @@ export default function SettingsPage() {
             )}
           </div>
         </section>
+      )}
+
+      {project && (
+        <BotonConsulta
+          key={project.id}
+          projectId={project.id}
+          modo={project.contacto_modo === 'whatsapp' ? 'whatsapp' : 'formulario'}
+          origen={project.contacto_whatsapp_origen === 'manual' ? 'manual' : 'bot'}
+          manual={project.contacto_whatsapp_manual ?? null}
+          puede={canPublish}
+        />
       )}
 
       {isOwner && project && <CustomDomainsSection projectId={project.id} />}

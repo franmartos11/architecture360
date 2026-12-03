@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
+import { useContactModal } from '@/hooks/useContactModal';
 import { Container, Pill, SectionHeading } from '@/components/project-landing/ui';
 import { formatPrice } from '@/lib/units';
 import { useCalculatorSettings, type CalculatorSettings } from '@/hooks/useCalculatorSettings';
@@ -131,8 +132,11 @@ function PozoCalculator({ projectSlug, models, plans }: { projectSlug: string; m
   const t = useT();
   const { locale } = useLocale();
   const [planId, setPlanId] = useState(plans[0].id);
-  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const contactModal = useContactModal();
   const plan = plans.find(p => p.id === planId) ?? plans[0];
+  const leadMessage = price > 0
+    ? planLeadMessage(plan, price, currency, model ? t('resto.calc.msgSujetoModelo', { modelo: model.label }) : undefined, locale)
+    : t('resto.calc.msgPlan', { plan: plan.name });
 
   return (
     <section id="cotizador" className="py-[calc(var(--theme-spacing)/2)] bg-[var(--theme-bg)]">
@@ -149,7 +153,7 @@ function PozoCalculator({ projectSlug, models, plans }: { projectSlug: string; m
               ? <PlanBreakdown plan={plan} price={price} currency={currency} tone="dark" />
               : <p className="m-0 text-sm text-[var(--theme-text-on-dark-muted)]">{t('resto.calc.ingresaMonto')}</p>}
             <div className="flex flex-col gap-3.5">
-              <Pill variant="light" arrow size="lg" block onClick={() => setIsLeadModalOpen(true)}>{t('resto.financiacion.consultarPlan')}</Pill>
+              <Pill variant="light" arrow size="lg" block onClick={() => contactModal.open(undefined, { message: leadMessage })}>{t('resto.financiacion.consultarPlan')}</Pill>
               <p className="m-0 text-[11px] leading-normal text-[var(--theme-text-on-dark-muted)]">
                 {t('resto.calc.pozoAviso')}
               </p>
@@ -158,13 +162,11 @@ function PozoCalculator({ projectSlug, models, plans }: { projectSlug: string; m
         </div>
       </Container>
       <LeadCaptureModal
-        isOpen={isLeadModalOpen}
-        onClose={() => setIsLeadModalOpen(false)}
+        isOpen={contactModal.isOpen}
+        onClose={contactModal.close}
         unit={null}
         projectSlug={projectSlug}
-        initialMessage={price > 0
-          ? planLeadMessage(plan, price, currency, model ? t('resto.calc.msgSujetoModelo', { modelo: model.label }) : undefined, locale)
-          : t('resto.calc.msgPlan', { plan: plan.name })}
+        initialMessage={leadMessage}
       />
     </section>
   );
@@ -180,7 +182,7 @@ function MortgageCalculator({ projectSlug, models, settings }: { projectSlug: st
   const primaOptions = withValue([15, 20, 25, 30], settings.minDownPayment);
   const tasaOptions = withValue([6.5, 7, 8], settings.interestRate);
   const plazoOptions = withValue([20, 25, 30], settings.maxYears);
-  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const contactModal = useContactModal();
 
   // Monto: valor - anticipo.
   const monto = price - (price * prima / 100);
@@ -201,6 +203,13 @@ function MortgageCalculator({ projectSlug, models, settings }: { projectSlug: st
     t('resto.calc.tasaAnual', { pct: fmtPct(tasa, locale) }),
     t('resto.calc.anios', { count: plazo }),
   ].filter(Boolean).join(' · ');
+  const leadMessage = t('resto.calc.msgHipoteca', {
+    sujeto: model ? t('resto.calc.msgDelModelo', { modelo: model.label }) : price > 0 ? t('resto.calc.msgParaValor', { monto: fmt(price) }) : '',
+    cuota: fmt(resultado),
+    monto: fmt(monto),
+    plazo,
+    tasa,
+  });
 
   return (
     <section id="cotizador" className="py-[calc(var(--theme-spacing)/2)] bg-[var(--theme-bg)]">
@@ -231,7 +240,7 @@ function MortgageCalculator({ projectSlug, models, settings }: { projectSlug: st
               <p className="m-0 text-[13px] text-[var(--theme-text-on-dark-muted)]">{summary}</p>
             </div>
             <div className="flex flex-col gap-3.5">
-              <Pill variant="light" arrow size="lg" block onClick={() => setIsLeadModalOpen(true)}>{t('resto.calc.solicitarInfo')}</Pill>
+              <Pill variant="light" arrow size="lg" block onClick={() => contactModal.open(undefined, { message: leadMessage })}>{t('resto.calc.solicitarInfo')}</Pill>
               <p className="m-0 text-[11px] leading-normal text-[var(--theme-text-on-dark-muted)]">
                 {t('resto.calc.hipotecaAviso')}
               </p>
@@ -241,17 +250,11 @@ function MortgageCalculator({ projectSlug, models, settings }: { projectSlug: st
       </Container>
 
       <LeadCaptureModal
-        isOpen={isLeadModalOpen}
-        onClose={() => setIsLeadModalOpen(false)}
+        isOpen={contactModal.isOpen}
+        onClose={contactModal.close}
         unit={null}
         projectSlug={projectSlug}
-        initialMessage={t('resto.calc.msgHipoteca', {
-          sujeto: model ? t('resto.calc.msgDelModelo', { modelo: model.label }) : price > 0 ? t('resto.calc.msgParaValor', { monto: fmt(price) }) : '',
-          cuota: fmt(resultado),
-          monto: fmt(monto),
-          plazo,
-          tasa,
-        })}
+        initialMessage={leadMessage}
       />
     </section>
   );

@@ -3,6 +3,7 @@ import ProjectChrome from '@/components/ui/ProjectChrome';
 import { getProjectBasePath } from '@/lib/project-base-path';
 import { ProjectBasePathProvider } from '@/lib/project-base-path-context';
 import { ProjectWhatsappProvider } from '@/lib/project-whatsapp-context';
+import { ProjectContactoProvider } from '@/lib/project-contacto-context';
 import type { Metadata } from 'next';
 import { getSiteProject } from '@/data/project-repository';
 import DraftPreviewBar from '@/components/project-landing/DraftPreviewBar';
@@ -86,6 +87,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
     {!isDefaultLocale && <HtmlLang locale={locale} />}
     <ProjectBasePathProvider basePath={basePath}>
       <ProjectWhatsappProvider numero={project.whatsappNumber}>
+      <ProjectContactoProvider contacto={project.contacto}>
       <SiteTracker projectSlug={project.slug} isDraftPreview={isDraftPreview} briefUrl={project.briefPdfUrl ?? undefined}>
       <div
         data-project-theme
@@ -139,6 +141,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
         {project.chat && !isDraftPreview && <ChatWidgetLoader projectSlug={project.slug} nombreBot={project.chat.nombreBot} formulario={typeConfig.showLeads} />}
       </div>
       </SiteTracker>
+      </ProjectContactoProvider>
       </ProjectWhatsappProvider>
     </ProjectBasePathProvider>
     </LocaleProvider>
