@@ -17,7 +17,6 @@ export interface MobileAction {
 }
 
 export interface MobileActions {
-  favorite?: { on: boolean; onToggle: () => void };
   secondary?: MobileAction;
   primary?: MobileAction;
 }
@@ -37,8 +36,7 @@ export interface MobileSelectionSummary {
 
 // ── Tarjeta fija de abajo ────────────────────────────────────────
 // Siempre a la vista mientras hay algo elegido: tocarla (o deslizarla hacia
-// arriba) abre el detalle. Las acciones van sin favorito — ese vive en el
-// detalle, acá le quitaba ancho a los dos botones.
+// arriba) abre el detalle.
 export function MobileSelectionCard({ summary, selectionKey, actions, onExpand }: {
   summary: MobileSelectionSummary;
   /** Cambia con la selección: el contenido entra con un fundido. */
@@ -49,8 +47,7 @@ export function MobileSelectionCard({ summary, selectionKey, actions, onExpand }
   const t = useT();
   const reduced = !!useReducedMotion();
   const swipeFrom = useRef<number | null>(null);
-  const cardActions = { ...actions, favorite: undefined };
-  const hasActions = !!(cardActions.secondary || cardActions.primary);
+  const hasActions = !!(actions.secondary || actions.primary);
   return (
     <div
       className="relative z-10 px-4 bg-white"
@@ -107,7 +104,7 @@ export function MobileSelectionCard({ summary, selectionKey, actions, onExpand }
             ))}
           </motion.ul>
         )}
-        {hasActions && <ActionRow actions={cardActions} equal />}
+        {hasActions && <ActionRow actions={actions} equal />}
       </div>
     </div>
   );
@@ -165,7 +162,7 @@ export function MobileUnitDetail({ summary, photos, specs, actions, onClose, onS
         {children}
       </div>
 
-      {(actions.favorite || actions.secondary || actions.primary) && (
+      {(actions.secondary || actions.primary) && (
         <div
           className="sticky bottom-0 shrink-0 px-4 pt-3 border-t border-[#ECEEF0] bg-white"
           style={{ paddingBottom: 'max(20px, env(safe-area-inset-bottom))' }}
@@ -187,24 +184,12 @@ function StatusLine({ label, color }: { label: string; color?: string }) {
 }
 
 function ActionRow({ actions, equal = false }: { actions: MobileActions; equal?: boolean }) {
-  const t = useT();
-  const { favorite, secondary, primary } = actions;
+  const { secondary, primary } = actions;
   const conFlecha = primary?.icon === 'arrow';
   return (
-    // En la tarjeta (equal, sin favorito) la acción principal va a la
+    // En la tarjeta (equal) la acción principal va a la
     // izquierda y "Ver unidad" a la derecha.
     <div className={`flex gap-2 ${equal ? 'flex-row-reverse' : ''}`}>
-      {favorite && (
-        <button
-          type="button"
-          onClick={favorite.onToggle}
-          aria-label={favorite.on ? t('plano.quitarFavoritos') : t('plano.guardarFavoritos')}
-          aria-pressed={favorite.on}
-          className={`m-btn !w-[52px] !px-0 shrink-0 ${favorite.on ? 'bg-[#FFF1E8] text-[#C2410C]' : 'm-btn--secondary'}`}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill={favorite.on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>
-        </button>
-      )}
       {secondary && (
         <button type="button" onClick={secondary.onClick} className="m-btn m-btn--secondary flex-[1_1_0]">
           <span className="truncate">{secondary.label}</span>

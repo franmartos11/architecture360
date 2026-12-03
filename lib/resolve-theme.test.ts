@@ -14,6 +14,7 @@ vi.mock('./fonts', () => {
 });
 
 import { resolveTheme } from './resolve-theme';
+import { contrastRatio } from './color-contrast';
 import type { CustomFont } from '@/types';
 
 describe('resolveTheme', () => {
@@ -39,6 +40,19 @@ describe('resolveTheme', () => {
     // Con un acento oscuro, el que contrasta es el claro.
     const oscuro = resolveTheme({ customColors: { accent: '#101010' } } as never).cssVars;
     expect(oscuro['--theme-text-on-accent']).toBe('#ffffff');
+  });
+
+  it('--theme-accent-strong: el botón primario siempre lleva texto claro legible', () => {
+    // El acento de "natural" con blanco queda en ~3.5:1: se oscurece hasta
+    // 7:1 (margen para el hover), cerca del #5E5143 de la propuesta.
+    const natural = resolveTheme(undefined).cssVars;
+    expect(natural['--theme-accent-strong']).toBe('#60564c');
+    expect(natural['--theme-text-on-accent-strong']).toBe('#ffffff');
+    expect(contrastRatio(natural['--theme-accent-strong'], '#ffffff')).toBeGreaterThanOrEqual(7);
+
+    // Un acento que ya llega a 4.5:1 con el texto claro queda igual.
+    const vino = resolveTheme({ customColors: { accent: '#8a2f42' } } as never).cssVars;
+    expect(vino['--theme-accent-strong']).toBe('#8a2f42');
   });
 
   it('customColors pisa los tokens del preset campo por campo', () => {

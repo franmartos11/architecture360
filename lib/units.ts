@@ -1,6 +1,7 @@
 import type { Locale } from '@/lib/i18n/locales';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
-import type { Unit, Room, RoomKind, ParkingSpot, UnitParkingSpot, UnitCategory } from '@/types';
+import type { Unit, Room, RoomKind, ParkingSpot, UnitParkingSpot, UnitCategory, ViewDirection } from '@/types';
+import { VIEW_DIRECTIONS, directionLabel } from '@/lib/floor-views';
 
 // Utilidades de unidades usadas en todo el sitio (producción y admin) —
 // antes vivían en data/mockData.ts, que en realidad es solo datos de
@@ -181,6 +182,15 @@ export function parseOrientation(raw: string | null | undefined): { degrees?: nu
     return { degrees: deg, cardinal: bearingToCardinal(deg) };
   }
   return { cardinal: raw };
+}
+
+// Para mostrar: "Oeste" en vez de "O" o "270". Un texto libre que no es
+// un rumbo de los 8 se muestra tal cual.
+export function orientationLabel(raw: string | null | undefined, locale: Locale = 'es'): string {
+  const cardinal = parseOrientation(raw).cardinal?.trim();
+  if (!cardinal) return '';
+  const code = cardinal.toUpperCase();
+  return (VIEW_DIRECTIONS as string[]).includes(code) ? directionLabel(code as ViewDirection, locale) : cardinal;
 }
 
 // Etiqueta para mostrar una tipología cualquiera (conocida o derivada) —

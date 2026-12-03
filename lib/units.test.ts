@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveUnitType, unitTypeLabel, hasRoomProgram, roomCounts, synthesizeRoomProgram, allProgramRooms, bearingToCardinal, parseOrientation, roomFeatureOptions, drawnParkingSpots, parkingFloorGroups, remapParkingSpotFloors, parsePriceInput, priceChangeFromInput, areaMismatch, UNIT_CURRENCIES, fmtM2, formatPrice, unitCategory, unitIsDwelling, typeForCategory, similarityScore, unitGalleryImages } from './units';
+import { deriveUnitType, unitTypeLabel, hasRoomProgram, roomCounts, synthesizeRoomProgram, allProgramRooms, bearingToCardinal, parseOrientation, orientationLabel, roomFeatureOptions, drawnParkingSpots, parkingFloorGroups, remapParkingSpotFloors, parsePriceInput, priceChangeFromInput, areaMismatch, UNIT_CURRENCIES, fmtM2, formatPrice, unitCategory, unitIsDwelling, typeForCategory, similarityScore, unitGalleryImages } from './units';
 import type { ParkingSpot, Room, Unit, UnitParkingSpot } from '@/types';
 
 describe('deriveUnitType', () => {
@@ -46,6 +46,17 @@ describe('orientación', () => {
     expect(parseOrientation('NE')).toEqual({ cardinal: 'NE' });
     expect(parseOrientation('')).toEqual({});
     expect(parseOrientation(null)).toEqual({});
+  });
+
+  it('orientationLabel: el rumbo con su nombre completo, en el idioma', () => {
+    expect(orientationLabel('270')).toBe('Oeste');
+    expect(orientationLabel('O')).toBe('Oeste');
+    expect(orientationLabel('so')).toBe('Suroeste');
+    expect(orientationLabel('270', 'en')).toBe('West');
+    // Un texto libre que no es un rumbo se muestra tal cual.
+    expect(orientationLabel('Frente al parque')).toBe('Frente al parque');
+    expect(orientationLabel('')).toBe('');
+    expect(orientationLabel(null)).toBe('');
   });
 });
 

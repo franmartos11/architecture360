@@ -20,11 +20,10 @@ describe('filtersToQuery', () => {
   });
 
   it('serializa varios filtros a la vez', () => {
-    const q = filtersToQuery(make({ edificio: 'b1', precioMax: 150000, favs: true }));
+    const q = filtersToQuery(make({ edificio: 'b1', precioMax: 150000 }));
     const params = new URLSearchParams(q);
     expect(params.get('edificio')).toBe('b1');
     expect(params.get('precioMax')).toBe('150000');
-    expect(params.get('favs')).toBe('1');
   });
 
   it('serializa feats como lista separada por comas', () => {
@@ -34,10 +33,6 @@ describe('filtersToQuery', () => {
 
   it('no serializa feats cuando la lista está vacía', () => {
     expect(filtersToQuery(make({ feats: [] }))).toBe('');
-  });
-
-  it('no serializa favs cuando es false', () => {
-    expect(filtersToQuery(make({ favs: false }))).toBe('');
   });
 
   it('no serializa los numéricos cuando son 0', () => {
@@ -51,13 +46,16 @@ describe('filtersFromQuery', () => {
   });
 
   it('parsea cada filtro a su tipo', () => {
-    const f = filtersFromQuery(new URLSearchParams('edificio=b1&precioMax=150000&m2Min=60&favs=1&feats=plano,tour&orden=precio-asc'));
+    const f = filtersFromQuery(new URLSearchParams('edificio=b1&precioMax=150000&m2Min=60&feats=plano,tour&orden=precio-asc'));
     expect(f.edificio).toBe('b1');
     expect(f.precioMax).toBe(150000);
     expect(f.m2Min).toBe(60);
-    expect(f.favs).toBe(true);
     expect(f.feats).toEqual(['plano', 'tour']);
     expect(f.orden).toBe('precio-asc');
+  });
+
+  it('un link viejo con ?favs=1 (favoritos ya no existen) se ignora', () => {
+    expect(filtersFromQuery(new URLSearchParams('favs=1'))).toEqual(DEFAULT_UNIT_FILTERS);
   });
 
   it('ignora numéricos no parseables y cae al default', () => {
@@ -67,7 +65,7 @@ describe('filtersFromQuery', () => {
   });
 
   it('ida y vuelta preserva los filtros activos', () => {
-    const original = make({ edificio: 'b2', tipo: '1 dormitorio', estado: 'available', precioMax: 90000, m2Min: 45, favs: true, feats: ['balcon'], orden: 'm2-desc' });
+    const original = make({ edificio: 'b2', tipo: '1 dormitorio', estado: 'available', precioMax: 90000, m2Min: 45, feats: ['balcon'], orden: 'm2-desc' });
     expect(filtersFromQuery(new URLSearchParams(filtersToQuery(original)))).toEqual(original);
   });
 });

@@ -143,7 +143,7 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             // tablet el que se acorta es el nombre, no la sección.
             className={`hit-44 min-w-0 shrink flex flex-col ${barSection ? 'max-sm:hidden' : ''}`}
           >
-            <span className={`block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] min-[1200px]:max-w-full ${onHome ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate md:max-w-[460px]' : 'truncate max-w-[40vw] md:max-w-[280px]'}`}>
+            <span className={`block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] ${onHome ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate md:max-[1199px]:max-w-[460px]' : 'truncate max-w-[40vw] min-[1200px]:max-w-full md:max-[1199px]:max-w-[280px]'}`}>
               {info.projectName}
             </span>
             {info.projectLocation && (

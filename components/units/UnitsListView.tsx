@@ -13,7 +13,6 @@ import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { formatPrice, getStatusLabel, getStatusColor, unitTypeLabel, pluralize, unitCategory, unitIsDwelling, unitCategoryLabel } from '@/lib/units';
 import { unitAgreement, type ProjectTypeConfig } from '@/lib/project-types';
 import { useContactModal } from '@/hooks/useContactModal';
-import { useUnitFavorites } from '@/hooks/useUnitFavorites';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import MobileUnitsList from './MobileUnitsList';
 import { filtersFromQuery, filtersToQuery, DEFAULT_UNIT_FILTERS, type UnitFilters } from '@/lib/unit-filters-url';
@@ -111,7 +110,6 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
   const [selectedFeats, setSelectedFeats] = useState<FeatKey[]>(initialFilters.feats as FeatKey[]);
   const [maxPrice, setMaxPrice] = useState(initialFilters.precioMax);
   const [minArea, setMinArea] = useState(initialFilters.m2Min);
-  const [onlyFavs, setOnlyFavs] = useState(initialFilters.favs);
   const [advOpen, setAdvOpen] = useState(false);
   const [orden, setOrden] = useState<Orden>(initialFilters.orden as Orden);
   const [vista, setVista] = useState<Vista>('grid');
@@ -133,10 +131,9 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
     estado: statusFilter,
     precioMax: maxPrice,
     m2Min: minArea,
-    favs: onlyFavs,
     feats: selectedFeats,
     orden,
-  }), [buildingFilter, typeFilter, categoryFilter, statusFilter, maxPrice, minArea, onlyFavs, selectedFeats, orden]);
+  }), [buildingFilter, typeFilter, categoryFilter, statusFilter, maxPrice, minArea, selectedFeats, orden]);
 
   const filtersQuery = filtersToQuery(currentFilters);
 
@@ -155,11 +152,9 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
   const contactModal = useContactModal();
   const openLead = useCallback((message?: string) => {
     setLeadMessage(message);
-    contactModal.open();
+    contactModal.open(undefined, { message });
   }, [contactModal]);
 
-  // ── Favoritos (solo en este navegador, por proyecto) ──────────────
-  const { favorites, toggleFavorite } = useUnitFavorites(project.slug);
 
   const toggleCompare = useCallback((unitId: string) => {
     setCmp(prev => {
@@ -228,7 +223,6 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
       if (typeFilter !== 'all' && u.type !== typeFilter) return false;
       if (categoryFilter !== 'all' && unitCategory(u) !== categoryFilter) return false;
       if (statusFilter !== 'all' && u.status !== statusFilter) return false;
-      if (onlyFavs && !favorites.includes(u.id)) return false;
       if (showPrice && effectiveMaxPrice && u.price != null && u.price > effectiveMaxPrice) return false;
       if (effectiveMinArea && u.totalArea > 0 && u.totalArea < effectiveMinArea) return false;
       for (const f of selectedFeats) if (!unitHasFeat(u, f)) return false;
@@ -242,21 +236,21 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
       if (orden === 'dorm-desc') return dormRank(b) - dormRank(a) || b.totalArea - a.totalArea;
       return a.buildingId.localeCompare(b.buildingId) || a.floor - b.floor || a.name.localeCompare(b.name);
     });
-  }, [project.units, buildingFilter, typeFilter, categoryFilter, statusFilter, onlyFavs, favorites, showPrice, effectiveMaxPrice, effectiveMinArea, selectedFeats, orden]);
+  }, [project.units, buildingFilter, typeFilter, categoryFilter, statusFilter, showPrice, effectiveMaxPrice, effectiveMinArea, selectedFeats, orden]);
 
   const availableCount = useMemo(() => project.units.filter(u => u.status === 'available').length, [project.units]);
   const minPrice = pricedUnits.length > 0 ? Math.min(...pricedUnits.map(u => u.price!)) : null;
   const minPriceCurrency = pricedUnits.find(u => u.price === minPrice)?.currency;
   const heroImage = project.aerialSlides[0]?.imageUrl;
 
-  const hasFilters = typeFilter !== 'all' || categoryFilter !== 'all' || statusFilter !== 'all' || buildingFilter !== 'all' || onlyFavs ||
+  const hasFilters = typeFilter !== 'all' || categoryFilter !== 'all' || statusFilter !== 'all' || buildingFilter !== 'all' ||
     selectedFeats.length > 0 ||
     (!!priceBounds && maxPrice > 0 && maxPrice < priceBounds.max) ||
     (!!areaBounds && minArea > 0 && minArea > areaBounds.min);
 
   const clearAll = () => {
     setTypeFilter('all'); setCategoryFilter('all'); setStatusFilter('all'); setBuildingFilter('all');
-    setOnlyFavs(false); setSelectedFeats([]); setMaxPrice(0); setMinArea(0);
+    setSelectedFeats([]); setMaxPrice(0); setMinArea(0);
   };
 
   const filterSummary = () => {
@@ -358,9 +352,6 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
           feats={presentFeats}
           selectedFeats={selectedFeats}
           setSelectedFeats={f => setSelectedFeats(f as FeatKey[])}
-          onlyFavs={onlyFavs}
-          setOnlyFavs={setOnlyFavs}
-          favoritesCount={favorites.length}
           onContact={openLead}
         />
       </div>
@@ -418,7 +409,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
 
           <div className="flex items-center gap-[14px] flex-wrap">
             <div className="flex items-center gap-[9px] flex-wrap">
-              <Chip active={typeFilter === 'all' && categoryFilter === 'all' && statusFilter === 'all' && !onlyFavs} onClick={() => { setTypeFilter('all'); setCategoryFilter('all'); setStatusFilter('all'); setOnlyFavs(false); }}>
+              <Chip active={typeFilter === 'all' && categoryFilter === 'all' && statusFilter === 'all'} onClick={() => { setTypeFilter('all'); setCategoryFilter('all'); setStatusFilter('all'); }}>
                 {t('plano.lista.todas', { n: project.units.length })}
               </Chip>
               {hasCategoryFilterRow && categoriesPresent.map(c => (
@@ -436,11 +427,6 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
                   {getStatusLabel(s, locale)} · {project.units.filter(u => u.status === s).length}
                 </Chip>
               ))}
-              {favorites.length > 0 && (
-                <Chip active={onlyFavs} onClick={() => setOnlyFavs(v => !v)}>
-                  {t('plano.lista.favoritas', { n: favorites.length })}
-                </Chip>
-              )}
             </div>
 
             <div className="flex-1 min-w-[12px]" />
@@ -625,8 +611,6 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
                 showPrice={showPrice}
                 showStatus={showStatus}
                 unitLabelLower={unitLabelLower}
-                isFav={favorites.includes(u.id)}
-                onToggleFav={() => toggleFavorite(u.id)}
                 inCmp={cmp.includes(u.id)}
                 onToggleCmp={() => toggleCompare(u.id)}
                 basePath={basePath}
@@ -840,7 +824,7 @@ function Chip({ active, onClick, size = 'md', children }: { active: boolean; onC
 
 function UnitCard({
   unit, buildingName, hasFloorStep, unitIsLand, showPrice, showStatus, unitLabelLower,
-  isFav, onToggleFav, inCmp, onToggleCmp, basePath, filtersQuery, allUnits,
+  inCmp, onToggleCmp, basePath, filtersQuery, allUnits,
 }: {
   unit: Unit;
   buildingName?: string;
@@ -849,8 +833,6 @@ function UnitCard({
   showPrice: boolean;
   showStatus: boolean;
   unitLabelLower: string;
-  isFav: boolean;
-  onToggleFav: () => void;
   inCmp: boolean;
   onToggleCmp: () => void;
   basePath: string;
@@ -911,16 +893,6 @@ function UnitCard({
             {getStatusLabel(unit.status, locale)}
           </span>
         )}
-        <button
-          onClick={e => { e.preventDefault(); e.stopPropagation(); onToggleFav(); }}
-          aria-label={t('plano.lista.ficha.favorita')}
-          className="absolute top-[11px] left-[11px] w-[28px] h-[28px] flex items-center justify-center rounded-full bg-white/90"
-          style={{ color: isFav ? '#c94a4a' : 'rgba(27,30,28,.55)' }}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill={isFav ? '#c94a4a' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-            <path d="M12 20s-7-4.4-7-9.4A4 4 0 0 1 12 7a4 4 0 0 1 7 3.6c0 5-7 9.4-7 9.4z" />
-          </svg>
-        </button>
         <div className="absolute left-0 right-0 bottom-0 p-[14px_16px] flex items-end justify-between gap-[10px]">
           <div className="min-w-0">
             <p className="text-[10px] text-white/[.78] tracking-[.16em] uppercase font-medium">

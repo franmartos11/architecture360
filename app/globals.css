@@ -12,6 +12,32 @@
    usan las vistas con layout de panel + plano (FloorPlanViewer). */
 @custom-variant wide (@media (width >= 48rem) and (height >= 35rem));
 
+/* Manito en todo lo que se clickea. Tailwind 4 dejó los <button> con la
+   flecha común (cursor: default) y había que acordarse de poner
+   cursor-pointer en cada uno; la mayoría no lo tenía. En @layer base para
+   que una utility explícita (cursor-grab, cursor-not-allowed…) gane. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="checkbox"],
+  [role="radio"],
+  summary,
+  select:not(:disabled),
+  label:has(> input[type="checkbox"]:not(:disabled), > input[type="radio"]:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  input[type="color"]:not(:disabled),
+  input[type="file"]:not(:disabled)::file-selector-button {
+    cursor: pointer;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

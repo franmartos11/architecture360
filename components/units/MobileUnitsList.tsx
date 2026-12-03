@@ -62,9 +62,6 @@ export interface MobileUnitsListProps {
   feats: { key: string; label: string }[];
   selectedFeats: string[];
   setSelectedFeats: (f: string[]) => void;
-  onlyFavs: boolean;
-  setOnlyFavs: (v: boolean) => void;
-  favoritesCount: number;
   onContact: (message?: string) => void;
 }
 
@@ -129,13 +126,12 @@ export default function MobileUnitsList(p: MobileUnitsListProps) {
     (p.maxPrice > 0 && (!p.priceBounds || p.maxPrice < p.priceBounds.max) ? 1 : 0) +
     (p.minArea > 0 && (!p.areaBounds || p.minArea > p.areaBounds.min) ? 1 : 0) +
     p.selectedFeats.length +
-    (p.onlyFavs ? 1 : 0) +
     (floorFilter !== 'all' ? 1 : 0);
 
   // Limpiar deja la pestaña elegida: es "qué tipo estoy mirando", no un filtro.
   const clearSheet = () => {
     p.setOrden('piso'); p.setStatusFilter('all'); p.setBuildingFilter('all'); p.setTypeFilter('all');
-    p.setMaxPrice(0); p.setMinArea(0); p.setSelectedFeats([]); p.setOnlyFavs(false); setFloorFilter('all');
+    p.setMaxPrice(0); p.setMinArea(0); p.setSelectedFeats([]); setFloorFilter('all');
   };
 
   useEffect(() => {
@@ -340,7 +336,7 @@ export default function MobileUnitsList(p: MobileUnitsListProps) {
                     onPick={p.setMinArea}
                   />
                 )}
-                {(p.feats.length > 0 || p.favoritesCount > 0) && (
+                {p.feats.length > 0 && (
                   <div className="grid gap-2.5">
                     <span className="text-sm font-bold">{t('plano.movil.con')}</span>
                     <div className="flex flex-wrap gap-2">
@@ -352,9 +348,6 @@ export default function MobileUnitsList(p: MobileUnitsListProps) {
                           </Pill>
                         );
                       })}
-                      {p.favoritesCount > 0 && (
-                        <Pill on={p.onlyFavs} onClick={() => p.setOnlyFavs(!p.onlyFavs)}>{t('plano.movil.soloFavoritas', { n: p.favoritesCount })}</Pill>
-                      )}
                     </div>
                   </div>
                 )}

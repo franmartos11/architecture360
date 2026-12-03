@@ -82,6 +82,8 @@ export function resolveTheme(themeConfig: ThemeConfig | undefined, ownerFonts: C
     '--theme-text-on-dark-muted': `rgba(${hexToRgbTriplet(t.textOnDark)}, 0.7)`,
     '--theme-accent': t.accent,
     '--theme-text-on-accent': textOnAccent(t.accent, t.textOnDark, t.text),
+    '--theme-accent-strong': strongAccent(t.accent, t.textOnDark),
+    '--theme-text-on-accent-strong': t.textOnDark,
     '--theme-border': `rgba(${hexToRgbTriplet(t.text)}, 0.12)`,
     '--theme-border-on-dark': `rgba(${hexToRgbTriplet(t.textOnDark)}, 0.15)`,
     '--theme-radius': radius,
@@ -106,6 +108,25 @@ export function resolveTheme(themeConfig: ThemeConfig | undefined, ownerFonts: C
  */
 function textOnAccent(accent: string, light: string, dark: string): string {
   return contrastRatio(light, accent) >= contrastRatio(dark, accent) ? light : dark;
+}
+
+/**
+ * Fondo del botón primario del visor (relleno oscuro + texto claro).
+ *
+ * Con texto oscuro un acento beige pasa justo (~4.8:1) y se lee como un
+ * campo, no como el botón principal. Acá el texto es siempre el claro del
+ * tema: si con el acento llega a 4.5:1, el acento queda igual; si no, se
+ * oscurece (mezcla hacia negro, mismo tono) hasta 7:1, con margen para el
+ * hover. Para "natural" da #60564c.
+ */
+function strongAccent(accent: string, light: string): string {
+  if (contrastRatio(light, accent) >= 4.5) return accent;
+  const [r, g, b] = hexToRgbTriplet(accent).split(', ').map(Number);
+  for (let k = 0.02; k < 1; k += 0.02) {
+    const hex = '#' + [r, g, b].map(c => Math.round(c * (1 - k)).toString(16).padStart(2, '0')).join('');
+    if (contrastRatio(light, hex) >= 7) return hex;
+  }
+  return '#000000';
 }
 
 

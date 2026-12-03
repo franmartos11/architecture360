@@ -233,12 +233,12 @@ export default function ChatWidget({
         type="button"
         aria-label={t('resto.chat.abrir')}
         onClick={abrir}
-        className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[110] flex h-12 w-12 sm:h-10 sm:w-auto sm:gap-2 sm:px-3.5 items-center justify-center rounded-full bg-[var(--theme-accent)] text-[var(--theme-text-on-accent)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-[opacity,transform] duration-200 hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${campoEnUso ? 'opacity-0 translate-y-3 pointer-events-none' : ''}`}
+        // Acento "fuerte" + texto claro: con el acento común un beige
+        // quedaba al límite del contraste. Sin el punto verde de "en
+        // línea", que se confundía con el de "disponible" del plano.
+        className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[110] flex h-11 w-11 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-3 items-center justify-center rounded-full bg-[var(--theme-accent-strong,var(--theme-accent))] text-[var(--theme-text-on-accent-strong,var(--theme-text-on-accent))] shadow-[0_6px_18px_rgba(0,0,0,0.2)] transition-[opacity,transform] duration-200 hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${campoEnUso ? 'opacity-0 translate-y-3 pointer-events-none' : ''}`}
       >
-        <span className="relative flex items-center justify-center">
-          <BotMessageSquare className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
-          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[var(--theme-accent)]" aria-hidden="true" />
-        </span>
+        <BotMessageSquare className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
         <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">{t('resto.chat.asistenteIA')}</span>
       </button>
     );

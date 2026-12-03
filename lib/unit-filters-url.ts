@@ -13,7 +13,6 @@ export interface UnitFilters {
   estado: string;
   precioMax: number;
   m2Min: number;
-  favs: boolean;
   feats: string[];
   orden: string;
 }
@@ -25,7 +24,6 @@ export const DEFAULT_UNIT_FILTERS: UnitFilters = {
   estado: 'all',
   precioMax: 0,
   m2Min: 0,
-  favs: false,
   feats: [],
   orden: 'piso',
 };
@@ -38,7 +36,6 @@ export function filtersToQuery(filters: UnitFilters): string {
   if (filters.estado !== DEFAULT_UNIT_FILTERS.estado) params.set('estado', filters.estado);
   if (filters.precioMax > 0) params.set('precioMax', String(filters.precioMax));
   if (filters.m2Min > 0) params.set('m2Min', String(filters.m2Min));
-  if (filters.favs) params.set('favs', '1');
   if (filters.feats.length > 0) params.set('feats', filters.feats.join(','));
   if (filters.orden !== DEFAULT_UNIT_FILTERS.orden) params.set('orden', filters.orden);
   return params.toString();
@@ -60,7 +57,6 @@ export function filtersFromQuery(params: URLSearchParams): UnitFilters {
     estado: params.get('estado') || DEFAULT_UNIT_FILTERS.estado,
     precioMax: num('precioMax'),
     m2Min: num('m2Min'),
-    favs: params.get('favs') === '1',
     feats: feats ? feats.split(',').filter(Boolean) : [],
     orden: params.get('orden') || DEFAULT_UNIT_FILTERS.orden,
   };

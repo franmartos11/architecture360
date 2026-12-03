@@ -10,7 +10,7 @@ import { PLAN_WHEEL } from '@/lib/plan-zoom';
 import type { Building, Unit, Floor, Amenity, PointOfInterest, BimModel } from '@/types';
 import type { ProjectTypeConfig } from '@/lib/project-types';
 import BimUnifiedViewer from '@/components/bim/BimUnifiedViewer';
-import { getStatusColor, getStatusLabel, formatPrice, unitCategory, unitIsDwelling as unitIsDwellingCat, getUnitsByBuildingAndFloor, CATEGORY_COLOR } from '@/lib/units';
+import { getStatusColor, getStatusLabel, formatPrice, unitCategory, unitIsDwelling as unitIsDwellingCat, getUnitsByBuildingAndFloor, CATEGORY_COLOR, orientationLabel } from '@/lib/units';
 import { floorKindLabel } from '@/lib/floorKinds';
 import { useLocale, useT } from '@/lib/i18n/client';
 import type { T } from '@/lib/i18n/t';
@@ -25,9 +25,7 @@ import { AmenityPanel, SpotPanel, IncludesBlock, NextAvailableCard, AmenityMarke
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { useContactModal } from '@/hooks/useContactModal';
-import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
 import { useShareLink } from '@/hooks/useShareLink';
-import { useUnitFavorites } from '@/hooks/useUnitFavorites';
 import { useUnitViewTracking } from '@/hooks/useUnitViewTracking';
 
 interface BuildingTab {
@@ -88,6 +86,13 @@ function floorLayerVariants(reduced: boolean): Variants {
   };
 }
 
+// ── Botones del panel: un solo sistema ───────────────────────────
+// Primario: relleno con el acento "fuerte" del tema (texto claro, ≥4.5:1,
+// ver strongAccent en resolve-theme). Secundario: borde. Los dos de 40 px.
+// Terciario: link con flecha (ver el panel de la unidad).
+const PRIMARY_BTN = 'h-10 flex items-center justify-center gap-1.5 rounded-[9px] bg-[var(--theme-accent-strong)] text-[var(--theme-text-on-accent-strong)] font-semibold text-[13px] transition-[filter] hover:brightness-110';
+const SECONDARY_BTN = 'h-10 flex items-center justify-center gap-1.5 rounded-[9px] border border-[#CFC7BC] bg-white text-[#2B2A28] font-medium text-[13px] transition-colors hover:bg-gray-50';
+
 type LayerKey = 'siluetas' | 'etiquetas' | 'fotos';
 type LayerOption = readonly [LayerKey, string, boolean];
 
@@ -105,13 +110,14 @@ interface LayersToggleProps {
 function LayersToggle({ options, layers, onToggleLayer, open, onOpenChange }: LayersToggleProps) {
   const t = useT();
   return (
-    <div className="relative">
+    <div className="relative h-full border-l border-gray-200">
       <button
+        type="button"
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={t('plano.capas')}
-        className="w-11 h-11 flex items-center justify-center rounded-full bg-white/95 shadow-sm text-gray-600 transition-colors"
+        className="w-11 h-full flex items-center justify-center rounded-r-full text-gray-700 hover:text-gray-900 transition-colors"
       >
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 3l9 5-9 5-9-5 9-5z" />
@@ -238,7 +244,6 @@ export default function FloorPlanViewer({
     return () => mql.removeEventListener('change', onChange);
   }, [showBim]);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const { favorites, toggleFavorite } = useUnitFavorites(projectSlug);
   // Tamaño real (en px) al que dibujamos el plano — se calcula a mano en
   // vez de dejar que el ancho llene el contenedor y la altura "siga"
   // (w-full h-auto): un plano cuadrado/vertical en una pantalla ancha
@@ -306,7 +311,6 @@ export default function FloorPlanViewer({
 
   const contactModal = useContactModal();
   // Sin bot de WhatsApp conectado al proyecto no se ofrece WhatsApp.
-  const whatsappNumber = useProjectWhatsapp();
   const shareLink = useShareLink();
 
   const handleShare = async () => {
@@ -636,7 +640,7 @@ export default function FloorPlanViewer({
           !unitIsLand && unitIsDwellingCat(selectedUnit) && selectedUnit.bedrooms > 0 ? t('plano.dormPunto', { n: selectedUnit.bedrooms }) : null,
           !unitIsLand && unitIsDwellingCat(selectedUnit) && selectedUnit.bathrooms > 0 ? t('plano.banos', { count: selectedUnit.bathrooms }) : null,
           !unitIsLand && selectedUnit.balconyArea > 0 ? t('plano.balconM2', { m2: selectedUnit.balconyArea }) : null,
-          selectedUnit.orientation ? t('plano.orientCorta', { o: selectedUnit.orientation }) : null,
+          orientationLabel(selectedUnit.orientation, locale) ? t('plano.orientCorta', { o: orientationLabel(selectedUnit.orientation, locale) }) : null,
           !unitIsLand && (selectedUnit.garageSpaces ?? 0) > 0 ? t('plano.cocheras', { count: selectedUnit.garageSpaces ?? 0 }) : null,
         ].filter((x): x is string => !!x).slice(0, 3),
         statusLabel: showStatus ? getStatusLabel(selectedUnit.status, locale) : undefined,
@@ -659,13 +663,12 @@ export default function FloorPlanViewer({
   // es la única.
   const mobileActions: MobileActions = selectedUnit
     ? {
-        favorite: { on: favorites.includes(selectedUnit.id), onToggle: () => toggleFavorite(selectedUnit.id) },
         secondary: showLeads ? { label: t('plano.verUnidad'), onClick: handleEnterUnit } : undefined,
         primary: !showLeads
           ? { label: isSold ? t('plano.verLaUnidad') : t('plano.ingresarUnidad'), icon: 'arrow', onClick: handleEnterUnit }
           : isSold && nextAvailableUnit
             ? { label: t('plano.verSimilares'), onClick: () => { setSheetOpen(false); handleGoNextAvailable(); } }
-            : { label: t('plano.consultar'), onClick: () => contactModal.open() },
+            : { label: t('plano.consultar'), onClick: () => contactModal.open(undefined, { unit: selectedUnit }) },
       }
     : selectedSpot
       ? {
@@ -682,7 +685,7 @@ export default function FloorPlanViewer({
         !unitIsLand && selectedUnit.modelName ? { label: t('plano.spec.tipologia'), value: selectedUnit.modelName } : null,
         !unitIsLand ? { label: t('plano.spec.dormitorios'), value: selectedUnit.bedrooms === 0 ? t('plano.monoambiente') : String(selectedUnit.bedrooms) } : null,
         !unitIsLand ? { label: t('plano.spec.banos'), value: String(selectedUnit.bathrooms) } : null,
-        selectedUnit.orientation ? { label: t('plano.spec.orientacion'), value: selectedUnit.orientation } : null,
+        orientationLabel(selectedUnit.orientation, locale) ? { label: t('plano.spec.orientacion'), value: orientationLabel(selectedUnit.orientation, locale) } : null,
         showPrice && pricePerM2 ? { label: t('plano.spec.precioM2'), value: pricePerM2 } : null,
       ].filter(Boolean) as { label: string; value: string }[])
     : [];
@@ -696,127 +699,144 @@ export default function FloorPlanViewer({
     ? [...new Set([selectedUnit.interiorImageUrl, ...(selectedUnit.galleryImages ?? [])].filter((x): x is string => !!x))]
     : [];
 
+  // ── Panel de la unidad (escritorio) ─────────────────────────────
+  // Mismo armado que la propuesta de diseño: arriba lo que es (edificio ·
+  // modelo), el nombre grande y un resumen de una línea; los dos botones
+  // (primario relleno, secundario con borde); las características en dos
+  // columnas; un link a ubicación y la siguiente disponible.
+  const unitIsDwellingSel = !!selectedUnit && !unitIsLand && unitIsDwellingCat(selectedUnit);
+  const panelEyebrow = selectedUnit
+    ? [building.name, hasFloorStep ? pisoLabel(selectedUnit.floor, t) : null, !unitIsLand && selectedUnit.modelName ? selectedUnit.modelName : null]
+        .filter(Boolean).join(' · ')
+    : '';
+  const panelSummary = selectedUnit
+    ? [
+        unitIsDwellingSel ? (selectedUnit.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormCorto', { n: selectedUnit.bedrooms })) : null,
+        unitIsDwellingSel && selectedUnit.bathrooms > 0 ? t('plano.banos', { count: selectedUnit.bathrooms }) : null,
+        selectedUnit.totalArea > 0 ? `${selectedUnit.totalArea} m²` : null,
+      ].filter(Boolean).join(' · ')
+    : '';
+  const selOrientation = orientationLabel(selectedUnit?.orientation, locale);
+  const panelFeatures: { icon: FeatureIcon; label: string }[] = selectedUnit
+    ? ([
+        // Cubiertos y totales solo si son distintos: iguales repetían el número.
+        !unitIsLand && selectedUnit.innerArea > 0
+          ? { icon: 'area', label: t('plano.m2Cubiertos', { m2: selectedUnit.innerArea }) }
+          : selectedUnit.totalArea > 0 ? { icon: 'area', label: t('plano.m2Totales', { m2: selectedUnit.totalArea }) } : null,
+        !unitIsLand && selectedUnit.innerArea > 0 && selectedUnit.totalArea > selectedUnit.innerArea
+          ? { icon: 'area', label: t('plano.m2Totales', { m2: selectedUnit.totalArea }) } : null,
+        unitIsDwellingSel
+          ? { icon: 'bed', label: selectedUnit.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormitorios', { count: selectedUnit.bedrooms }) } : null,
+        unitIsDwellingSel && selectedUnit.bathrooms > 0 ? { icon: 'bath', label: t('plano.banos', { count: selectedUnit.bathrooms }) } : null,
+        !unitIsLand && unitIsDwellingSel
+          ? { icon: 'garage', label: (selectedUnit.garageSpaces ?? 0) === 0 ? t('plano.sinCochera') : t('plano.cocheras', { count: selectedUnit.garageSpaces ?? 0 }) } : null,
+        selOrientation ? { icon: 'orientation', label: t('plano.orientacionValor', { o: selOrientation }) } : null,
+        !unitIsLand && (selectedUnit.lotSize ?? 0) > 0 ? { icon: 'lot', label: t('plano.loteM2', { m2: selectedUnit.lotSize! }) } : null,
+        !unitIsLand && selectedUnit.balconyArea > 0 ? { icon: 'balcony', label: t('plano.balconM2', { m2: selectedUnit.balconyArea }) } : null,
+        !unitIsLand && selectedUnit.externalArea > 0 ? { icon: 'external', label: t('plano.areaExterna', { m2: selectedUnit.externalArea }) } : null,
+        !unitIsLand && selectedUnit.hasServiceRoom ? { icon: 'extra', label: t('plano.cuartoServicio') } : null,
+      ].filter(Boolean) as { icon: FeatureIcon; label: string }[])
+    : [];
+  // "Recorrer en 3D" solo si la unidad tiene algo que recorrer; si no, se
+  // promete lo que no hay.
+  const selHas3d = !!selectedUnit && !!(selectedUnit.tourData?.nodes?.length || selectedUnit.tourImageUrl || selectedUnit.floorPlan3dUrl || selectedUnit.plan3dUrl);
+  const nextPanelLabel = nextAvailableUnit
+    ? [
+        nextAvailableUnit.name,
+        !unitIsLand && unitIsDwellingCat(nextAvailableUnit) ? (nextAvailableUnit.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormCorto', { n: nextAvailableUnit.bedrooms })) : null,
+        nextAvailableUnit.totalArea > 0 ? `${nextAvailableUnit.totalArea} m²` : null,
+        showPrice && nextAvailableUnit.price ? formatPrice(nextAvailableUnit.price, nextAvailableUnit.currency, locale) : null,
+      ].filter(Boolean).join(' · ')
+    : '';
+
   const panelContent = selectedUnit ? (
-    <div className="flex flex-col">
+    <div className="flex flex-col text-[#1F1E1C]">
       {/* Foto de portada */}
       {/* sheet-cover: en la hoja inferior la foto va como tarjeta (ver UnitSheet). */}
-      <div className="sheet-cover relative h-[200px] bg-gray-100 flex-shrink-0">
+      <div className="sheet-cover relative h-[190px] bg-gray-100 flex-shrink-0">
         {selectedUnit.interiorImageUrl && (
           <Image
             src={selectedUnit.interiorImageUrl}
             alt={t('plano.interior')}
             fill
-            sizes="(max-width: 768px) 100vw, 336px"
+            sizes="(max-width: 768px) 100vw, 380px"
             priority
             placeholder={BLUR}
-            blurDataURL={shimmerDataUrl(336, 200)}
+            blurDataURL={shimmerDataUrl(380, 190)}
             className="object-cover"
           />
         )}
         {showStatus && (
-          <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 bg-white/95 rounded-full">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: getStatusColor(selectedUnit.status) }} />
-            <span className="text-[11px] font-bold tracking-[0.12em]" style={{ color: getStatusColor(selectedUnit.status) }}>
-              {getStatusLabel(selectedUnit.status, locale).toUpperCase()}
-            </span>
-          </div>
-        )}
-        <div className="absolute top-3 right-3 flex gap-1.5">
-          <button
-            onClick={() => toggleFavorite(selectedUnit.id)}
-            aria-label={favorites.includes(selectedUnit.id) ? t('plano.quitarFavoritos') : t('plano.agregarFavoritos')}
-            className="w-11 h-11 wide:w-8 wide:h-8 rounded-full bg-white/95 flex items-center justify-center"
-            style={{ color: favorites.includes(selectedUnit.id) ? '#c0483c' : '#5c6660' }}
+          <span
+            className="absolute top-3 left-3 h-[26px] px-2.5 flex items-center gap-1.5 bg-white/95 rounded-full text-[11px] font-semibold"
+            style={{ color: statusInk(selectedUnit.status) }}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill={favorites.includes(selectedUnit.id) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
-              <path d="M12 20s-7-4.6-7-9.4A4.1 4.1 0 0 1 12 7a4.1 4.1 0 0 1 7 3.6C19 15.4 12 20 12 20z" />
-            </svg>
-          </button>
-          <button
-            onClick={handleShare}
-            aria-label={t('plano.compartirUnidad')}
-            className="w-11 h-11 wide:w-8 wide:h-8 rounded-full bg-white/95 flex items-center justify-center text-gray-600"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
-            </svg>
-          </button>
-        </div>
-        {(selectedUnit.galleryImages?.length ?? 0) > 0 && (
-          <div className="absolute bottom-0 inset-x-0 px-3.5 pb-2 pt-6" style={{ background: 'linear-gradient(180deg,rgba(27,30,28,0),rgba(27,30,28,.72))' }}>
-            <p className="text-[10px] font-medium tracking-[0.14em] text-white/80">
-              {t('plano.fotos', { count: selectedUnit.galleryImages!.length })}
-              {selectedUnit.tourImageUrl ? ` · ${t('plano.tourDisponible')}` : ''}
-            </p>
-          </div>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: getStatusColor(selectedUnit.status) }} aria-hidden="true" />
+            {getStatusLabel(selectedUnit.status, locale)}
+          </span>
         )}
+        <button
+          type="button"
+          onClick={handleShare}
+          aria-label={t('plano.compartirUnidad')}
+          className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-white/95 flex items-center justify-center text-[#2B2A28]"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+            <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+          </svg>
+        </button>
       </div>
 
-      <div className="p-[18px] flex flex-col">
-        <div className="flex items-baseline justify-between gap-2.5">
-          <h2 className="text-[25px] leading-none font-semibold text-gray-900">{selectedUnit.name}</h2>
-          <span className="text-[11px] font-medium text-gray-400 whitespace-nowrap">
-            {hasFloorStep ? pisoLabel(selectedUnit.floor, t) : ''}
-          </span>
+      <div className="px-5 xl:px-6 pt-5 pb-6 flex flex-col">
+        <div className="flex flex-col gap-1">
+          {panelEyebrow && <p className="text-[11.5px] text-[#6B655D]">{panelEyebrow}</p>}
+          <h2 className="text-[24px] leading-[1.15] font-semibold tracking-[-0.01em]">{selectedUnit.name}</h2>
+          {panelSummary && <p className="text-[13px] text-[#3D3A36]">{panelSummary}</p>}
         </div>
-        {!unitIsLand && selectedUnit.modelName && (
-          <p className="text-xs tracking-[0.11em] text-gray-400 mt-1.5">{selectedUnit.modelName}</p>
-        )}
 
-        {showPrice && (
+        {showPrice && selectedUnit.price ? (
           <div className="flex items-end justify-between gap-3 mt-4">
             <div className="min-w-0">
-              {selectedUnit.price ? (
-                <>
-                  <p className="text-[11px] font-medium tracking-[0.14em] text-gray-500">{priceCaption}</p>
-                  <p className="text-[27px] leading-none font-light text-gray-900 mt-1.5">{formatPrice(selectedUnit.price, selectedUnit.currency, locale)}</p>
-                </>
-              ) : showLeads ? (
-                <button
-                  onClick={() => contactModal.open()}
-                  className="py-2 px-3 rounded-lg border border-gray-200 text-sm text-gray-700 font-medium hover:bg-gray-50 transition-colors"
-                >
-                  {t('plano.consultarPrecio')}
-                </button>
-              ) : null}
+              <p className="text-[10px] font-semibold tracking-[0.14em] text-[#6B655D]">{priceCaption}</p>
+              <p className="text-[22px] leading-none font-light mt-1.5">{formatPrice(selectedUnit.price, selectedUnit.currency, locale)}</p>
             </div>
-            {pricePerM2 && <span className="text-[11px] text-gray-400 pb-0.5 shrink-0">{pricePerM2}/m²</span>}
+            {pricePerM2 && <span className="text-[11px] text-[#6B655D] pb-0.5 shrink-0">{pricePerM2}/m²</span>}
           </div>
-        )}
+        ) : null}
 
-        <button
-          onClick={handleEnterUnit}
-          className="mt-4 h-12 flex items-center justify-center gap-2 bg-[var(--theme-accent)] hover:opacity-85 rounded-[11px] text-[var(--theme-text-on-accent)] font-semibold text-[13.5px] transition-colors"
-        >
-          {selectedSold ? t('plano.verLaUnidad') : t('plano.ingresarUnidad')}
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-
-        <h4 className="text-[11px] font-semibold tracking-[0.16em] text-gray-500 mt-[22px]">
-          {unitIsLand ? t('plano.datosLote') : t('plano.instalaciones')}
-        </h4>
-        <div className="flex flex-col gap-[11px] mt-3">
-          <SpecRow icon="area-total" label={t('plano.areaTotal', { m2: selectedUnit.totalArea })} />
-          {!unitIsLand && (
-            <>
-              <SpecRow icon="area-inner" label={t('plano.areaInterna', { m2: selectedUnit.innerArea })} />
-              {selectedUnit.balconyArea > 0 && (
-                <SpecRow icon="balcony" label={t('plano.areaBalcones', { m2: selectedUnit.balconyArea })} />
-              )}
-              {selectedUnit.externalArea > 0 && (
-                <SpecRow icon="external" label={t('plano.areaExterna', { m2: selectedUnit.externalArea })} />
-              )}
-              <SpecRow icon="bed" label={selectedUnit.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormitorios', { count: selectedUnit.bedrooms })} />
-              <SpecRow icon="bath" label={t('plano.banos', { count: selectedUnit.bathrooms })} />
-              {selectedUnit.hasServiceRoom
-                ? <SpecRow icon="extra" label={t('plano.cuartoServicio')} />
-                : <SpecRow icon="garage" label={(selectedUnit.garageSpaces ?? 0) === 0 ? t('plano.sinCochera') : t('plano.cocheras', { count: selectedUnit.garageSpaces ?? 0 })} />}
-              {selectedUnit.orientation && (
-                <SpecRow icon="orientation" label={t('plano.orientacionValor', { o: selectedUnit.orientation })} />
-              )}
-            </>
+        {/* Un solo sistema de botones: primario relleno (texto claro),
+            secundario con borde; mismo alto y ancho completo. */}
+        <div className="mt-4 flex flex-col gap-2">
+          <button type="button" onClick={handleEnterUnit} className={PRIMARY_BTN}>
+            {selectedSold ? t('plano.verLaUnidad') : selHas3d ? t('plano.recorrerUnidad3d') : t('plano.ingresarUnidad')}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+          {showLeads && (
+            <button
+              type="button"
+              onClick={() => contactModal.open(undefined, { unit: selectedUnit })}
+              className={SECONDARY_BTN}
+            >
+              {showPrice && !selectedUnit.price ? t('plano.consultarPrecio') : t('plano.consultarUnidad')}
+            </button>
           )}
         </div>
+
+        {panelFeatures.length > 0 && (
+          <div className="mt-5 flex flex-col gap-2.5">
+            <h3 className="text-[10px] font-semibold tracking-[0.14em] text-[#6B655D]">
+              {unitIsLand ? t('plano.datosLote') : t('plano.caracteristicas')}
+            </h3>
+            <ul className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[12.5px] text-[#2B2A28]">
+              {panelFeatures.map(f => (
+                <li key={f.label} className="flex items-start gap-2">
+                  <span className="shrink-0 text-[#6B655D]" aria-hidden="true">{FEATURE_ICONS[f.icon]}</span>
+                  <span className="min-w-0">{f.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {!unitIsLand && (
           <IncludesBlock
@@ -835,40 +855,29 @@ export default function FloorPlanViewer({
 
         {pointsOfInterest.length > 0 && (
           <button
+            type="button"
             onClick={() => handleEnterUnitTab('ubicacion')}
-            className="mt-5 flex items-center justify-center gap-1.5 h-[38px] rounded-[10px] border border-gray-200 text-[11.5px] font-medium text-gray-700 hover:border-[var(--theme-accent)] hover:text-gray-900 transition-colors"
+            className="hit-44 mt-3 self-start min-h-8 flex items-center gap-1 text-[12.5px] font-semibold text-[var(--theme-accent-strong)] underline underline-offset-[3px] hover:no-underline"
           >
-            {t('plano.ubicacionAlrededores')}
+            {t('plano.verUbicacionAlrededores')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </button>
         )}
 
-        {nextAvailableUnit && nextAvailableLabel && (
-          <NextAvailableCard caption={t('plano.siguienteDisponible')} label={nextAvailableLabel} onClick={handleGoNextAvailable} />
-        )}
-
-        {showLeads && (
-          <div className="mt-5 pt-4 border-t border-gray-100">
-            <p className="text-xs text-gray-400 mb-3">{t('plano.solicitarInfo')}</p>
-            <div className="flex items-center gap-2.5">
-              <ContactBtn title={t('plano.contacto.email')} onClick={() => contactModal.open('email')}>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
-                </svg>
-              </ContactBtn>
-              <ContactBtn title={t('plano.contacto.telefono')} onClick={() => contactModal.open('phone')}>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-                </svg>
-              </ContactBtn>
-              {whatsappNumber && (
-                <ContactBtn title="WhatsApp" onClick={() => contactModal.open('whatsapp')}>
-                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347" />
-                    <path d="M12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413A11.815 11.815 0 0012.05 0zm-.004 21.785h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884z" />
-                  </svg>
-                </ContactBtn>
-              )}
+        {nextAvailableUnit && (
+          <div className="mt-3 pt-3.5 border-t border-[#E6E1DA] flex items-center justify-between gap-3">
+            <div className="min-w-0 flex flex-col gap-0.5">
+              <p className="text-[10px] font-semibold tracking-[0.14em] text-[#6B655D]">{t('plano.siguienteDisponible')}</p>
+              <p className="text-[12.5px] font-semibold truncate">{nextPanelLabel}</p>
             </div>
+            <button
+              type="button"
+              onClick={handleGoNextAvailable}
+              aria-label={t('plano.verUnidadN', { nombre: nextAvailableUnit.name })}
+              className="hit-44 w-8 h-8 shrink-0 rounded-[8px] border border-[#CFC7BC] bg-white flex items-center justify-center text-[#2B2A28] hover:bg-gray-50 transition-colors"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+            </button>
           </div>
         )}
       </div>
@@ -936,7 +945,7 @@ export default function FloorPlanViewer({
         {nextAvailableUnit && (
           <button
             onClick={handleGoNextAvailable}
-            className="mt-4 h-11 w-full flex items-center justify-center gap-2 bg-[var(--theme-accent)] hover:opacity-85 rounded-[11px] text-[var(--theme-text-on-accent)] font-semibold text-[12.5px] transition-colors"
+            className={`mt-4 w-full ${PRIMARY_BTN}`}
           >
             {t('plano.verUnidadesDisponibles')}
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M9 6l6 6-6 6" /></svg>
@@ -959,7 +968,7 @@ export default function FloorPlanViewer({
           {nextAvailableUnit && (
             <button
               onClick={handleGoNextAvailable}
-              className="mt-4 h-11 w-full flex items-center justify-center gap-2 bg-[var(--theme-accent)] hover:opacity-85 rounded-[11px] text-[var(--theme-text-on-accent)] font-semibold text-[13px] transition-opacity"
+              className={`mt-4 w-full ${PRIMARY_BTN}`}
             >
               {t('plano.verUnidadesDisponibles')}
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
@@ -1020,7 +1029,7 @@ export default function FloorPlanViewer({
 
       {/* ── Panel de la unidad ───────────────────────────────────── */}
       {/* En mobile la misma ficha va en la hoja inferior (ver UnitSheet). */}
-      <aside className="hidden wide:flex order-1 w-[336px] flex-none flex-col bg-white border-r border-gray-100 overflow-y-auto max-h-[max(34rem,calc(100dvh-4rem))]">
+      <aside className="hidden wide:flex order-1 w-[320px] xl:w-[344px] flex-none flex-col bg-white border-r border-gray-100 overflow-y-auto max-h-[max(34rem,calc(100dvh-4rem))]">
         {panelContent}
       </aside>
 
@@ -1034,12 +1043,26 @@ export default function FloorPlanViewer({
         <div className="hidden wide:flex absolute top-3.5 left-3.5 right-3.5 z-20 items-start justify-between gap-3 pointer-events-none">
           <div className="flex flex-col items-start gap-2 pointer-events-auto min-w-0">
             {showStatus && (
+              // Un switch de verdad (antes una pastilla con un puntito que no
+              // se leía como prendido/apagado). Prendido va oscuro, no verde:
+              // el verde queda solo para el estado "disponible".
               <button
+                type="button"
+                role="switch"
+                aria-checked={onlyAvailable}
                 onClick={() => setOnlyAvailable(v => !v)}
-                className="h-[26px] px-3 flex items-center gap-1.5 rounded-full bg-white/95 shadow-sm text-[11px] font-semibold transition-colors"
-                style={{ color: onlyAvailable ? '#15803d' : '#5c6660' }}
+                className="h-11 pl-2 pr-3.5 flex items-center gap-2.5 rounded-full bg-white/95 shadow-sm text-[13px] font-medium text-gray-800"
               >
-                <span className="w-[7px] h-[7px] rounded-full" style={{ background: onlyAvailable ? '#22c55e' : 'rgba(27,30,28,.22)' }} />
+                <span
+                  aria-hidden="true"
+                  className="relative w-9 h-5 rounded-full shrink-0 transition-colors duration-200"
+                  style={{ background: onlyAvailable ? '#1b1e1c' : 'rgba(27,30,28,.45)' }}
+                >
+                  <span
+                    className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+                    style={{ transform: onlyAvailable ? 'translateX(16px)' : 'none' }}
+                  />
+                </span>
                 {t('plano.soloDisponibles')}
               </button>
             )}
@@ -1054,19 +1077,19 @@ export default function FloorPlanViewer({
                 {t('plano.modeloBim')}
               </button>
             )}
-            <CompassBadge />
           </div>
 
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
             {buildings.length > 1 && (
-              <div data-building-tabs="" className="flex gap-1 p-1 bg-white/95 rounded-full shadow-sm">
+              <div data-building-tabs="" role="group" aria-label={t('plano.edificios')} className="h-11 flex items-center gap-1 p-1 bg-white/95 rounded-full shadow-sm">
                 {buildings.map(b => (
                   <button
                     key={b.id}
+                    type="button"
                     onClick={() => handleSwitchBuilding(b.id)}
                     aria-pressed={b.id === shownBuilding}
-                    className={`h-7 px-3.5 rounded-full text-[11.5px] font-semibold transition-colors ${
-                      b.id === shownBuilding ? 'bg-gray-900 text-white' : 'text-gray-500'
+                    className={`h-9 px-4 rounded-full text-[13px] font-semibold transition-colors ${
+                      b.id === shownBuilding ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900'
                     }`}
                   >
                     {b.name}
@@ -1074,15 +1097,19 @@ export default function FloorPlanViewer({
                 ))}
               </div>
             )}
-            {layerOptions.length > 0 && (
-              <LayersToggle
-                options={layerOptions}
-                layers={layers}
-                onToggleLayer={key => setLayers(l => ({ ...l, [key]: !l[key] }))}
-                open={layersOpen}
-                onOpenChange={setLayersOpen}
-              />
-            )}
+            {/* Brújula y capas juntas, en una sola barra de controles. */}
+            <div className="h-11 flex items-center bg-white/95 rounded-full shadow-sm">
+              <CompassBadge />
+              {layerOptions.length > 0 && (
+                <LayersToggle
+                  options={layerOptions}
+                  layers={layers}
+                  onToggleLayer={key => setLayers(l => ({ ...l, [key]: !l[key] }))}
+                  open={layersOpen}
+                  onOpenChange={setLayersOpen}
+                />
+              )}
+            </div>
           </div>
         </div>
 
@@ -1598,7 +1625,8 @@ export default function FloorPlanViewer({
                       key={u.id}
                       onClick={() => handleSelectUnit(u)}
                       style={{ opacity: passesFilter(u) ? 1 : 0.42 }}
-                      className={`shrink-0 flex items-center gap-2.5 px-3 py-2 rounded-[11px] border transition-colors ${cur ? 'bg-emerald-50 border-emerald-700' : 'bg-white border-gray-200'}`}
+                      aria-pressed={cur}
+                      className={`shrink-0 flex items-center gap-2.5 px-3 py-2 rounded-[11px] transition-colors ${cur ? 'bg-white border-2 border-gray-900' : 'bg-white border border-gray-200 m-px'}`}
                     >
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: getStatusColor(u.status) }} />
                       <div className="text-left">
@@ -1607,7 +1635,7 @@ export default function FloorPlanViewer({
                           {!unitIsLand && <span className="text-xs text-gray-500 whitespace-nowrap">{t('plano.dormM2', { dorm: u.bedrooms, m2: u.totalArea })}</span>}
                         </div>
                         {showPrice && (
-                          <div className="text-[11.5px] font-semibold text-emerald-700 mt-0.5 whitespace-nowrap">
+                          <div className="text-[11.5px] font-semibold text-gray-700 mt-0.5 whitespace-nowrap">
                             {u.price ? formatPrice(u.price, u.currency, locale) : t('plano.consultarPrecio')}
                           </div>
                         )}
@@ -1798,15 +1826,16 @@ export default function FloorPlanViewer({
 
 // ── Compás decorativo — no rota según ningún dato real (el norte del
 // plano no tiene un ángulo cargado en ningún lado), solo referencia visual. ──
+// Va dentro de la barra de controles; no es un botón porque no hace nada.
 function CompassBadge() {
   return (
-    <div className="w-10 h-10 rounded-full bg-white/95 shadow-lg flex items-center justify-center">
-      <svg width="24" height="24" viewBox="0 0 40 40">
-        <circle cx="20" cy="20" r="16" fill="none" stroke="rgba(27,30,28,.14)" strokeWidth={1} />
-        <path d="M20 7l4 9-4-2.6L16 16z" fill="#047857" />
-        <text x="20" y="33" textAnchor="middle" fontFamily="var(--font-montserrat), system-ui, sans-serif" fontSize="8" fontWeight="600" fill="#83978c">N</text>
+    <span className="w-11 h-full flex items-center justify-center" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 40 40" className="shrink-0">
+        <circle cx="20" cy="20" r="16" fill="none" stroke="rgba(27,30,28,.35)" strokeWidth={1.2} />
+        <path d="M20 7l4 9-4-2.6L16 16z" fill="#1b1e1c" />
+        <text x="20" y="33" textAnchor="middle" fontFamily="var(--font-montserrat), system-ui, sans-serif" fontSize="8" fontWeight="600" fill="#5c6660">N</text>
       </svg>
-    </div>
+    </span>
   );
 }
 
@@ -1859,13 +1888,19 @@ function UnitDotMarker({
           style={{ backgroundColor: color }}
         />
       ) : (
+        // Selección ≠ disponibilidad: el pin elegido va oscuro y el resto
+        // blanco; el estado (o el color cargado a mano) es solo el punto.
         <motion.div
           layout
           transition={{ type: 'spring', stiffness: 350, damping: 28 }}
-          className="flex flex-col items-center rounded-2xl text-white shadow-lg border-2 border-white overflow-hidden"
-          style={{ backgroundColor: color }}
+          className={`flex flex-col items-center rounded-2xl overflow-hidden transition-colors ${
+            isSelected
+              ? 'bg-[#1b1e1c] text-white border-2 border-white shadow-[0_4px_14px_rgba(0,0,0,.28)]'
+              : 'bg-white text-gray-900 border-2 border-white shadow-lg'
+          }`}
         >
-          <motion.div layout="position" className="flex items-center px-2 py-1 text-[11px] font-bold whitespace-nowrap">
+          <motion.div layout="position" className="flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-bold whitespace-nowrap">
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
             {unit.name}
           </motion.div>
           <AnimatePresence>
@@ -1875,7 +1910,7 @@ function UnitDotMarker({
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
-                className="px-2 pb-1.5 text-[10px] font-medium text-white/90 whitespace-nowrap"
+                className={`px-2.5 pb-1.5 text-[10.5px] font-medium whitespace-nowrap ${isSelected ? 'text-white/85' : 'text-gray-600'}`}
               >
                 {!unitIsLand && unit.modelName ? `${unit.modelName} · ` : ''}{unit.totalArea}m²
               </motion.div>
@@ -1887,37 +1922,19 @@ function UnitDotMarker({
   );
 }
 
-// ── Spec row ────────────────────────────────────────────────────
-function SpecRow({ icon, label }: { icon: string; label: string }) {
-  const icons: Record<string, React.ReactNode> = {
-    'area-total': <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" /></svg>,
-    'area-inner': <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" /></svg>,
-    balcony: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M8.25 21v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21m0 0h4.5V3.545M12.75 21h7.5V10.75M2.25 21h1.5m18 0h-18M2.25 9l4.5-1.636M18.75 3l-1.5.545m0 6.205l3 1m1.5.5l-1.5-.5M6.75 7.364V3h-3v18m3-13.636l10.5-3.819" /></svg>,
-    external: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6z" /></svg>,
-    bed: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M3 18v-6.5A1.5 1.5 0 0 1 4.5 10h15a1.5 1.5 0 0 1 1.5 1.5V18M3 18h18M3 18v2m18-2v2M5 10V7a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1v3m1 0V7a1 1 0 0 1 1-1H18a1 1 0 0 1 1 1v3" /></svg>,
-    bath: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h18v2.5A4.5 4.5 0 0 1 16.5 19h-9A4.5 4.5 0 0 1 3 14.5V12zM5.5 12V6.5a2 2 0 0 1 3.6-1.2M7 19l-1 2m11-2 1 2" /></svg>,
-    garage: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 16.5h15M6 16.5V19m12-2.5V19M4.5 16.5l1.6-5.1A2 2 0 0 1 8 10h8a2 2 0 0 1 1.9 1.4l1.6 5.1M8 14h.01M16 14h.01" /></svg>,
-    extra: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M4 20h16M6 20V8h5v12M13 20V4h5v16" /></svg>,
-    orientation: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 21s7-5.7 7-11a7 7 0 1 0-14 0c0 5.3 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>,
-  };
-
-  return (
-    <div className="flex items-center gap-2.5">
-      <span className="text-gray-400 flex-shrink-0">{icons[icon] || null}</span>
-      <span className="text-sm text-gray-600">{label}</span>
-    </div>
-  );
-}
-
-function ContactBtn({ title, children, onClick }: { title: string; children: React.ReactNode; onClick?: () => void }) {
-  return (
-    <button
-      title={title}
-      aria-label={title}
-      onClick={onClick}
-      className="w-10 h-10 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
-    >
-      {children}
-    </button>
-  );
-}
+// ── Íconos de las características (los de la propuesta, a 15 px) ──
+type FeatureIcon = 'area' | 'bed' | 'bath' | 'garage' | 'orientation' | 'lot' | 'balcony' | 'external' | 'extra';
+const featureSvg = (d: React.ReactNode) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">{d}</svg>
+);
+const FEATURE_ICONS: Record<FeatureIcon, React.ReactNode> = {
+  area: featureSvg(<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />),
+  bed: featureSvg(<path d="M3 18v-7h18v7M3 14h18M6 11V7h12v4" />),
+  bath: featureSvg(<path d="M4 12h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM6 12V5a2 2 0 0 1 4 0" />),
+  garage: featureSvg(<path d="M5 16h14M6 16l1.5-5h9L18 16M7 16v2M17 16v2" />),
+  orientation: featureSvg(<><circle cx="12" cy="12" r="9" /><path d="M14.5 9.5l-1.5 4-4 1.5 1.5-4z" /></>),
+  lot: featureSvg(<path d="M3 20h18M5 20V9l7-5 7 5v11" />),
+  balcony: featureSvg(<path d="M4 20h16M5 20v-6h14v6M9 14v6M15 14v6M8 14V5h8v9" />),
+  external: featureSvg(<path d="M12 21v-6M8 15h8l-4-11zM4 21h16" />),
+  extra: featureSvg(<path d="M4 20h16M6 20V8h5v12M13 20V4h5v16" />),
+};
