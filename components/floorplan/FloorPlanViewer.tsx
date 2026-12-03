@@ -740,6 +740,14 @@ export default function FloorPlanViewer({
   // "Recorrer en 3D" solo si la unidad tiene algo que recorrer; si no, se
   // promete lo que no hay.
   const selHas3d = !!selectedUnit && !!(selectedUnit.tourData?.nodes?.length || selectedUnit.tourImageUrl || selectedUnit.floorPlan3dUrl || selectedUnit.plan3dUrl);
+  const enterOnPlan = {
+    label: selectedSold ? t('plano.verLaUnidad') : t('plano.ingresarUnidad'),
+    onClick: handleEnterUnit,
+  };
+  // ¿La unidad elegida ya muestra su etiqueta (pill) en el plano de escritorio?
+  // Ahí el atajo va pegado a la etiqueta; si no, junto a su marca.
+  const selectedDot = selectedUnit ? floor?.unitDots.find(d => d.unitId === selectedUnit.id) : undefined;
+  const selectedHasPill = layers.etiquetas && !!selectedDot;
   const nextPanelLabel = nextAvailableUnit
     ? [
         nextAvailableUnit.name,
@@ -1390,6 +1398,8 @@ export default function FloorPlanViewer({
                       // esta tarjeta queda solo para unidades sin etiqueta cargada.
                       const dotForUnit = floor.unitDots.find(d => d.unitId === hu.id);
                       if (layers.etiquetas && dotForUnit && dotForUnit.style !== 'dot') return null;
+                      // La elegida ya muestra su tarjeta (con la franja para ingresar).
+                      if (hu.id === selectedUnit?.id) return null;
                       const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length;
                       const cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
                       return (
@@ -1452,11 +1462,35 @@ export default function FloorPlanViewer({
                               isHovered={hoveredUnit === dot.unitId}
                               onHoverChange={hovered => setHoveredUnit(hovered ? dot.unitId : null)}
                               unitIsLand={unitIsLand}
+                              enter={enterOnPlan}
                             />
                           );
                         })}
                       </motion.div>
                     )}
+
+                    {/* Escritorio: si la unidad elegida no tiene etiqueta a la
+                        vista (sin pin cargado o capa de etiquetas apagada),
+                        su tarjeta con la franja para ingresar va sobre la marca. */}
+                    <AnimatePresence>
+                      {selectedUnit && selectedUnit.floor === activeFloor && !selectedHasPill && (() => {
+                        const at = unitMarkPoint(selectedUnit);
+                        if (!at) return null;
+                        return (
+                          <motion.div
+                            key={`enter-${selectedUnit.id}`}
+                            initial={{ opacity: 0, scale: 0.92, x: '-50%', y: '-50%' }}
+                            animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
+                            exit={{ opacity: 0, scale: 0.92, x: '-50%', y: '-50%' }}
+                            transition={{ duration: 0.18, ease: 'easeOut' }}
+                            className="hidden wide:block absolute z-30 pointer-events-auto"
+                            style={{ left: `${at.x}%`, top: `${at.y}%` }}
+                          >
+                            <SelectedUnitCard unit={selectedUnit} color={unitMarkColor(selectedUnit)} unitIsLand={unitIsLand} enter={enterOnPlan} />
+                          </motion.div>
+                        );
+                      })()}
+                    </AnimatePresence>
 
                     {/* Mobile: cada unidad marcada en el plano — su silueta
                         pintada por estado y el número encima, sin pines (las
@@ -1846,7 +1880,7 @@ function CompassBadge() {
 const NEUTRAL_DOT_COLOR = '#4c5f54';
 
 function UnitDotMarker({
-  dot, unit, isSelected, onSelect, showStatus, dimmed, isHovered, onHoverChange, unitIsLand,
+  dot, unit, isSelected, onSelect, showStatus, dimmed, isHovered, onHoverChange, unitIsLand, enter,
 }: {
   dot: { x: number; y: number; color?: string; style?: 'pill' | 'dot' };
   unit: Unit;
@@ -1857,6 +1891,8 @@ function UnitDotMarker({
   isHovered: boolean;
   onHoverChange: (hovered: boolean) => void;
   unitIsLand: boolean;
+  /** Atajo para entrar a la unidad desde la propia etiqueta (solo la elegida). */
+  enter?: { label: string; onClick: () => void };
 }) {
   const t = useT();
   const color = dot.color || (showStatus ? getStatusColor(unit.status) : NEUTRAL_DOT_COLOR);
@@ -1865,60 +1901,134 @@ function UnitDotMarker({
   // así hover/selección apuntan siempre al mismo elemento, sin ambigüedad
   // sobre a qué unidad pertenece la info.
   const expanded = !esPunto && (isSelected || isHovered);
+  const hoverProps = {
+    onMouseEnter: () => onHoverChange(true),
+    onMouseLeave: () => onHoverChange(false),
+    onFocus: () => onHoverChange(true),
+    onBlur: () => onHoverChange(false),
+  };
   return (
-    <motion.button
+    <motion.div
       variants={{
         hidden: { opacity: 0, scale: 0 },
-        visible: { opacity: dimmed ? 0.35 : 1, scale: 1, transition: { type: 'spring', stiffness: 300, damping: 20 } }
+        visible: { opacity: dimmed && !isSelected ? 0.35 : 1, scale: 1, transition: { type: 'spring', stiffness: 300, damping: 20 } }
       }}
       // La seleccionada encima de todas: al expandirse tapaba (y le robaba
       // los toques) a las vecinas, que quedaban arriba por orden del DOM.
-      className={`absolute group pointer-events-auto ${isSelected ? 'z-30' : expanded ? 'z-20' : 'z-10'}`}
+      className={`absolute pointer-events-auto ${isSelected ? 'z-30' : expanded ? 'z-20' : 'z-10'}`}
       style={{ left: `${dot.x}%`, top: `${dot.y}%`, transform: 'translate(-50%, -50%)' }}
-      onClick={() => onSelect(unit)}
-      onMouseEnter={() => onHoverChange(true)}
-      onMouseLeave={() => onHoverChange(false)}
-      onFocus={() => onHoverChange(true)}
-      onBlur={() => onHoverChange(false)}
-      aria-label={t('plano.seleccionar', { nombre: unit.name })}
     >
       {esPunto ? (
-        <div
-          className={`w-4 h-4 rounded-full shadow-lg transition-all duration-200 border-2 border-white ${isSelected ? 'scale-125' : 'hover:scale-110'}`}
-          style={{ backgroundColor: color }}
-        />
-      ) : (
-        // Selección ≠ disponibilidad: el pin elegido va oscuro y el resto
-        // blanco; el estado (o el color cargado a mano) es solo el punto.
-        <motion.div
-          layout
-          transition={{ type: 'spring', stiffness: 350, damping: 28 }}
-          className={`flex flex-col items-center rounded-2xl overflow-hidden transition-colors ${
-            isSelected
-              ? 'bg-[#1b1e1c] text-white border-2 border-white shadow-[0_4px_14px_rgba(0,0,0,.28)]'
-              : 'bg-white text-gray-900 border-2 border-white shadow-lg'
-          }`}
-        >
-          <motion.div layout="position" className="flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-bold whitespace-nowrap">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
-            {unit.name}
-          </motion.div>
+        <>
+          <button type="button" className="block" onClick={() => onSelect(unit)} {...hoverProps} aria-label={t('plano.seleccionar', { nombre: unit.name })}>
+            <div
+              className={`w-4 h-4 rounded-full shadow-lg transition-all duration-200 border-2 border-white ${isSelected ? 'scale-125' : 'hover:scale-110'}`}
+              style={{ backgroundColor: color }}
+            />
+          </button>
+          {/* Con punto no hay etiqueta que agrandar: la tarjeta sale abajo. */}
           <AnimatePresence>
-            {expanded && (
+            {isSelected && enter && (
               <motion.div
-                key="details"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className={`px-2.5 pb-1.5 text-[10.5px] font-medium whitespace-nowrap ${isSelected ? 'text-white/85' : 'text-gray-600'}`}
+                key="card"
+                initial={{ opacity: 0, y: -4, x: '-50%' }}
+                animate={{ opacity: 1, y: 0, x: '-50%' }}
+                exit={{ opacity: 0, y: -4, x: '-50%' }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="absolute top-full left-1/2 mt-2"
               >
-                {!unitIsLand && unit.modelName ? `${unit.modelName} · ` : ''}{unit.totalArea}m²
+                <SelectedUnitCard unit={unit} color={color} unitIsLand={unitIsLand} enter={enter} />
               </motion.div>
             )}
           </AnimatePresence>
+        </>
+      ) : (
+        // Selección ≠ disponibilidad: el pin elegido va oscuro y el resto
+        // blanco; el estado (o el color cargado a mano) es solo el punto.
+        // La elegida suma abajo la franja para ingresar: una sola pieza.
+        <motion.div
+          layout
+          transition={{ type: 'spring', stiffness: 350, damping: 28 }}
+          className={`flex flex-col items-stretch rounded-2xl overflow-hidden transition-colors ${
+            isSelected
+              ? 'bg-[#1b1e1c] text-white border-2 border-white shadow-[0_6px_20px_rgba(0,0,0,.3)]'
+              : 'bg-white text-gray-900 border-2 border-white shadow-lg'
+          }`}
+        >
+          <button
+            type="button"
+            className="flex flex-col items-center"
+            onClick={() => onSelect(unit)}
+            {...hoverProps}
+            aria-label={t('plano.seleccionar', { nombre: unit.name })}
+          >
+            <motion.span layout="position" className="flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-bold whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
+              {unit.name}
+            </motion.span>
+            <AnimatePresence initial={false}>
+              {expanded && (
+                <motion.span
+                  key="details"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className={`block px-2.5 pb-1.5 text-[10.5px] font-medium whitespace-nowrap ${isSelected ? 'text-white/85' : 'text-gray-600'}`}
+                >
+                  {!unitIsLand && unit.modelName ? `${unit.modelName} · ` : ''}{unit.totalArea}m²
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </button>
+          <AnimatePresence initial={false}>
+            {isSelected && enter && <EnterStrip key="enter" label={enter.label} onClick={enter.onClick} />}
+          </AnimatePresence>
         </motion.div>
       )}
+    </motion.div>
+  );
+}
+
+/** Franja inferior de la etiqueta elegida: entra a la unidad sin ir hasta
+ *  el botón del panel lateral. */
+function EnterStrip({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <motion.button
+      type="button"
+      onClick={e => { e.stopPropagation(); onClick(); }}
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+      className="group/enter block w-full overflow-hidden bg-[var(--theme-accent-strong)] text-[var(--theme-text-on-accent-strong)] transition-[filter] hover:brightness-110"
+    >
+      <span className="flex items-center justify-center gap-1 px-3 py-[7px] text-[11.5px] font-semibold whitespace-nowrap">
+        {label}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true" className="transition-transform group-hover/enter:translate-x-0.5"><path d="M9 6l6 6-6 6" /></svg>
+      </span>
     </motion.button>
+  );
+}
+
+/** La etiqueta de la unidad elegida, ya agrandada, para cuando no hay pin
+ *  que agrandar (pin tipo punto, sin pin o etiquetas apagadas). */
+function SelectedUnitCard({ unit, color, unitIsLand, enter }: {
+  unit: Unit;
+  color: string;
+  unitIsLand: boolean;
+  enter: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="flex flex-col items-stretch rounded-2xl overflow-hidden bg-[#1b1e1c] text-white border-2 border-white shadow-[0_6px_20px_rgba(0,0,0,.3)]">
+      <span className="flex items-center justify-center gap-1.5 px-2.5 pt-1 text-[11.5px] font-bold whitespace-nowrap">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
+        {unit.name}
+      </span>
+      <span className="block text-center px-2.5 pb-1.5 text-[10.5px] font-medium whitespace-nowrap text-white/85">
+        {!unitIsLand && unit.modelName ? `${unit.modelName} · ` : ''}{unit.totalArea}m²
+      </span>
+      <EnterStrip label={enter.label} onClick={enter.onClick} />
+    </div>
   );
 }
 
