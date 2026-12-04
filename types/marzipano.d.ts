@@ -35,6 +35,9 @@ declare module 'marzipano' {
     startMovement(movement: Autorotate): void;
     stopMovement(): void;
     destroy(): void;
+    /** 'viewChange' sale cada vez que se mueve la cámara de la escena actual (y al cambiar de escena). */
+    addEventListener(event: 'viewChange' | 'sceneChange', listener: () => void): void;
+    removeEventListener(event: 'viewChange' | 'sceneChange', listener: () => void): void;
     scene(): Scene | null;
     view(): RectilinearView | null;
   }

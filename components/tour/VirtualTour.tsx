@@ -1,7 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TourData } from '@/types';
+import type { MiniMapModel } from '@/lib/tour-minimap';
+import TourStepper from './TourStepper';
+import TourMiniMap from './TourMiniMap';
 import type { Scene, Viewer } from 'marzipano';
 import type { SunAzimuths } from '@/lib/sun-position';
 import { useT } from '@/lib/i18n/client';
@@ -21,11 +24,17 @@ interface VirtualTourProps {
   /** Grados desde el norte real hacia donde apunta yaw=0 del nodo inicial — sin esto no hay indicador de sol (ver TourOrientationControl) */
   orientationDegrees?: number;
   sunAzimuths?: SunAzimuths | null;
+  /** Plano de ubicación chico (ver lib/tour-minimap) — sin esto no hay minimapa. */
+  miniMap?: MiniMapModel | null;
+  /** Avisa el yaw (radianes) cada vez que se mueve la cámara — para que el admin calibre la dirección de una vista. */
+  onYawChange?: (yaw: number) => void;
+  /** Botón de pantalla completa, arriba a la derecha. */
+  fullscreen?: { active: boolean; onToggle: (next: boolean) => void };
 }
 
 const NOTE_HIDE_MS = 5000;
 
-export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths }: VirtualTourProps) {
+export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen }: VirtualTourProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<ReturnType<typeof Object> | null>(null);
   const scenesRef = useRef<Record<string, Scene>>({});
@@ -57,6 +66,11 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
     return () => clearTimeout(timer);
   }, [noteVisible, currentNodeId]);
 
+  // Quien necesita seguir la cámara (cono del minimapa, indicador de sol,
+  // calibración del admin) se suscribe acá: se avisa solo cuando Marzipano
+  // dice que la vista cambió, en vez de leerla en cada frame.
+  const yawListenersRef = useRef(new Set<(yaw: number) => void>());
+
   useEffect(() => {
     let viewer: Viewer | null = null;
 
@@ -70,6 +84,13 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           controls: {
             mouseViewMode: 'drag',
           },
+        });
+        // 'viewChange' también sale al cambiar de escena (con la vista nueva).
+        const created = viewer;
+        created.addEventListener('viewChange', () => {
+          const yaw = created.view()?.yaw();
+          if (yaw == null) return;
+          yawListenersRef.current.forEach(listener => listener(yaw));
         });
 
         const geometry = new Marzipano.EquirectGeometry([{ width: 4096 }]);
@@ -256,11 +277,21 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
   // respecto al norte real, sunAzimuths de dónde salen/se ponen el sol ese
   // día; la resta de ambos contra el yaw actual da el ángulo relativo a
   // "lo que tenés justo enfrente" en este momento.
+  /** Suscribe a los cambios de yaw (radianes); avisa enseguida el actual si ya hay vista. */
+  const subscribeYaw = useCallback((listener: (yaw: number) => void) => {
+    const listeners = yawListenersRef.current;
+    listeners.add(listener);
+    const yaw = viewerRef.current?.view?.()?.yaw();
+    if (yaw != null) listener(yaw);
+    return () => { listeners.delete(listener); };
+  }, []);
+
   useEffect(() => {
-    if (!sunAzimuths || orientationDegrees == null) return;
+    // Los marcadores se dibujan recién cuando terminó de cargar: ahí se
+    // suscribe (y recibe enseguida la vista actual).
+    if (!sunAzimuths || orientationDegrees == null || isLoading) return;
     const RAD = Math.PI / 180;
     const DIAL_RADIUS = 26;
-    let rafId: number;
 
     const place = (el: HTMLDivElement | null, azimuth: number, centerBearing: number) => {
       if (!el) return;
@@ -275,19 +306,22 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
       el.style.opacity = relative > 90 && relative < 270 ? '0.35' : '1';
     };
 
-    const tick = () => {
-      const view = viewerRef.current?.view?.();
-      if (view) {
-        const yawDeg = (view.yaw() * 180) / Math.PI;
-        const centerBearing = ((orientationDegrees + yawDeg) % 360 + 360) % 360;
-        place(sunriseMarkerRef.current, sunAzimuths.sunriseAzimuth, centerBearing);
-        place(sunsetMarkerRef.current, sunAzimuths.sunsetAzimuth, centerBearing);
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [sunAzimuths, orientationDegrees]);
+    return subscribeYaw(yaw => {
+      const yawDeg = (yaw * 180) / Math.PI;
+      const centerBearing = ((orientationDegrees + yawDeg) % 360 + 360) % 360;
+      place(sunriseMarkerRef.current, sunAzimuths.sunriseAzimuth, centerBearing);
+      place(sunsetMarkerRef.current, sunAzimuths.sunsetAzimuth, centerBearing);
+    });
+  }, [sunAzimuths, orientationDegrees, isLoading, subscribeYaw]);
+
+  // La calibración del admin recibe el yaw por callback (siempre el último que le pasaron).
+  const onYawChangeRef = useRef(onYawChange);
+  useEffect(() => { onYawChangeRef.current = onYawChange; });
+  const wantsYaw = !!onYawChange;
+  useEffect(() => {
+    if (!wantsYaw) return;
+    return subscribeYaw(yaw => onYawChangeRef.current?.(yaw));
+  }, [wantsYaw, subscribeYaw]);
 
   const showNodeNav = !hideNodeNav && !!tourData && tourData.nodes.length > 1 && !isLoading && !error;
   // Fila de ambientes del celular: el elegido queda centrado a la vista.
@@ -306,8 +340,36 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
     }
   };
 
+  const renderFullscreenButton = (size: string) => {
+    if (!fullscreen) return null;
+    const label = t(fullscreen.active ? 'unidad.tour.salirPantallaCompleta' : 'unidad.tour.pantallaCompleta');
+    return (
+      <button
+        type="button"
+        onClick={() => fullscreen.onToggle(!fullscreen.active)}
+        title={label}
+        aria-label={label}
+        className={`${size} pointer-events-auto shrink-0 rounded-xl bg-[rgba(40,40,38,0.66)] hover:bg-[rgba(40,40,38,0.85)] backdrop-blur-md text-white shadow-lg flex items-center justify-center transition-colors`}
+      >
+        <svg className="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+          {fullscreen.active
+            ? <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            : <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />}
+        </svg>
+      </button>
+    );
+  };
+
+  const showMiniMap = !!miniMap && !!tourData && tourData.nodes.length > 0 && !isLoading && !error;
+  // Con minimapa, la fila de nombres se reemplaza por la barra de pasos
+  // (flechas + puntos por planta y ambiente), arriba también en el celular.
+  const showStepper = showNodeNav && !!miniMap;
+  const showChips = showNodeNav && !showStepper;
+  const bottomOffset = showStepper ? 'bottom-[4.25rem]' : showChips ? 'bottom-16' : 'bottom-2.5';
+
   return (
-    <div className="relative w-full h-full">
+    // container-type: el minimapa limita el alto del plano a una fracción del visor (cqh).
+    <div className="relative w-full h-full [container-type:size]">
       {/* Marzipano container */}
       <div ref={containerRef} className="pano-container w-full h-full absolute inset-0" />
 
@@ -315,7 +377,39 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
       {/* En el celular, una sola fila abajo que se desliza de costado: en
           varios renglones arriba, con 5–6 ambientes tapaba media imagen.
           Desde md, como siempre: arriba y en los renglones que hagan falta. */}
-      {showNodeNav && (
+      {/* Desde md: barra de pasos arriba al centro y pantalla completa a la
+          derecha, centrada con ella (grilla de 3 columnas). En el celular: la
+          barra abajo a lo ancho, y arriba el plano (izquierda) y pantalla
+          completa (derecha). */}
+      {showStepper ? (
+        <>
+        <div className="absolute z-20 bottom-2.5 inset-x-2.5 md:bottom-auto md:top-6 md:inset-x-6 flex md:grid md:grid-cols-[1fr_auto_1fr] items-stretch gap-2 pointer-events-none">
+          <span aria-hidden="true" className="hidden md:block" />
+          <TourStepper
+            model={miniMap}
+            nodes={tourData.nodes}
+            currentNodeId={currentNodeId}
+            onGo={goToNode}
+            className="flex-1 md:flex-none min-w-0 pointer-events-auto"
+          />
+          {fullscreen && (
+            <div className="hidden md:flex justify-end items-center">
+              {renderFullscreenButton('w-11 h-11')}
+            </div>
+          )}
+        </div>
+        {fullscreen && (
+          <div className="md:hidden absolute z-30 top-2.5 right-2.5 flex">
+            {renderFullscreenButton('w-10 h-10')}
+          </div>
+        )}
+        </>
+      ) : fullscreen && (
+        <div className="absolute z-30 top-2.5 right-2.5 md:top-6 md:right-6 flex">
+          {renderFullscreenButton('w-10 h-10 md:w-11 md:h-11')}
+        </div>
+      )}
+      {showChips && (
         <div className="absolute z-20 inset-x-0 bottom-2.5 px-2.5 flex justify-center md:inset-x-auto md:bottom-auto md:top-6 md:left-1/2 md:-translate-x-1/2 md:px-0">
           <div
             ref={nodeNavRef}
@@ -344,7 +438,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
       {!isLoading && !error && currentNote && (
         <div
           className={`absolute left-1/2 -translate-x-1/2 z-10 max-w-[min(90vw,420px)] px-4 py-2.5 rounded-xl bg-gray-900/70 backdrop-blur-sm border border-white/10 shadow-lg text-center text-sm text-white/90 transition-opacity duration-500 pointer-events-none ${
-            showNodeNav ? 'top-6 md:top-24' : 'top-6'
+            showStepper ? 'top-16 md:top-28' : showChips ? 'top-6 md:top-24' : 'top-6'
           } ${noteVisible ? 'opacity-100' : 'opacity-0'}`}
         >
           {currentNote}
@@ -374,7 +468,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
 
       {/* Indicador de sol — hacia dónde salió y se pone el sol hoy, relativo a hacia dónde estás mirando ahora */}
       {!isLoading && !error && sunAzimuths && orientationDegrees != null && (
-        <div className={`absolute left-6 z-20 flex flex-col items-center gap-1.5 ${showNodeNav ? 'bottom-16 md:bottom-6' : 'bottom-6'}`}>
+        <div className={`absolute z-20 flex flex-col items-center gap-1.5 ${showMiniMap ? 'right-2.5 md:right-6' : 'left-6'} ${showNodeNav ? `${bottomOffset} md:bottom-6` : 'bottom-6'}`}>
           <div className="relative w-16 h-16 rounded-full bg-gray-900/50 backdrop-blur-sm border border-white/10">
             <div
               ref={sunriseMarkerRef}
@@ -394,6 +488,18 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           </div>
           <span className="text-[10px] text-white/50 font-medium tracking-wide uppercase">{t('resto.tour.sol')}</span>
         </div>
+      )}
+
+      {/* Plano de ubicación chico, abajo a la izquierda (en el celular, arriba
+          a la izquierda —abajo va la barra de pasos— y arrancando minimizado). */}
+      {showMiniMap && (
+        <TourMiniMap
+          model={miniMap}
+          currentNodeId={currentNodeId}
+          onGo={goToNode}
+          subscribeYaw={subscribeYaw}
+          className={`absolute left-2.5 md:left-6 ${showStepper ? 'top-2.5 md:top-auto' : bottomOffset} md:bottom-6`}
+        />
       )}
 
       {/* Sin botones de zoom ni cartel de ayuda: se acerca con la rueda o

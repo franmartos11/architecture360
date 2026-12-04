@@ -1068,31 +1068,7 @@ export default function UnitViewer({
               </>
             )}
           </div>
-        </div>        {/* Right tab selector (hidden below md — redundant with the sidebar's own
-             tab row while the sidebar renders as a full overlay drawer; from md up
-             the sidebar sits in-flow and this floating strip has room of its own).
-             Solo cubre los tabs de material visual (TABS); en Amenities/Ubicación
-             no representa nada seleccionable y flotaba tapando el contenido. */}
-        {!tabActive('amenities') && !tabActive('ubicacion') && (
-        <div className="hidden md:flex absolute right-4 top-20 z-20 flex-col gap-2">
-          {visibleTabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              title={t(tab.labelKey)}
-              aria-label={t(tab.labelKey)}
-              aria-current={activeTab === tab.id ? 'true' : undefined}
-              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-150 shadow ${
-                activeTab === tab.id
-                  ? 'bg-gray-900 text-white shadow-lg'
-                  : 'bg-white text-gray-400 hover:text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              {tab.icon}
-            </button>
-          ))}
         </div>
-        )}
 
         {/* Viewer area — on mobile pad top (top bar) and bottom (bottom nav) */}
         <div className="absolute inset-0 md:top-0 top-[61px] md:bottom-0 bottom-[64px] overflow-hidden">

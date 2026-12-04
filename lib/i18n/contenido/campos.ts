@@ -85,6 +85,7 @@ export function recorrerTraducibles(p: Project, visitar: Visitar): void {
       const ctx = `Recorrido ${donde} · ${n.name || 'Escena'}`;
       campo(n, 'name', `${base}:name`, 'recorridos', `${ctx} · Nombre`);
       campo(n, 'note', `${base}:note`, 'recorridos', `${ctx} · Cartel`);
+      campo(n, 'viewLabel', `${base}:viewLabel`, 'recorridos', `${ctx} · Nombre de la vista`);
       lista<NonNullable<typeof n.linkHotspots>[number]>(n.linkHotspots).forEach((h, i) =>
         campo(objeto<typeof h>(h), 'label', `${base}:link:${i}:label`, 'recorridos', `${ctx} · Flecha ${i + 1}`));
       lista<NonNullable<typeof n.infoHotspots>[number]>(n.infoHotspots).forEach((h, i) => {

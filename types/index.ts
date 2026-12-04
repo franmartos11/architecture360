@@ -65,6 +65,29 @@ export interface TourNode {
   infoHotspots?: TourInfoHotspot[];
   /** Cartel corto opcional que aparece en el visor público al entrar a este ambiente. */
   note?: string;
+  /**
+   * Ambiente al que pertenece esta vista cuando es una vista EXTRA del
+   * ambiente (ej. el living visto desde el sillón). La vista principal se
+   * sigue vinculando como siempre, con Room.tourNodeId.
+   */
+  roomId?: string;
+  /** Planta de ese ambiente: 'base' (planta baja/única) o el UnitLevel.id. */
+  roomLevel?: string;
+  /** Nombre corto de la vista dentro de su ambiente, ej. "Mesa" o "Sillón". */
+  viewLabel?: string;
+  /**
+   * Dónde se sacó la panorámica sobre el plano de ambientes de su planta
+   * (% como los polígonos) y hacia dónde apunta yaw = 0 en ese plano
+   * (grados en sentido horario desde "arriba" del plano). Lo usa el
+   * minimapa del visor para el punto y el cono de dirección.
+   */
+  planPoint?: TourPlanPoint;
+}
+
+export interface TourPlanPoint {
+  x: number;
+  y: number;
+  heading?: number;
 }
 
 export interface TourData {
