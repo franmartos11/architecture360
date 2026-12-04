@@ -16,6 +16,8 @@ export interface ProjectNavInfo {
   projectLocation?: string;
   /** El propósito del proyecto captura leads — si no, no hay "Contactar". */
   showLeads: boolean;
+  /** El sitio tiene el chat con el asistente — en la ficha del celular reemplaza al botón de WhatsApp. */
+  hasChat?: boolean;
   /** PDF del brief del proyecto — si hay, el menú ofrece "Descargar brief". */
   briefUrl?: string;
   /** Unidades disponibles — solo cuando el proyecto muestra estado de venta. */

@@ -8,6 +8,8 @@ import { AnimatePresence } from 'framer-motion';
 import { TransitionLink } from '@/components/ui/TransitionUtils';
 import ShareMenu from '@/components/ui/ShareMenu';
 import { useProjectContacto } from '@/lib/project-contacto-context';
+import { useProjectNav } from '@/lib/project-nav-context';
+import BotonAbrirChat from '@/components/chat/BotonAbrirChat';
 import { formatPrice, getStatusColor, getStatusLabel, cocheraLabel } from '@/lib/units';
 import type { Amenity, Unit, UnitViewTab } from '@/types';
 import { useCalculatorSettings } from '@/hooks/useCalculatorSettings';
@@ -90,6 +92,8 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
   const { locale } = useLocale();
   // Sin bot de WhatsApp conectado al proyecto no se ofrece WhatsApp.
   const whatsappNumber = useProjectContacto().whatsapp;
+  // Con el chat del sitio, ese lugar de la barra es del asistente.
+  const hasChat = !!useProjectNav()?.hasChat;
   const pisoTexto = (n: number) => (n === 0 ? t('unidad.plantaBaja') : t('unidad.pisoN', { n }));
 
   const price = showPrice && unit.price ? unit.price : undefined;
@@ -333,7 +337,9 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
             <span className="text-[17px] font-bold truncate tabular-nums">{price ? formatPrice(price, currency, locale) : title}</span>
             <span className="text-xs text-[#5B6472] truncate">{[typeLabel, `${unit.totalArea} m²`].filter(Boolean).join(' · ')}</span>
           </div>
-          {whatsappNumber && (
+          {hasChat ? (
+            <BotonAbrirChat className="m-btn m-btn--secondary !w-[52px] !px-0 shrink-0" />
+          ) : whatsappNumber && (
             <button
               type="button"
               onClick={() => onContact('whatsapp')}

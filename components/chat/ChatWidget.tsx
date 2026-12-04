@@ -10,6 +10,7 @@ import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import { useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
+import { useAbrirChat, useHayBotonChatEnPagina } from '@/lib/chat/abrir-chat';
 
 // Chat del sitio: el asistente del proyecto (el mismo cerebro del bot de
 // WhatsApp) en una burbuja. La charla vive en el servidor; el navegador solo
@@ -154,6 +155,10 @@ export default function ChatWidget({
     }
     setTimeout(() => campo.current?.focus(), 0);
   };
+  // Si la página tiene su propio botón del chat (la barra fija de la ficha en
+  // el celular), abre desde ahí y la burbuja flotante no se muestra.
+  useAbrirChat(abrir);
+  const botonEnPagina = useHayBotonChatEnPagina();
 
   const enviar = async (mensaje: string, reintento = false) => {
     const limpio = mensaje.trim().slice(0, MAX_MENSAJE);
@@ -228,6 +233,7 @@ export default function ChatWidget({
   };
 
   if (!abierto) {
+    if (botonEnPagina) return null;
     return (
       <button
         type="button"

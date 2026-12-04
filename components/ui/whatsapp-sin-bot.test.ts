@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement, type ReactNode } from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, renderHook } from '@testing-library/react';
 
 vi.mock('next/image', () => ({
   default: ({ alt }: { alt: string }) => createElement('span', { 'data-img': alt }),
@@ -14,6 +14,9 @@ vi.mock('@/components/ui/ShareMenu', () => ({ default: () => null }));
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import UnitMobileView from '@/components/unit/UnitMobileView';
 import { ProjectContactoProvider } from '@/lib/project-contacto-context';
+import { ProjectNavProvider } from '@/lib/project-nav-context';
+import { useAbrirChat, useHayBotonChatEnPagina } from '@/lib/chat/abrir-chat';
+import type { ProjectNavInfo } from '@/lib/project-nav';
 import type { Unit } from '@/types';
 
 // En el sitio público, sin bot de WhatsApp conectado (sin número en el
@@ -97,5 +100,25 @@ describe('WhatsApp en el sitio público solo con bot conectado', () => {
     cleanup();
     render(conNumero('5491144440000', barraMobile()));
     expect(screen.getByLabelText('Consultar por WhatsApp')).toBeTruthy();
+  });
+
+  it('barra de la unidad en mobile con el chat del sitio: el asistente en lugar de WhatsApp', () => {
+    pantalla(true);
+    const conChat = createElement(ProjectNavProvider, { value: { hasChat: true } as ProjectNavInfo }, barraMobile());
+    render(conNumero('5491144440000', conChat));
+    expect(screen.queryByLabelText('Consultar por WhatsApp')).toBeNull();
+    const boton = screen.getByRole('button', { name: 'Abrir chat' });
+    // Mientras está el botón, el chat no muestra su burbuja flotante.
+    expect(renderHook(() => useHayBotonChatEnPagina()).result.current).toBe(true);
+    // Tocado antes de que cargue el chat: abre apenas monta.
+    fireEvent.click(boton);
+    const abrir = vi.fn();
+    const chat = renderHook(() => useAbrirChat(abrir));
+    expect(abrir).toHaveBeenCalledTimes(1);
+    fireEvent.click(boton);
+    expect(abrir).toHaveBeenCalledTimes(2);
+    chat.unmount();
+    cleanup();
+    expect(renderHook(() => useHayBotonChatEnPagina()).result.current).toBe(false);
   });
 });
