@@ -762,6 +762,49 @@ html[data-nav-pending] [data-site-nav]::after {
 .lp-chev img { transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
 .lp-chev:hover img { transform: scale(1.08); }
 
+/* Hero Inmersivo (ProjectHero): al scrollear crece la foto, el nombre se
+   agranda y se desvanece, y se van la frase con los botones. Con
+   scroll-driven animations corre en el compositor, pegado al scroll: en el
+   celular, animarlo desde JS (framer-motion) llegaba un frame tarde y se
+   veía trabado. Sin soporte lo anima framer-motion. Los tramos son los de
+   antes: 0–1 = de que el hero toca el borde de arriba a que su final toca el
+   de abajo (`contain`). */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* inset 0: si no, la línea de tiempo descuenta el scroll-padding-top
+       de la página (88px, para el menú fijo) y los tramos quedan corridos. */
+    .lp-hero { view-timeline: --lp-hero block; view-timeline-inset: 0; }
+    .lp-hero-photo {
+      will-change: transform;
+      animation: lp-hero-photo linear both;
+      animation-timeline: --lp-hero;
+      animation-range: contain 10% contain 80%;
+    }
+    /* will-change: la máscara se escala sin volver a dibujarse en cada
+       frame (son letras enormes: el leve suavizado no se nota). */
+    .lp-hero-mask {
+      will-change: transform, opacity;
+      animation: lp-hero-mask-scale linear both, lp-hero-mask-fade linear both;
+      animation-timeline: --lp-hero, --lp-hero;
+      animation-range: contain 10% contain 70%, contain 45% contain 70%;
+    }
+    .lp-hero-tag {
+      animation: lp-hero-tag linear both;
+      animation-timeline: --lp-hero;
+      animation-range: contain 0% contain 15%;
+    }
+  }
+}
+@keyframes lp-hero-photo { from { transform: scale(1); } to { transform: scale(1.15); } }
+@keyframes lp-hero-mask-scale { from { transform: scale(1); } to { transform: scale(2.4); } }
+@keyframes lp-hero-mask-fade { from { opacity: 1; } to { opacity: 0; } }
+/* Invisibles, los botones no tienen que seguir atrapando toques sobre la foto. */
+@keyframes lp-hero-tag {
+  0% { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  95% { pointer-events: auto; }
+  100% { opacity: 0; transform: translateY(24px); pointer-events: none; }
+}
+
 /* ─── Personalidad de movimiento por web predefinida ──────────────
    Inmersiva conserva la base fluida de [data-reveal] + .lp-fill + .lp-chev.
    Comercial: entradas ágiles y cortas + elevación táctil en tarjetas.

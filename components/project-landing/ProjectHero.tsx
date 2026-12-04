@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, useId } from 'react';
+import { useLayoutEffect, useRef, useState, useId, useSyncExternalStore } from 'react';
 import Image, { getImageProps } from 'next/image';
 import { m, useScroll, useTransform, useReducedMotion, transform, type MotionValue } from 'framer-motion';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
@@ -101,6 +101,14 @@ function estimateFontSize(lines: string[]): number {
 // corre en JS, que para 6 valores es nada.
 function useRamp(v: MotionValue<number>, input: number[], output: number[]) {
   return useTransform(v, x => transform(x, input, output));
+}
+
+// ¿El navegador anima atado al scroll desde CSS (animation-timeline)? En el
+// servidor y en la hidratación, no: arranca con framer y pasa a CSS enseguida.
+const noSubscribe = () => () => {};
+const cssScrollSupported = () => typeof CSS !== 'undefined' && CSS.supports('animation-timeline: view()');
+function useCssScrollTimeline() {
+  return useSyncExternalStore(noSubscribe, cssScrollSupported, () => false);
 }
 
 /**
@@ -373,6 +381,12 @@ function InmersivaHero({ name, image, imageMobile, tagline, meta, primary, secon
   const tagY = useRamp(scrollYProgress, [0, 0.15], [0, 24]);
   // Invisibles, los botones no tienen que seguir atrapando clics sobre la foto.
   const tagPointer = useTransform(tagOpacity, o => (o < 0.05 ? 'none' : 'auto'));
+  // Con soporte, el movimiento lo hace el CSS (.lp-hero-* en globals.css) en
+  // el compositor; framer queda solo de respaldo (y para la vista previa del
+  // admin, que no scrollea la página). En el respaldo, will-change le da capa
+  // propia a cada pieza: se escalan sin volver a pintar la máscara ni la foto.
+  const cssScroll = useCssScrollTimeline() && !previewCompact;
+  const animated = !reduce && !cssScroll;
 
   const lineHeight = fontSize * 0.92;
   // Baseline del primer renglón: el bloque queda apenas por encima del centro
@@ -380,9 +394,9 @@ function InmersivaHero({ name, image, imageMobile, tagline, meta, primary, secon
   const firstBaseline = VB_H * 0.52 - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.34;
 
   return (
-    <header ref={ref} className={`relative ${previewCompact ? 'h-[660px]' : reduce ? 'h-[100svh]' : 'h-[230svh]'}`}>
+    <header ref={ref} className={`relative ${previewCompact ? 'h-[660px]' : reduce ? 'h-[100svh]' : 'h-[230svh] lp-hero'}`}>
       <div className={`${previewCompact ? 'relative h-full' : 'sticky top-0 h-[100svh]'} flex flex-col overflow-hidden bg-[var(--theme-bg)]`}>
-        <m.div className="absolute inset-0" style={reduce ? undefined : { scale: photoScale }}>
+        <m.div className={`absolute inset-0 lp-hero-photo ${animated ? 'will-change-transform' : ''}`} style={animated ? { scale: photoScale } : undefined}>
           <HeroFoto image={image} imageMobile={imageMobile} alt={t('sitio.hero.render', { nombre: name })} />
         </m.div>
 
@@ -397,8 +411,8 @@ function InmersivaHero({ name, image, imageMobile, tagline, meta, primary, secon
           viewBox={viewBox}
           preserveAspectRatio="xMidYMid meet"
           aria-hidden="true"
-          className="absolute inset-0 w-full h-full origin-[50%_52%] overflow-visible"
-          style={reduce ? undefined : { scale: maskScale, opacity: maskOpacity }}
+          className={`absolute inset-0 w-full h-full origin-[50%_52%] overflow-visible lp-hero-mask ${animated ? 'will-change-[transform,opacity]' : ''}`}
+          style={animated ? { scale: maskScale, opacity: maskOpacity } : undefined}
         >
           <defs>
             <mask id={maskId} maskUnits="userSpaceOnUse" {...BG_RECT}>
@@ -431,8 +445,8 @@ function InmersivaHero({ name, image, imageMobile, tagline, meta, primary, secon
             bajas (celular apaisado) los botones quedan a la izquierda, lejos
             de la burbuja, y cada píxel de alto es del nombre. */}
         <m.div
-          style={reduce ? undefined : { opacity: tagOpacity, y: tagY, pointerEvents: tagPointer }}
-          className="relative shrink-0 pt-4 pb-[76px] max-sm:pb-[112px] [@media(max-height:500px)]:pb-5"
+          style={animated ? { opacity: tagOpacity, y: tagY, pointerEvents: tagPointer } : undefined}
+          className="relative shrink-0 lp-hero-tag pt-4 pb-[76px] max-sm:pb-[112px] [@media(max-height:500px)]:pb-5"
         >
           {/* En el celular (max-sm), el diseño «Hero mobile»: bajada de 18px,
               «Ver disponibilidad» a todo el ancho y Tour 360° / brief como dos

@@ -109,8 +109,8 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
           clear
             ? 'bg-transparent border-transparent'
             : onHome
-              ? 'bg-[var(--theme-bg)]/[.86] backdrop-blur-[24px] backdrop-saturate-[1.6] border-[var(--theme-border)]'
-              : 'bg-[var(--theme-bg-alt)]/[.86] backdrop-blur-[24px] backdrop-saturate-[1.6] border-white/[.08]'
+              ? 'bg-[var(--theme-bg)]/[.86] max-sm:bg-[var(--theme-bg)]/[.97] backdrop-blur-[24px] backdrop-saturate-[1.6] max-sm:[backdrop-filter:none] border-[var(--theme-border)]'
+              : 'bg-[var(--theme-bg-alt)]/[.86] max-sm:bg-[var(--theme-bg-alt)]/[.97] backdrop-blur-[24px] backdrop-saturate-[1.6] max-sm:[backdrop-filter:none] border-white/[.08]'
         }`}
       />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
