@@ -78,7 +78,8 @@ export default function DownloadFichaButton({ projectSlug, unitDbId, unitName, v
 
   const className = variant === 'mobile'
     ? 'self-start inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl border border-[#D9DCE1] text-[15px] font-semibold aria-busy:opacity-70'
-    : 'w-full inline-flex items-center justify-center gap-2 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 font-medium hover:bg-gray-50 transition-colors aria-busy:opacity-70';
+    // Escritorio: el botón secundario del panel de la unidad (ver unit-panel-ui).
+    : 'w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-[9px] border border-[#CFC7BC] bg-white text-[#2B2A28] font-medium text-[13px] hover:bg-gray-50 transition-colors aria-busy:opacity-70';
   const iconClass = variant === 'mobile' ? 'w-5 h-5' : 'w-4 h-4';
   const loading = state === 'loading';
   const failed = state === 'error';

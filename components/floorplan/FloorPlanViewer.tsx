@@ -21,6 +21,7 @@ import Segmented from '@/components/ui/Segmented';
 import Popover from '@/components/ui/Popover';
 import { stagger } from '@/lib/motion';
 import { MobileSelectionCard, MobileUnitDetail, type MobileActions, type MobileSelectionSummary } from './MobileUnitPanels';
+import { PRIMARY_BTN, SECONDARY_BTN, FeatureGrid, statusInk, unitFeatures } from '@/components/unit/unit-panel-ui';
 import { AmenityPanel, SpotPanel, IncludesBlock, NextAvailableCard, AmenityMarkerIcon, AMENITY_COLOR, AMENITY_TEXT } from './FloorPlanPanels';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
@@ -45,9 +46,6 @@ const PLAN_PADDING = 'p-0 wide:p-8 wide:pt-16';
 // a montar, pero no hace falta volver a medir.
 const planRatioCache = new Map<string, number>();
 
-// Estado escrito (mobile): los colores de estado son para puntos y pines;
-// como texto chico sobre blanco no llegan al contraste mínimo.
-const STATUS_INK: Record<string, string> = { available: '#2E7D4F', reserved: '#A16207', sold: '#B91C1C' };
 // Leyenda del piso en mobile: "3 libres · 1 reservada".
 const STATUS_LEGEND_KEY = { available: 'plano.leyenda.libre', reserved: 'plano.leyenda.reservada', sold: 'plano.leyenda.vendida' } as const;
 const CATEGORY_LEGEND_KEY = { comercial: 'plano.leyenda.comerciales', cochera: 'plano.leyenda.cocheras' } as const;
@@ -90,8 +88,6 @@ function floorLayerVariants(reduced: boolean): Variants {
 // Primario: relleno con el acento "fuerte" del tema (texto claro, ≥4.5:1,
 // ver strongAccent en resolve-theme). Secundario: borde. Los dos de 40 px.
 // Terciario: link con flecha (ver el panel de la unidad).
-const PRIMARY_BTN = 'h-10 flex items-center justify-center gap-1.5 rounded-[9px] bg-[var(--theme-accent-strong)] text-[var(--theme-text-on-accent-strong)] font-semibold text-[13px] transition-[filter] hover:brightness-110';
-const SECONDARY_BTN = 'h-10 flex items-center justify-center gap-1.5 rounded-[9px] border border-[#CFC7BC] bg-white text-[#2B2A28] font-medium text-[13px] transition-colors hover:bg-gray-50';
 
 type LayerKey = 'siluetas' | 'etiquetas' | 'fotos';
 type LayerOption = readonly [LayerKey, string, boolean];
@@ -629,7 +625,6 @@ export default function FloorPlanViewer({
   const floorLabel = floor ? floorName(floor, locale) : t('plano.piso.n', { n: activeFloor });
   const unitTypeLabel = (u: Unit) =>
     unitIsLand ? '' : u.modelName || (u.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormPunto', { n: u.bedrooms }));
-  const statusInk = (status: string) => STATUS_INK[status] ?? getStatusColor(status);
   const mobileSummary: MobileSelectionSummary | null = selectedUnit
     ? {
         title: selectionTitle!,
@@ -716,27 +711,7 @@ export default function FloorPlanViewer({
         selectedUnit.totalArea > 0 ? `${selectedUnit.totalArea} m²` : null,
       ].filter(Boolean).join(' · ')
     : '';
-  const selOrientation = orientationLabel(selectedUnit?.orientation, locale);
-  const panelFeatures: { icon: FeatureIcon; label: string }[] = selectedUnit
-    ? ([
-        // Cubiertos y totales solo si son distintos: iguales repetían el número.
-        !unitIsLand && selectedUnit.innerArea > 0
-          ? { icon: 'area', label: t('plano.m2Cubiertos', { m2: selectedUnit.innerArea }) }
-          : selectedUnit.totalArea > 0 ? { icon: 'area', label: t('plano.m2Totales', { m2: selectedUnit.totalArea }) } : null,
-        !unitIsLand && selectedUnit.innerArea > 0 && selectedUnit.totalArea > selectedUnit.innerArea
-          ? { icon: 'area', label: t('plano.m2Totales', { m2: selectedUnit.totalArea }) } : null,
-        unitIsDwellingSel
-          ? { icon: 'bed', label: selectedUnit.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormitorios', { count: selectedUnit.bedrooms }) } : null,
-        unitIsDwellingSel && selectedUnit.bathrooms > 0 ? { icon: 'bath', label: t('plano.banos', { count: selectedUnit.bathrooms }) } : null,
-        !unitIsLand && unitIsDwellingSel
-          ? { icon: 'garage', label: (selectedUnit.garageSpaces ?? 0) === 0 ? t('plano.sinCochera') : t('plano.cocheras', { count: selectedUnit.garageSpaces ?? 0 }) } : null,
-        selOrientation ? { icon: 'orientation', label: t('plano.orientacionValor', { o: selOrientation }) } : null,
-        !unitIsLand && (selectedUnit.lotSize ?? 0) > 0 ? { icon: 'lot', label: t('plano.loteM2', { m2: selectedUnit.lotSize! }) } : null,
-        !unitIsLand && selectedUnit.balconyArea > 0 ? { icon: 'balcony', label: t('plano.balconM2', { m2: selectedUnit.balconyArea }) } : null,
-        !unitIsLand && selectedUnit.externalArea > 0 ? { icon: 'external', label: t('plano.areaExterna', { m2: selectedUnit.externalArea }) } : null,
-        !unitIsLand && selectedUnit.hasServiceRoom ? { icon: 'extra', label: t('plano.cuartoServicio') } : null,
-      ].filter(Boolean) as { icon: FeatureIcon; label: string }[])
-    : [];
+  const panelFeatures = selectedUnit ? unitFeatures(selectedUnit, unitIsLand, t, locale) : [];
   // "Recorrer en 3D" solo si la unidad tiene algo que recorrer; si no, se
   // promete lo que no hay.
   const selHas3d = !!selectedUnit && !!(selectedUnit.tourData?.nodes?.length || selectedUnit.tourImageUrl || selectedUnit.floorPlan3dUrl || selectedUnit.plan3dUrl);
@@ -835,14 +810,7 @@ export default function FloorPlanViewer({
             <h3 className="text-[10px] font-semibold tracking-[0.14em] text-[#6B655D]">
               {unitIsLand ? t('plano.datosLote') : t('plano.caracteristicas')}
             </h3>
-            <ul className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[12.5px] text-[#2B2A28]">
-              {panelFeatures.map(f => (
-                <li key={f.label} className="flex items-start gap-2">
-                  <span className="shrink-0 text-[#6B655D]" aria-hidden="true">{FEATURE_ICONS[f.icon]}</span>
-                  <span className="min-w-0">{f.label}</span>
-                </li>
-              ))}
-            </ul>
+            <FeatureGrid features={panelFeatures} />
           </div>
         )}
 
@@ -2024,19 +1992,3 @@ function SelectedUnitCard({ unit, color, unitIsLand, enter }: {
   );
 }
 
-// ── Íconos de las características (los de la propuesta, a 15 px) ──
-type FeatureIcon = 'area' | 'bed' | 'bath' | 'garage' | 'orientation' | 'lot' | 'balcony' | 'external' | 'extra';
-const featureSvg = (d: React.ReactNode) => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">{d}</svg>
-);
-const FEATURE_ICONS: Record<FeatureIcon, React.ReactNode> = {
-  area: featureSvg(<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />),
-  bed: featureSvg(<path d="M3 18v-7h18v7M3 14h18M6 11V7h12v4" />),
-  bath: featureSvg(<path d="M4 12h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM6 12V5a2 2 0 0 1 4 0" />),
-  garage: featureSvg(<path d="M5 16h14M6 16l1.5-5h9L18 16M7 16v2M17 16v2" />),
-  orientation: featureSvg(<><circle cx="12" cy="12" r="9" /><path d="M14.5 9.5l-1.5 4-4 1.5 1.5-4z" /></>),
-  lot: featureSvg(<path d="M3 20h18M5 20V9l7-5 7 5v11" />),
-  balcony: featureSvg(<path d="M4 20h16M5 20v-6h14v6M9 14v6M15 14v6M8 14V5h8v9" />),
-  external: featureSvg(<path d="M12 21v-6M8 15h8l-4-11zM4 21h16" />),
-  extra: featureSvg(<path d="M4 20h16M6 20V8h5v12M13 20V4h5v16" />),
-};

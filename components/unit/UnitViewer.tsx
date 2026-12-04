@@ -5,7 +5,7 @@ import type { UnitView } from '@/lib/floor-views';
 import DownloadFichaButton from '@/components/unit/DownloadFichaButton';
 import { useState, useEffect, useCallback, useMemo, useSyncExternalStore, startTransition } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useTransitionRouter } from '@/components/ui/TransitionUtils';
+import { TransitionLink, useTransitionRouter } from '@/components/ui/TransitionUtils';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import Breadcrumbs from '@/components/ui/Breadcrumbs';
 import Image from 'next/image';
@@ -19,13 +19,13 @@ import { getStatusColor, getStatusLabel, formatPrice, hasRoomProgram, allProgram
 import { useLocale, useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
-import { orientacionTexto } from './orientacion';
 import { getSunAzimuths } from '@/lib/sun-position';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { useContactModal } from '@/hooks/useContactModal';
 import { useProjectContacto } from '@/lib/project-contacto-context';
 import ShareMenu from '@/components/ui/ShareMenu';
+import { PRIMARY_BTN, SECONDARY_BTN, PANEL_CAPTION, PANEL_LINK, ChevronSmall, FeatureGrid, statusInk, unitFeatures, type UnitFeature } from './unit-panel-ui';
 import EyeIcon from '@/components/ui/icons/EyeIcon';
 import ImageLightbox from './ImageLightbox';
 import CompareView from './CompareView';
@@ -386,8 +386,49 @@ export default function UnitViewer({
 
   const statusColor = getStatusColor(unit.status);
   const statusLabel = getStatusLabel(unit.status, locale);
-  const kindLabel = (room: Room) => roomKindLabel(room.kind ?? 'other', locale);
   const categoryLabel = unitCategoryLabel(unitCategory(unit), locale);
+
+  // ── Panel lateral: mismo armado que el panel de la unidad en el plano ──
+  const panelEyebrow = [
+    buildingName,
+    hasFloorStep ? (unit.floor === 0 ? t('plano.piso.plantaBaja') : t('plano.piso.n', { n: unit.floor })) : null,
+    unitIsLand ? null : isDwelling ? unit.modelName : categoryLabel,
+  ].filter(Boolean).join(' · ');
+  const panelSummary = [
+    showDwellingData ? (unit.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormCorto', { n: unit.bedrooms })) : null,
+    showDwellingData && unit.bathrooms > 0 ? t('plano.banos', { count: unit.bathrooms }) : null,
+    unit.totalArea > 0 ? `${unit.totalArea} m²` : null,
+  ].filter(Boolean).join(' · ');
+  const garage = unitIsLand ? '' : cocheraLabel(unit, locale);
+  const sidebarFeatures: UnitFeature[] = [
+    ...unitFeatures(unit, unitIsLand, t, locale).map(f => (f.icon === 'garage' && garage ? { ...f, label: garage } : f)),
+    ...([
+      !unitIsLand && !!unit.ceilingHeight ? { icon: 'height', label: t('unidad.spec.alturaTecho', { n: unit.ceilingHeight }) } : null,
+      showDwellingData && !showRoomProgram && !hasUnitStep && !!unit.livingRooms ? { icon: 'room', label: t('unidad.spec.livings', { count: unit.livingRooms }) } : null,
+      showDwellingData && !showRoomProgram && !hasUnitStep && !!unit.kitchens ? { icon: 'room', label: t('unidad.spec.cocinas', { count: unit.kitchens }) } : null,
+      showDwellingData && !showRoomProgram && !hasUnitStep && !!unit.otherRoomsCount
+        ? { icon: 'room', label: t('unidad.spec.otrosAmbientes', { count: unit.otherRoomsCount, detalle: unit.otherRoomsDescription ? ` (${unit.otherRoomsDescription})` : '' }) } : null,
+      !unitIsLand && !!unit.floorsCount && unit.floorsCount > 1 ? { icon: 'stairs', label: t('unidad.spec.plantas', { n: unit.floorsCount }) } : null,
+      // Un local u oficina con cochera: unitFeatures solo la pone en viviendas.
+      !showDwellingData && garage ? { icon: 'garage', label: garage } : null,
+      !unitIsLand && !!unit.condition ? { icon: 'tag', label: unitConditionLabel(unit.condition, locale) } : null,
+      !unitIsLand && !!unit.hoaFee ? { icon: 'fee', label: t('unidad.spec.expensas', { precio: formatPrice(unit.hoaFee, unit.currency, locale) }) } : null,
+    ].filter(Boolean) as UnitFeature[]),
+  ];
+  // La disponible más cercana en piso, del mismo edificio.
+  const nextAvailable = showStatus
+    ? allUnits
+        .filter(u => u.id !== unit.id && u.status === 'available' && u.buildingId === unit.buildingId)
+        .sort((a, b) => Math.abs(a.floor - unit.floor) - Math.abs(b.floor - unit.floor) || a.name.localeCompare(b.name))[0]
+    : undefined;
+  const nextAvailableLabel = nextAvailable
+    ? [
+        nextAvailable.name,
+        !unitIsLand && unitIsDwelling(nextAvailable) ? (nextAvailable.bedrooms === 0 ? t('plano.monoambiente') : t('plano.dormCorto', { n: nextAvailable.bedrooms })) : null,
+        nextAvailable.totalArea > 0 ? `${nextAvailable.totalArea} m²` : null,
+      ].filter(Boolean).join(' · ')
+    : '';
+  const kindLabel = (room: Room) => roomKindLabel(room.kind ?? 'other', locale);
   const tabActive = (id: UnitViewTab) => activeTab === id;
 
   // Preload images
@@ -655,42 +696,43 @@ export default function UnitViewer({
       {prevImgUrl && <link rel="preload" as="image" href={prevImgUrl} />}
       {/* ── Left Sidebar ──────────────────────────────────── */}
       <aside
-        className={`hidden md:flex fixed inset-y-0 left-0 z-40 md:relative flex-shrink-0 bg-white border-gray-100 flex-col overflow-y-auto transition-all duration-300 shadow-2xl md:shadow-sm ${sidebarCollapsed ? '-translate-x-full md:w-0 md:overflow-hidden md:border-none md:opacity-0' : 'translate-x-0 w-full sm:w-80 md:w-72 border-r md:opacity-100'}`}
+        className={`hidden md:flex fixed inset-y-0 left-0 z-40 md:relative flex-shrink-0 bg-white border-gray-100 flex-col overflow-y-auto transition-all duration-300 shadow-2xl md:shadow-sm ${sidebarCollapsed ? '-translate-x-full md:w-0 md:overflow-hidden md:border-none md:opacity-0' : 'translate-x-0 w-full md:w-[320px] xl:w-[344px] border-r border-[#E6E1DA] md:opacity-100'}`}
       >
-        {/* Interior photo */}
-        <div className="relative h-44 sm:h-56 md:h-44 bg-gray-100 flex-shrink-0">
-          {/* Close button for mobile */}
-          <button
-            onClick={() => setSidebarCollapsed(true)}
-            aria-label={t('unidad.cerrarPanel')}
-            className="md:hidden absolute top-4 left-4 w-10 h-10 rounded-full bg-white/80 backdrop-blur flex items-center justify-center shadow z-10"
-          >
-            <svg className="w-5 h-5 text-gray-800" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+        {/* Misma estética que el panel de la unidad en el plano del piso:
+            foto con el estado y compartir encima, lo que es (edificio ·
+            piso · modelo), el nombre grande y un resumen de una línea. */}
+        <div className="relative h-[190px] bg-gray-100 flex-shrink-0">
           {unit.interiorImageUrl && (
-            <Image 
-              src={unit.interiorImageUrl} 
+            <Image
+              src={unit.interiorImageUrl}
               alt={t('unidad.interior')}
               fill
-              sizes="(max-width: 768px) 100vw, 300px"
+              sizes="344px"
               priority
               placeholder={BLUR}
-              blurDataURL={shimmerDataUrl(300, 176)}
+              blurDataURL={shimmerDataUrl(344, 190)}
               className="object-cover"
             />
           )}
-          <div className="absolute bottom-2 right-2">
+          {showStatus && (
+            <span
+              className="absolute top-3 left-3 h-[26px] px-2.5 flex items-center gap-1.5 bg-white/95 rounded-full text-[11px] font-semibold"
+              style={{ color: statusInk(unit.status) }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: statusColor }} aria-hidden="true" />
+              {statusLabel}
+            </span>
+          )}
+          <div className="absolute top-2.5 right-2.5">
             <ShareMenu url={shareUrl} text={shareText} align="right">
               {(trigger) => (
                 <button
                   {...trigger}
                   aria-label={t('unidad.compartirUnidad')}
-                  className="w-8 h-8 rounded-full bg-white/80 backdrop-blur flex items-center justify-center shadow hover:bg-white transition-colors"
+                  className="w-9 h-9 rounded-full bg-white/95 flex items-center justify-center text-[#2B2A28] hover:bg-white transition-colors"
                 >
-                  <svg className="w-4 h-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
                   </svg>
                 </button>
               )}
@@ -698,63 +740,42 @@ export default function UnitViewer({
           </div>
         </div>
 
-        <div className="p-5 flex-1">
-          {/* Unit header */}
-          <div className="flex items-center justify-between mb-0.5">
-            <h2 className="text-lg font-bold text-gray-900">{unit.name}</h2>
-            {showStatus && (
-              <span className="text-xs font-semibold flex items-center gap-1" style={{ color: statusColor }}>
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: statusColor }} />
-                {statusLabel.toUpperCase()}
-              </span>
-            )}
+        <div className="px-5 xl:px-6 pt-5 pb-6 flex-1 flex flex-col text-[#1F1E1C]">
+          <div className="flex flex-col gap-1">
+            {panelEyebrow && <p className="text-[11.5px] text-[#6B655D]">{panelEyebrow}</p>}
+            <h2 className="text-[24px] leading-[1.15] font-semibold tracking-[-0.01em]">{unit.name}</h2>
+            {panelSummary && <p className="text-[13px] text-[#3D3A36]">{panelSummary}</p>}
           </div>
-          {!unitIsLand && (
-            <p className="text-sm text-gray-400 uppercase tracking-wide mb-4">{isDwelling ? unit.modelName : categoryLabel}</p>
-          )}
 
-          {/* Price & Calculator */}
-          {(showLeads || showCalculator) && (
-            <div className="flex gap-2 mb-4">
-              {showLeads && (
-                <button
-                  onClick={() => contactModal.open(undefined, { unit })}
-                  className="flex-1 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 font-medium hover:bg-gray-50 transition-colors"
-                >
-                  {t('unidad.consultarPrecio')}
-                </button>
-              )}
-              {showCalculator && (
-                <button
-                  onClick={() => setIsCalculatorOpen(true)}
-                  className="px-4 py-2 rounded-lg bg-gray-900 text-white hover:bg-gray-800 transition-colors flex items-center justify-center shadow-sm"
-                  title={t('unidad.calculadora')}
-                  aria-label={t('unidad.calculadora')}
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 15.75V18m-7.5-6.75h.008v.008H8.25v-.008zm0 2.25h.008v.008H8.25v-.008zm0 2.25h.008v.008H8.25v-.008zm2.25-4.5h.008v.008H10.5v-.008zm0 2.25h.008v.008H10.5v-.008zm0 2.25h.008v.008H10.5v-.008zm2.25-4.5h.008v.008H12.75v-.008zm0 2.25h.008v.008H12.75v-.008zm0 2.25h.008v.008H12.75v-.008zm2.25-4.5h.008v.008H15v-.008zm0 2.25h.008v.008H15v-.008zm0 2.25h.008v.008H15v-.008zm-7.5-7.5h.008v.008H7.5V10.5zm2.25 0h.008v.008H9.75V10.5zm2.25 0h.008v.008H12V10.5zm2.25 0h.008v.008H14.25V10.5z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 7.5h9v3h-9v-3z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="mb-4">
+          <div className="mt-4 flex flex-col gap-2">
+            {showLeads && (
+              <button type="button" onClick={() => contactModal.open(undefined, { unit })} className={PRIMARY_BTN}>
+                {t('unidad.consultarPrecio')}
+              </button>
+            )}
             <DownloadFichaButton projectSlug={projectSlug} unitDbId={unit.dbId} unitName={unit.name} variant="desktop" />
+            {showCalculator && (
+              <button type="button" onClick={() => setIsCalculatorOpen(true)} className={SECONDARY_BTN}>
+                <svg className="w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 15.75V18m-7.5-6.75h.008v.008H8.25v-.008zm0 2.25h.008v.008H8.25v-.008zm0 2.25h.008v.008H8.25v-.008zm2.25-4.5h.008v.008H10.5v-.008zm0 2.25h.008v.008H10.5v-.008zm0 2.25h.008v.008H10.5v-.008zm2.25-4.5h.008v.008H12.75v-.008zm0 2.25h.008v.008H12.75v-.008zm0 2.25h.008v.008H12.75v-.008zm2.25-4.5h.008v.008H15v-.008zm0 2.25h.008v.008H15v-.008zm0 2.25h.008v.008H15v-.008zm-7.5-7.5h.008v.008H7.5V10.5zm2.25 0h.008v.008H9.75V10.5zm2.25 0h.008v.008H12V10.5zm2.25 0h.008v.008H14.25V10.5z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 7.5h9v3h-9v-3z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                {t('unidad.calculadora')}
+              </button>
+            )}
           </div>
 
           {/* View tabs (Galería / Planta 3D / Planos) */}
-          <div className="flex items-center gap-1 overflow-x-auto border border-gray-100 rounded-xl p-1 mb-5 bg-gray-50" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+          <div className="flex items-center gap-1 overflow-x-auto rounded-[10px] p-1 mt-5 mb-5 bg-[#F4F1EC]" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
             {visibleTabs.map(tab => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-none md:flex-1 w-[72px] md:w-auto flex flex-col items-center gap-1 py-2 rounded-lg text-xs font-medium transition-all duration-150 ${
+                className={`flex-none md:flex-1 w-[72px] md:w-auto flex flex-col items-center gap-1 py-2 rounded-[8px] text-xs font-medium transition-all duration-150 ${
                   activeTab === tab.id
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-400 hover:text-gray-600'
+                    ? 'bg-white text-[#1F1E1C] shadow-sm'
+                    : 'text-[#8A8379] hover:text-[#2B2A28]'
                 }`}
               >
                 {tab.icon}
@@ -766,7 +787,7 @@ export default function UnitViewer({
           {/* Datos | Ambientes — solo si hay ambientes para mostrar; si no,
               los datos van directo como siempre. */}
           {showRoomList && (
-            <div role="tablist" aria-label={t('unidad.informacion')} className="flex border-b border-gray-100 mb-4">
+            <div role="tablist" aria-label={t('unidad.informacion')} className="flex border-b border-[#E6E1DA] mb-4">
               {([
                 { id: 'datos', label: t('unidad.datos') },
                 { id: 'ambientes', label: t('unidad.ambientesCant', { n: roomFloors.reduce((n, g) => n + g.rooms.length, 0) }) },
@@ -776,7 +797,7 @@ export default function UnitViewer({
                   role="tab"
                   aria-selected={sidebarSection === s.id}
                   onClick={() => setSidebarSection(s.id)}
-                  className={`flex-1 pb-2 -mb-px text-[13px] font-semibold border-b-2 transition-colors ${sidebarSection === s.id ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+                  className={`flex-1 pb-2 -mb-px text-[13px] font-semibold border-b-2 transition-colors ${sidebarSection === s.id ? 'border-[#1F1E1C] text-[#1F1E1C]' : 'border-transparent text-[#8A8379] hover:text-[#2B2A28]'}`}
                 >
                   {s.label}
                 </button>
@@ -786,47 +807,16 @@ export default function UnitViewer({
 
           {showDatos && (
           <>
-          {/* Specs */}
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">{t(unitIsLand ? 'unidad.datosLote' : 'unidad.instalaciones')}</h4>
-          <motion.div
-            initial="hidden"
-            animate="visible"
-            variants={{
-              hidden: { opacity: 0 },
-              visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
-            }}
-            className="space-y-2.5 text-sm text-gray-600"
-          >
-            <SpecRow label={t(unitIsLand ? 'unidad.spec.superficie' : 'unidad.spec.areaTotal', { n: unit.totalArea })} />
-            {!unitIsLand && <SpecRow label={t('unidad.spec.areaInterna', { n: unit.innerArea })} />}
-            {!unitIsLand && unit.balconyArea > 0 && <SpecRow label={t('unidad.spec.areaBalcones', { n: unit.balconyArea })} />}
-            {!unitIsLand && unit.externalArea > 0 && <SpecRow label={t('unidad.spec.areaExterna', { n: unit.externalArea })} />}
-            {!unitIsLand && !!unit.lotSize && <SpecRow label={t('unidad.spec.terreno', { n: unit.lotSize })} />}
-            {!unitIsLand && !!unit.ceilingHeight && <SpecRow label={t('unidad.spec.alturaTecho', { n: unit.ceilingHeight })} />}
-            {showDwellingData && !showRoomProgram && <SpecRow label={t('unidad.spec.dormitorios', { count: unit.bedrooms })} />}
-            {showDwellingData && !showRoomProgram && <SpecRow label={t('unidad.spec.banos', { count: unit.bathrooms })} />}
-            {showDwellingData && !showRoomProgram && !hasUnitStep && !!unit.livingRooms && <SpecRow label={t('unidad.spec.livings', { count: unit.livingRooms })} />}
-            {showDwellingData && !showRoomProgram && !hasUnitStep && !!unit.kitchens && <SpecRow label={t('unidad.spec.cocinas', { count: unit.kitchens })} />}
-            {showDwellingData && !showRoomProgram && !hasUnitStep && !!unit.otherRoomsCount && (
-              <SpecRow label={t('unidad.spec.otrosAmbientes', { count: unit.otherRoomsCount, detalle: unit.otherRoomsDescription ? ` (${unit.otherRoomsDescription})` : '' })} />
-            )}
-            {!unitIsLand && !!unit.floorsCount && unit.floorsCount > 1 && <SpecRow label={t('unidad.spec.plantas', { n: unit.floorsCount })} />}
-            {!unitIsLand && !!unit.orientation && <SpecRow label={t('unidad.spec.orientacion', { o: orientacionTexto(unit.orientation, locale) })} />}
-            {showDwellingData && unit.hasServiceRoom && <SpecRow label={t('unidad.spec.cuartoServicio')} />}
-            {!unitIsLand && !!unit.garageSpaces && (
-              <SpecRow label={cocheraLabel(unit, locale)} />
-            )}
-            {!unitIsLand && !!unit.condition && <SpecRow label={unitConditionLabel(unit.condition, locale)} />}
-            {!unitIsLand && !!unit.hoaFee && <SpecRow label={t('unidad.spec.expensas', { precio: formatPrice(unit.hoaFee, unit.currency, locale) })} />}
-          </motion.div>
+          <h3 className={`${PANEL_CAPTION} mb-2.5`}>{unitIsLand ? t('plano.datosLote') : t('plano.caracteristicas')}</h3>
+          <FeatureGrid features={sidebarFeatures} />
 
           {/* Comodidades — chips (pileta, quincho, losa radiante, amoblada…). */}
           {!unitIsLand && !!unit.features?.length && (
             <>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mt-6 mb-3">{t('unidad.comodidades')}</h4>
+              <h3 className={`${PANEL_CAPTION} mt-5 mb-2.5`}>{t('unidad.comodidades')}</h3>
               <div className="flex flex-wrap gap-1.5">
                 {unit.features.map(f => (
-                  <span key={f} className="text-xs font-medium text-gray-600 bg-gray-50 border border-gray-200 rounded-full px-2.5 py-1">{etiquetaCatalogo(f, locale)}</span>
+                  <span key={f} className="text-[12px] text-[#2B2A28] bg-[#F4F1EC] rounded-full px-2.5 py-1">{etiquetaCatalogo(f, locale)}</span>
                 ))}
               </div>
             </>
@@ -842,7 +832,7 @@ export default function UnitViewer({
                 {roomFloors.map((group, gi) => (
                   <div key={gi}>
                     {roomFloors.length > 1 && (
-                      <p className="text-xs font-semibold text-gray-500 mb-2">{group.label}</p>
+                      <p className="text-xs font-semibold text-[#6B655D] mb-2">{group.label}</p>
                     )}
                     <ul className="space-y-2">
                       {group.rooms.map(room => {
@@ -852,7 +842,7 @@ export default function UnitViewer({
                         const canPlan = !!room.polygon && room.polygon.length >= 3 && tabHasContent.plano;
                         const hasDetail = !!room.imageUrl || !!room.features?.length || !!room.notes || canTour || canPlan;
                         return (
-                          <li key={room.id} id={`room-row-${room.id}`} className={`rounded-xl border transition-colors ${isOpen ? 'border-gray-200 bg-gray-50/60' : 'border-gray-100 hover:border-gray-200'}`}>
+                          <li key={room.id} id={`room-row-${room.id}`} className={`rounded-xl border transition-colors ${isOpen ? 'border-[#CFC7BC] bg-[#FAF8F5]' : 'border-[#E6E1DA] hover:border-[#CFC7BC]'}`}>
                             <button
                               type="button"
                               onClick={() => hasDetail && setExpandedRoomId(isOpen ? null : room.id)}
@@ -860,27 +850,27 @@ export default function UnitViewer({
                               disabled={!hasDetail}
                               className="w-full flex items-center gap-3 p-2.5 text-left disabled:cursor-default"
                             >
-                              <div className="relative w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-brand-50 flex items-center justify-center">
+                              <div className="relative w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-[#F4F1EC] flex items-center justify-center">
                                 {room.imageUrl ? (
                                   <Image src={room.imageUrl} alt={roomName} fill sizes="56px" placeholder={BLUR} blurDataURL={shimmerDataUrl(56, 56)} className="object-cover" />
                                 ) : (
-                                  <PhotoPlaceholderIcon className="w-6 h-6 text-brand-300" />
+                                  <PhotoPlaceholderIcon className="w-6 h-6 text-[#B5ADA2]" />
                                 )}
                               </div>
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-baseline gap-x-2">
-                                  <span className="text-[13.5px] font-semibold text-gray-900">{roomName}</span>
-                                  {room.kind && <span className="text-xs text-gray-400">{kindLabel(room)}</span>}
-                                  {!!room.area && <span className="text-xs text-gray-400">{room.area} m²</span>}
+                                  <span className="text-[13.5px] font-semibold text-[#1F1E1C]">{roomName}</span>
+                                  {room.kind && <span className="text-xs text-[#8A8379]">{kindLabel(room)}</span>}
+                                  {!!room.area && <span className="text-xs text-[#8A8379]">{room.area} m²</span>}
                                 </div>
                                 {!isOpen && (room.features?.length || room.notes) && (
-                                  <p className="text-xs text-gray-400 mt-0.5 truncate">
+                                  <p className="text-xs text-[#8A8379] mt-0.5 truncate">
                                     {[...(room.features ?? []).map(f => etiquetaCatalogo(f, locale)), room.notes].filter(Boolean).join(' · ')}
                                   </p>
                                 )}
                               </div>
                               {hasDetail && (
-                                <svg className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <svg className={`w-4 h-4 text-[#8A8379] shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                                 </svg>
                               )}
@@ -911,30 +901,30 @@ export default function UnitViewer({
                                         )}
                                       </button>
                                     ) : (
-                                      <div className="w-full aspect-[4/3] rounded-lg bg-gradient-to-br from-brand-50 to-gray-50 flex flex-col items-center justify-center gap-1.5">
-                                        <PhotoPlaceholderIcon className="w-8 h-8 text-brand-200" />
-                                        <span className="text-[11px] text-gray-400">{t('unidad.sinFotos')}</span>
+                                      <div className="w-full aspect-[4/3] rounded-lg bg-[#F4F1EC] flex flex-col items-center justify-center gap-1.5">
+                                        <PhotoPlaceholderIcon className="w-8 h-8 text-[#B5ADA2]" />
+                                        <span className="text-[11px] text-[#8A8379]">{t('unidad.sinFotos')}</span>
                                       </div>
                                     )}
                                     {!!room.features?.length && (
                                       <div className="flex flex-wrap gap-1.5">
                                         {room.features.map(f => (
-                                          <span key={f} className="text-[11px] font-medium text-gray-600 bg-white border border-gray-200 rounded-full px-2 py-0.5">{etiquetaCatalogo(f, locale)}</span>
+                                          <span key={f} className="text-[11px] text-[#2B2A28] bg-white border border-[#E6E1DA] rounded-full px-2 py-0.5">{etiquetaCatalogo(f, locale)}</span>
                                         ))}
                                       </div>
                                     )}
-                                    {!!room.notes && <p className="text-xs text-gray-500 whitespace-pre-line">{room.notes}</p>}
+                                    {!!room.notes && <p className="text-xs text-[#6B655D] whitespace-pre-line">{room.notes}</p>}
                                     {(canTour || canPlan) && (
                                       <div className="flex gap-2 pt-0.5">
                                         {canTour && (
-                                          <button type="button" onClick={() => handleSelectRoom(room)} className="flex-1 flex items-center justify-center gap-1.5 h-9 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-semibold transition-colors">
-                                            <EyeIcon className="w-4 h-4" />
+                                          <button type="button" onClick={() => handleSelectRoom(room)} className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 h-9 rounded-[8px] border border-[#CFC7BC] bg-white hover:bg-gray-50 text-[#2B2A28] text-[11.5px] font-semibold whitespace-nowrap transition-colors">
+                                            <EyeIcon className="w-3.5 h-3.5 shrink-0" />
                                             {t('unidad.verEn360')}
                                           </button>
                                         )}
                                         {canPlan && (
-                                          <button type="button" onClick={() => showRoomOnPlan(room)} className="flex-1 flex items-center justify-center gap-1.5 h-9 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-semibold transition-colors">
-                                            <MapPinIcon className="w-4 h-4" />
+                                          <button type="button" onClick={() => showRoomOnPlan(room)} className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 h-9 rounded-[8px] border border-[#CFC7BC] bg-white hover:bg-gray-50 text-[#2B2A28] text-[11.5px] font-semibold whitespace-nowrap transition-colors">
+                                            <MapPinIcon className="w-3.5 h-3.5 shrink-0" />
                                             {t('unidad.verEnPlano')}
                                           </button>
                                         )}
@@ -954,30 +944,19 @@ export default function UnitViewer({
             </>
           )}
 
-          {/* Accesos rápidos a tabs de Amenities / Ubicación */}
+          {/* Accesos a Amenities / Ubicación: links, como en el panel del plano. */}
           {(amenities.length > 0 || pointsOfInterest.length > 0) && (
-            <div className="grid grid-cols-2 gap-2 mt-5">
+            <div className="mt-4 flex flex-col items-start">
               {amenities.length > 0 && (
-                <button
-                  onClick={() => setActiveTab('amenities')}
-                  className="flex items-center justify-center gap-1.5 py-2 rounded-lg border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 4.5l7.5 7.5-7.5 7.5m-6-15l7.5 7.5-7.5 7.5" />
-                  </svg>
-                  {t('nav.amenities')}
+                <button type="button" onClick={() => setActiveTab('amenities')} className={PANEL_LINK}>
+                  {t('unidad.m.incluyeAmenities', { count: amenities.length })}
+                  <ChevronSmall />
                 </button>
               )}
               {pointsOfInterest.length > 0 && (
-                <button
-                  onClick={() => setActiveTab('ubicacion')}
-                  className="flex items-center justify-center gap-1.5 py-2 rounded-lg border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-                  </svg>
-                  {t('nav.ubicacion')}
+                <button type="button" onClick={() => setActiveTab('ubicacion')} className={PANEL_LINK}>
+                  {t('plano.verUbicacionAlrededores')}
+                  <ChevronSmall />
                 </button>
               )}
             </div>
@@ -985,9 +964,9 @@ export default function UnitViewer({
 
           {/* Contact */}
           {showLeads && (
-            <div className="mt-5 pt-4 border-t border-gray-100">
-              <p className="text-xs text-gray-400 mb-3">{t('unidad.solicitarInfo')}</p>
-              <div className="flex items-center gap-3">
+            <div className="mt-4 pt-3.5 border-t border-[#E6E1DA]">
+              <p className={`${PANEL_CAPTION} mb-2.5`}>{t('unidad.solicitarInfo')}</p>
+              <div className="flex items-center gap-2">
                 {[
                   { type: 'email' as const, label: t('unidad.solicitarInfo.email'), icon: <svg key="email" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" /></svg> },
                   { type: 'phone' as const, label: t('unidad.solicitarInfo.telefono'), icon: <svg key="phone" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" /></svg> },
@@ -997,12 +976,28 @@ export default function UnitViewer({
                     key={i}
                     onClick={() => contactModal.open(item.type, { unit })}
                     aria-label={item.label}
-                    className="w-9 h-9 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
+                    className="w-9 h-9 rounded-[9px] border border-[#CFC7BC] bg-white flex items-center justify-center text-[#2B2A28] hover:bg-gray-50 transition-colors"
                   >
                     {item.icon}
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {nextAvailable && (
+            <div className="mt-4 pt-3.5 border-t border-[#E6E1DA] flex items-center justify-between gap-3">
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <p className={PANEL_CAPTION}>{t('plano.siguienteDisponible')}</p>
+                <p className="text-[12.5px] font-semibold truncate">{nextAvailableLabel}</p>
+              </div>
+              <TransitionLink
+                href={`${basePath}/edificio/${nextAvailable.buildingId}/unidad/${nextAvailable.id}`}
+                aria-label={t('plano.verUnidadN', { nombre: nextAvailable.name })}
+                className="hit-44 w-8 h-8 shrink-0 rounded-[8px] border border-[#CFC7BC] bg-white flex items-center justify-center text-[#2B2A28] hover:bg-gray-50 transition-colors"
+              >
+                <ChevronSmall size={13} />
+              </TransitionLink>
             </div>
           )}
         </div>
@@ -1241,17 +1236,3 @@ function MapPinIcon({ className = 'w-4 h-4' }: { className?: string }) {
   );
 }
 
-function SpecRow({ label }: { label: string }) {
-  return (
-    <motion.div
-      variants={{
-        hidden: { opacity: 0, x: -10 },
-        visible: { opacity: 1, x: 0, transition: { duration: 0.3 } }
-      }}
-      className="flex items-center gap-2 text-gray-600"
-    >
-      <span className="w-1 h-1 rounded-full bg-gray-300 flex-shrink-0" />
-      {label}
-    </motion.div>
-  );
-}
