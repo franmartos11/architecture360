@@ -39,6 +39,13 @@ describe('TourMiniMap', () => {
     expect(document.body.querySelector('path[d^="M36 36"]')).toBeTruthy();
   });
 
+  it('sin dirección calibrada igual muestra hacia dónde mirás, girando con la cámara', () => {
+    const yaw90 = (listener: (yaw: number) => void) => { listener(Math.PI / 2); return () => {}; };
+    render(<TourMiniMap model={model} currentNodeId="cocina" onGo={() => {}} subscribeYaw={yaw90} />);
+    const cone = document.body.querySelector('path[d^="M36 36"]')!.closest('svg')!;
+    expect(cone.style.transform).toBe('rotate(90deg)');
+  });
+
   it('tocar un ambiente o un punto navega a esa vista', () => {
     const onGo = vi.fn();
     render(<TourMiniMap model={model} currentNodeId="living" onGo={onGo} subscribeYaw={noYaw} />);

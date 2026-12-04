@@ -63,7 +63,11 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
   const floor = model.floors.find(f => f.key === viewFloor) ?? model.floors[0];
   const hereFloor = here ? model.floors.find(f => f.key === here.floorKey) : undefined;
   const currentMarker = floor.markers.find(m => m.nodeId === currentNodeId);
-  const coneHeading = currentMarker?.heading ?? null;
+  // El cono de "hacia dónde mirás" va siempre en la vista actual. Sin la
+  // dirección calibrada en el admin se toma que el frente de la panorámica
+  // (yaw 0) apunta hacia arriba del plano: gira igual con la cámara, y al
+  // calibrarla queda exacto.
+  const coneHeading = currentMarker ? currentMarker.heading ?? 0 : null;
   const cardW = wide[floor.planImage] ? CARD_W_WIDE : CARD_W;
 
   // El cono sigue a la cámara sin pasar por el estado de React: se gira
@@ -211,7 +215,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
               <div key={mk.nodeId} className="absolute w-0 h-0" style={{ left: `${mk.x}%`, top: `${mk.y}%` }}>
                 {isCur ? (
                   <>
-                    {mk.heading != null && (
+                    {coneHeading != null && (
                       <svg
                         ref={coneRef}
                         aria-hidden="true"
@@ -219,7 +223,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
                         height="52"
                         viewBox="0 0 72 72"
                         className="absolute -left-[26px] -top-[26px] pointer-events-none"
-                        style={{ transform: `rotate(${mk.heading}deg)` }}
+                        style={{ transform: `rotate(${coneHeading}deg)` }}
                       >
                         <path d="M36 36 L14 2 A40 40 0 0 1 58 2 Z" fill={ACCENT} fillOpacity={0.38} />
                       </svg>
