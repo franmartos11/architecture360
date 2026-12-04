@@ -83,7 +83,7 @@ export function priceChangeFromInput(
 export function getStatusLabel(status: string, locale: Locale = 'es'): string {
   const labels = locale === 'en'
     ? { available: 'Available', reserved: 'Reserved', sold: 'Sold' }
-    : { available: 'Disponible para vender', reserved: 'Reservado', sold: 'Vendido' };
+    : { available: 'Disponible', reserved: 'Reservado', sold: 'Vendido' };
   return labels[status as keyof typeof labels] || status;
 }
 
