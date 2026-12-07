@@ -5,12 +5,22 @@ import type { ReactNode } from 'react';
 
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-testid="pano" /> }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
-vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn(async () => true) }));
+const confirm = vi.fn(async (_opts: { message: string }) => true);
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => confirm }));
 vi.mock('@/components/ui/TransitionUtils', () => ({
   TransitionLink: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
 }));
-vi.mock('@/components/admin/PolygonCanvas', () => ({ default: () => <div data-testid="canvas" /> }));
-vi.mock('@/components/admin/ImageUploader', () => ({ default: ({ label }: { label?: string }) => <div>{label ?? 'uploader'}</div> }));
+vi.mock('@/components/admin/PolygonCanvas', () => ({
+  default: ({ onShapeSelect }: { onShapeSelect?: (id: string) => void }) => (
+    <button type="button" data-testid="canvas-select" onClick={() => onShapeSelect?.('cocina')}>canvas</button>
+  ),
+}));
+// Un botón por uploader: tocarlo "termina de subir" una imagen.
+vi.mock('@/components/admin/ImageUploader', () => ({
+  default: ({ label, onChange }: { label?: string; onChange: (url: string) => void }) => (
+    <button type="button" onClick={() => onChange('https://a.com/nueva.jpg')}>{label ?? 'uploader'}</button>
+  ),
+}));
 vi.mock('@/components/admin/MultiImageUploader', () => ({ default: () => <div /> }));
 
 import UnitRoomsEditor from './UnitRoomsEditor';
@@ -58,7 +68,7 @@ const renderEditor = (props: Partial<React.ComponentProps<typeof UnitRoomsEditor
   render(<UnitRoomsEditor buildingId="b1" floorId="f1" unitId="u1" {...props} />);
 
 describe('UnitRoomsEditor — carga del minimapa', () => {
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); confirm.mockClear(); });
 
   it('muestra qué falta para el minimapa', async () => {
     mockFetch(baseUnit);
@@ -111,6 +121,35 @@ describe('UnitRoomsEditor — carga del minimapa', () => {
     renderEditor();
     await screen.findByText(/· 3 puntos/);
     expect(screen.queryByRole('button', { name: 'Ubicar ahora' })).toBeNull();
+  });
+
+  it('una subida que termina después de cambiar de ambiente no lo deja ubicando la vista del otro', async () => {
+    const patches = mockFetch(baseUnit, { hold: true });
+    renderEditor();
+    await screen.findByText(/· 3 puntos/);
+    fireEvent.click(screen.getByRole('button', { name: '+ Subir 360°' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cocina/ }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    patches.release();
+    expect(await screen.findByText(/tiene 2 vistas 360° sin ubicar/)).toBeTruthy();
+    expect(screen.queryByText(/Ubicando/)).toBeNull();
+  });
+
+  it('borrar una suelta con una flecha hacia ella lo dice en singular', async () => {
+    mockFetch({ ...baseUnit, tour_data: { initialNodeId: 'n1', nodes: [node('n1', 'Living', { linkHotspots: [{ targetNodeId: 'z', yaw: 0, pitch: 0 }] }), node('z', 'z')] } });
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Borrar z' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0].message).toBe('¿Borrar "z"? 1 escena tiene una flecha hacia esta; se va a quitar.');
+  });
+
+  it('tocar la forma de un ambiente en el plano lo elige', async () => {
+    mockFetch(baseUnit);
+    renderEditor();
+    await screen.findByText(/· 3 puntos/);
+    const select = screen.getByTestId('canvas-select');
+    fireEvent.click(select, { target: { value: 'cocina' } });
+    expect(screen.getByRole('textbox', { name: 'Nombre del ambiente' })).toHaveProperty('value', 'Cocina');
   });
 
   it('un cambio hecho mientras otro se guarda parte del primero (renombrar y guardar forma)', async () => {

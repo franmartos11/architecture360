@@ -21,6 +21,16 @@ function uniqueId(base: string, taken: Set<string>): string {
   return `${base}-${k}`;
 }
 
+// "Vista 2" lo pone el sistema según el orden; un nombre así no se lleva a
+// otro lugar (sería el número de antes). "Mesa", "Sillón" sí viajan.
+const AUTO_LABEL = /^Vista \d+$/;
+function withOwnLabel(node: TourNode): TourNode {
+  if (!node.viewLabel || !AUTO_LABEL.test(node.viewLabel)) return node;
+  const next = { ...node };
+  delete next.viewLabel;
+  return next;
+}
+
 function unlink(node: TourNode): TourNode {
   const next = { ...node };
   delete next.roomId;
@@ -54,9 +64,11 @@ export function attachViewToRoom(
     base = existing;
   }
 
+  const own = withOwnLabel(base);
+  const label = own.viewLabel || `Vista ${count + 1}`;
   const linked: TourNode = primary
-    ? { ...base, roomId: room.id, roomLevel: levelKey, viewLabel: base.viewLabel || `Vista ${count + 1}`, name: `${room.name} · ${base.viewLabel || `Vista ${count + 1}`}` }
-    : { ...unlink(base), name: room.name };
+    ? { ...own, roomId: room.id, roomLevel: levelKey, viewLabel: label, name: `${room.name} · ${label}` }
+    : { ...unlink(own), name: room.name };
 
   return {
     tour: {
@@ -76,7 +88,7 @@ export function detachViewFromRoom(tour: TourData, rooms: Room[], roomId: string
 
   const nodes = tour.nodes.map(n => {
     if (n.id === nodeId) return unlink(n);
-    if (promoted && n.id === promoted.id) return { ...unlink(n), name: room.name };
+    if (promoted && n.id === promoted.id) return { ...unlink(withOwnLabel(n)), name: room.name };
     return n;
   });
   const nextRooms = wasPrimary
@@ -112,8 +124,12 @@ export function replaceViewImage(tour: TourData, nodeId: string, url: string): T
 export function addLooseNode(tour: TourData | null, url: string): TourData {
   const current = tour ?? EMPTY;
   const id = uniqueId('suelta', new Set(current.nodes.map(n => n.id)));
+  // "Panorámica", "Panorámica 2"…: en la bandeja se distinguen por nombre.
+  const names = new Set(current.nodes.map(n => n.name));
+  let name = 'Panorámica';
+  for (let k = 2; names.has(name); k++) name = `Panorámica ${k}`;
   return {
     initialNodeId: current.initialNodeId || id,
-    nodes: [...current.nodes, { id, name: 'Panorámica', imageUrl: url, initialView: DEFAULT_VIEW }],
+    nodes: [...current.nodes, { id, name, imageUrl: url, initialView: DEFAULT_VIEW }],
   };
 }

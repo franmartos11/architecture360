@@ -40,6 +40,11 @@ interface PolygonCanvasProps {
   apiRef?: React.MutableRefObject<PolygonCanvasApi | null>;
   /** Avisa cuando cambia si la forma activa tiene algo para deshacer. */
   onCanUndoChange?: (canUndo: boolean) => void;
+  /**
+   * Tocar una forma que no es la activa la elige (en vez de sumarle un
+   * punto a la activa o empezar un rectángulo encima).
+   */
+  onShapeSelect?: (id: string) => void;
 }
 
 export interface PolygonCanvasApi {
@@ -67,7 +72,7 @@ function distance(a: Point, b: Point) {
 //   "point" para agregarle más esquinas si el ambiente no es un rectángulo.
 // En ambos modos: arrastrar un punto existente lo mueve, doble click
 // sobre un punto lo borra.
-export default function PolygonCanvas({ imageUrl, shapes, activeId, mode = 'point', onPointsChange, onComplete, pinPoint, onPinPlace, pinColor, showLabels, apiRef, onCanUndoChange }: PolygonCanvasProps) {
+export default function PolygonCanvas({ imageUrl, shapes, activeId, mode = 'point', onPointsChange, onComplete, pinPoint, onPinPlace, pinColor, showLabels, apiRef, onCanUndoChange, onShapeSelect }: PolygonCanvasProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [draggingPin, setDraggingPin] = useState(false);
@@ -305,7 +310,14 @@ export default function PolygonCanvas({ imageUrl, shapes, activeId, mode = 'poin
                   stroke={shape.color}
                   strokeWidth={0.4}
                   vectorEffect="non-scaling-stroke"
-                />
+                  {...(onShapeSelect && !isActive ? {
+                    style: { cursor: 'pointer' },
+                    onMouseDown: (e: React.MouseEvent) => e.stopPropagation(),
+                    onClick: (e: React.MouseEvent) => { e.stopPropagation(); onShapeSelect(shape.id); },
+                  } : {})}
+                >
+                  {onShapeSelect && !isActive && <title>{`Elegir ${shape.label}`}</title>}
+                </polygon>
                 {/* Línea de vista previa hacia el cursor mientras se dibuja en modo punto */}
                 {isActive && mode === 'point' && cursorPos && dragIndex === null && !nearFirstPoint && (
                   <line

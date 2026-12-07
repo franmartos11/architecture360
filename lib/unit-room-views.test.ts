@@ -44,6 +44,25 @@ describe('attachViewToRoom', () => {
     expect(find(tour, 'z')).toMatchObject({ roomId: 'hab', roomLevel: 'pa' });
   });
 
+  it('una extra que llega con nombre automático de otro ambiente toma el número que le toca', () => {
+    const t: TourData = { initialNodeId: 'p', nodes: [node('p'), node('x', { viewLabel: 'Vista 3', name: 'Living · Vista 3' })] };
+    const { tour } = attachViewToRoom(t, [{ ...cocina, tourNodeId: 'p' }], 'cocina', BASE_LEVEL, { nodeId: 'x' });
+    expect(find(tour, 'x')).toMatchObject({ viewLabel: 'Vista 2', name: 'Cocina · Vista 2' });
+  });
+
+  it('una extra con nombre propio lo conserva al asignarse', () => {
+    const t: TourData = { initialNodeId: 'p', nodes: [node('p'), node('x', { viewLabel: 'Sillón' })] };
+    const { tour } = attachViewToRoom(t, [{ ...cocina, tourNodeId: 'p' }], 'cocina', BASE_LEVEL, { nodeId: 'x' });
+    expect(find(tour, 'x')).toMatchObject({ viewLabel: 'Sillón', name: 'Cocina · Sillón' });
+  });
+
+  it('como principal, una vista con nombre automático lo pierde', () => {
+    const t: TourData = { initialNodeId: 'x', nodes: [node('x', { viewLabel: 'Vista 2', roomId: 'living', roomLevel: 'base' })] };
+    const { tour } = attachViewToRoom(t, [cocina], 'cocina', BASE_LEVEL, { nodeId: 'x' });
+    expect(find(tour, 'x').viewLabel).toBeUndefined();
+    expect(find(tour, 'x').name).toBe('Cocina');
+  });
+
   it('asignar un nodo suelto conserva su ubicación y flechas', () => {
     const z = node('z', { planPoint: { x: 10, y: 20, heading: 90 }, linkHotspots: [{ yaw: 1, pitch: 0, targetNodeId: 'q' }] });
     const t: TourData = { initialNodeId: 'z', nodes: [z, node('q')] };
@@ -68,8 +87,15 @@ describe('detachViewFromRoom', () => {
     expect(find(tour, 'e1').roomId).toBeUndefined();
     expect(find(tour, 'e1').roomLevel).toBeUndefined();
     expect(find(tour, 'e1').name).toBe('Cocina');
+    expect(find(tour, 'e1').viewLabel).toBe('Sillón');
     expect(find(tour, 'p')).toBeDefined();
     expect(find(tour, 'p').roomId).toBeUndefined();
+  });
+
+  it('al promover una extra con nombre automático ("Vista 2") pierde ese nombre', () => {
+    const auto: TourData = { initialNodeId: 'p', nodes: [node('p'), node('e1', { roomId: 'cocina', roomLevel: 'base', viewLabel: 'Vista 2' })] };
+    const { tour } = detachViewFromRoom(auto, [room], 'cocina', BASE_LEVEL, 'p');
+    expect(find(tour, 'e1').viewLabel).toBeUndefined();
   });
 
   it('quitar la única vista deja el ambiente sin 360° y el nodo suelto', () => {
@@ -126,7 +152,8 @@ describe('addLooseNode', () => {
   it('agrega panorámicas sueltas con id único', () => {
     const t = addLooseNode(addLooseNode(null, 'a.jpg'), 'b.jpg');
     expect(t.nodes.map(n => n.id)).toEqual(['suelta', 'suelta-2']);
-    expect(t.nodes[0].name).toBe('Panorámica');
+    expect(t.nodes.map(n => n.name)).toEqual(['Panorámica', 'Panorámica 2']);
+    expect(addLooseNode(t, 'c.jpg').nodes[2].name).toBe('Panorámica 3');
     expect(t.initialNodeId).toBe('suelta');
     expect(looseTourNodes(t, [{ key: BASE_LEVEL, rooms: [] }])).toHaveLength(2);
   });

@@ -143,6 +143,8 @@ export default function UnitRoomsEditor({
   // Los guardados van de a uno, en orden: si no, dos cambios seguidos (subir
   // dos 360°, nombrar una vista y ubicarla) se pisan y uno se pierde.
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  // El ambiente elegido ahora (una subida que termina tarde lo consulta).
+  const activeIdRef = useRef<string | null>(null);
 
   const load = () => {
     startTransition(() => {
@@ -210,6 +212,8 @@ export default function UnitRoomsEditor({
     setActiveId(activeLevel.rooms[0]?.id ?? null);
     setSelectedViewId(null);
   }
+
+  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
 
   // Elegir otro ambiente vuelve el plano a dibujar formas.
   const selectRoom = (id: string | null) => {
@@ -368,11 +372,13 @@ export default function UnitRoomsEditor({
       return res;
     });
     if (!ok) return;
-    if (added.id && roomPlanImage) {
+    // Si mientras subía se eligió otro ambiente, no se lo cambia de golpe:
+    // la vista queda en el aviso de "sin ubicar".
+    if (added.id && roomPlanImage && activeIdRef.current === room.id) {
       setSelectedViewId(added.id);
       toast('Vista agregada. Tocá el plano donde se sacó.');
     } else {
-      toast('Vista agregada.');
+      toast(`Vista agregada a ${room.name}.`);
     }
   };
 
@@ -413,7 +419,9 @@ export default function UnitRoomsEditor({
     if (!node) return;
     const links = incomingLinkCount(unitTourData, nodeId);
     const message = links > 0
-      ? `¿Borrar "${node.name}"? ${links} escena(s) tienen flechas hacia esta; se van a quitar.`
+      ? links === 1
+        ? `¿Borrar "${node.name}"? 1 escena tiene una flecha hacia esta; se va a quitar.`
+        : `¿Borrar "${node.name}"? ${links} escenas tienen flechas hacia esta; se van a quitar.`
       : `¿Borrar "${node.name}"? Se saca del recorrido 360°.`;
     const confirmed = await confirmDialog({ message, confirmLabel: 'Borrar', danger: true });
     if (!confirmed) return;
@@ -583,7 +591,7 @@ export default function UnitRoomsEditor({
     const ok = await applyRoomAssignments(item.mode, [{ roomId, url: item.url }]);
     if (ok) {
       setBatchUnmatched(prev => prev.filter(x => x.url !== item.url));
-      toast(item.mode === 'tours' ? '360° vinculado al ambiente.' : 'Foto asignada al ambiente.');
+      toast(item.mode === 'tours' ? '360° vinculada al ambiente.' : 'Foto asignada al ambiente.');
     }
   };
 
@@ -709,7 +717,7 @@ export default function UnitRoomsEditor({
             <MinimapStatus readiness={readiness} />
           </div>
           <p className="text-sm text-gray-500 mt-1">
-            Elegí un ambiente: dibujá su forma sobre el plano {uAgree.del} {unitLabelLower} y, en el panel, subí sus fotos y sus vistas 360°. Cada vista se ubica tocando el plano donde se sacó; así arma el minimapa del recorrido.
+            Elegí un ambiente: dibujá su forma sobre el plano {uAgree.del} {unitLabelLower} y, en el panel, subí sus fotos y sus vistas 360°. Cada vista se ubica tocando el plano donde se sacó; así se arma el minimapa del recorrido.
           </p>
         </div>
         {onOpenTourEditor ? (
@@ -849,7 +857,7 @@ export default function UnitRoomsEditor({
                   </button>
                 </div>
               </div>
-              <PolygonCanvas imageUrl={roomPlanImage} shapes={shapes} activeId={activeId} mode={mode} onPointsChange={handlePointsChange} onComplete={handleSaveShape} />
+              <PolygonCanvas imageUrl={roomPlanImage} shapes={shapes} activeId={activeId} mode={mode} onPointsChange={handlePointsChange} onComplete={handleSaveShape} onShapeSelect={selectRoom} />
             </div>
           )}
 
