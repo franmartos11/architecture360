@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Room, TourData, UnitLevel } from '@/types';
-import { buildMiniMap, buildTourSteps, shortLevelLabel, roomViewNodes, normalizeDegrees, BASE_LEVEL } from './tour-minimap';
+import { buildMiniMap, buildTourSteps, shortLevelLabel, roomViewNodes, normalizeDegrees, BASE_LEVEL, minimapReadiness, looseTourNodes } from './tour-minimap';
 
 const LABELS = { base: 'Planta baja', baseShort: 'PB' };
 const square = (x: number, y: number, s = 20) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }];
@@ -107,5 +107,61 @@ describe('buildTourSteps', () => {
     expect(steps.floors.map(f => f.key)).toEqual([BASE_LEVEL, 'piso-1', null]);
     expect(steps.floors[0].groups.map(g => g.nodeIds)).toEqual([['n-living', 'n-living-2'], ['n-cocina']]);
     expect(steps.order).toEqual(['n-living', 'n-living-2', 'n-cocina', 'n-bano-pa', 'n-suelto']);
+  });
+});
+
+describe('minimapReadiness', () => {
+  const living: Room = { id: 'living', name: 'Living', polygon: square(0, 0), tourNodeId: 'n1' };
+  const cocinaSinNada: Room = { id: 'cocina', name: 'Cocina', polygon: [] };
+  const t1: TourData = { initialNodeId: 'n1', nodes: [node('n1')] };
+
+  it('una unidad sin ambientes no está completa ni lista', () => {
+    const r = minimapReadiness({ roomPlanImage: 'p.png', rooms: [] }, null);
+    expect(r.complete).toBe(false);
+    expect(r.ready).toBe(false);
+    // La planta con plano y sin ambientes se lista (hay que delimitarlos).
+    expect(r.levels).toEqual([{ key: BASE_LEVEL, label: 'Planta baja', hasPlan: true, rooms: [] }]);
+    expect(minimapReadiness({ roomPlanImage: '', rooms: [] }, null).levels).toEqual([]);
+  });
+
+  it('cuenta lo que falta por ambiente', () => {
+    const r = minimapReadiness({ roomPlanImage: 'p.png', rooms: [living, cocinaSinNada] }, t1);
+    expect(r.missing).toEqual({ plan: 0, shape: 1, view: 1 });
+    expect(r.complete).toBe(false);
+    expect(r.ready).toBe(true);
+    expect(r.levels[0].rooms[0]).toMatchObject({ roomId: 'living', hasShape: true, hasView: true, viewsTotal: 1, viewsPlaced: 0 });
+  });
+
+  it('un tourNodeId a un nodo que ya no existe cuenta como sin 360°', () => {
+    const r = minimapReadiness({ roomPlanImage: 'p.png', rooms: [{ id: 'r', name: 'R', polygon: square(0, 0), tourNodeId: 'gone' }] }, { initialNodeId: '', nodes: [] });
+    expect(r.levels[0].rooms[0].hasView).toBe(false);
+  });
+
+  it('planta alta con ambientes y sin plano cuenta como plano faltante', () => {
+    const conAmbiente = minimapReadiness({ roomPlanImage: 'p.png', rooms: [living], levels: [{ id: 'pa', label: 'Planta alta', planImage: '', rooms: [living] }] }, t1);
+    expect(conAmbiente.missing.plan).toBe(1);
+    const vacia = minimapReadiness({ roomPlanImage: 'p.png', rooms: [living], levels: [{ id: 'pa', label: 'Planta alta', planImage: '', rooms: [] }] }, t1);
+    expect(vacia.levels.map(l => l.key)).toEqual([BASE_LEVEL]);
+  });
+
+  it('completa cuando cada ambiente tiene forma y 360°', () => {
+    const r = minimapReadiness({ roomPlanImage: 'p.png', rooms: [living] }, t1);
+    expect(r.complete).toBe(true);
+    expect(r.missing).toEqual({ plan: 0, shape: 0, view: 0 });
+  });
+});
+
+describe('looseTourNodes', () => {
+  it('devuelve las panorámicas que no son de ningún ambiente', () => {
+    const t: TourData = { initialNodeId: 'n1', nodes: [node('n1'), node('x', { roomId: 'living', roomLevel: 'base' }), node('y', { roomId: 'borrado' }), node('z')] };
+    const rooms: Room[] = [{ id: 'living', name: 'Living', polygon: [], tourNodeId: 'n1' }];
+    expect(looseTourNodes(t, [{ key: BASE_LEVEL, rooms }]).map(n => n.id)).toEqual(['y', 'z']);
+  });
+
+  it('una extra de planta alta es suelta si su ambiente solo existe en planta baja', () => {
+    const t: TourData = { initialNodeId: 'h', nodes: [node('h', { roomId: 'hab', roomLevel: 'pa' })] };
+    const hab: Room = { id: 'hab', name: 'Hab', polygon: [] };
+    expect(looseTourNodes(t, [{ key: BASE_LEVEL, rooms: [hab] }]).map(n => n.id)).toEqual(['h']);
+    expect(looseTourNodes(t, [{ key: BASE_LEVEL, rooms: [] }, { key: 'pa', rooms: [hab] }])).toEqual([]);
   });
 });

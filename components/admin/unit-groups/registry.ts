@@ -1,6 +1,7 @@
 import type { ProjectTypeConfig } from '@/lib/project-types';
 import type { UnitRow as DbUnitRow } from '@/types/database';
 import { getTourStats } from '@/lib/tour-stats';
+import { minimapReadiness } from '@/lib/tour-minimap';
 
 export type UnitGroupStatus = 'complete' | 'partial' | 'empty';
 
@@ -45,7 +46,13 @@ export const UNIT_GROUP_NAV: UnitGroupNavItem[] = [
   {
     key: 'ambientes', label: 'Ambientes, fotos y 360°', slug: 'ambientes',
     applies: (tc) => !tc.unitIsLand,
-    status: (u) => ((u.rooms ?? []).length > 0 ? 'complete' : 'empty'),
+    // Lo que necesita el minimapa del visor: plano de cada planta con
+    // ambientes, y cada ambiente con forma y al menos una vista 360°.
+    status: (u) => {
+      const hasRooms = (u.rooms ?? []).length > 0 || (u.levels ?? []).some(l => (l.rooms ?? []).length > 0);
+      if (!hasRooms) return 'empty';
+      return minimapReadiness({ roomPlanImage: u.room_plan_image, rooms: u.rooms, levels: u.levels }, u.tour_data).complete ? 'complete' : 'partial';
+    },
   },
   {
     key: 'imagenes', label: 'Fotos extra / portada', slug: 'fotos', secondary: true,

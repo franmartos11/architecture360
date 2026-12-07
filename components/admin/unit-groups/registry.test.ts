@@ -80,10 +80,10 @@ describe('UNIT_GROUP_NAV.status', () => {
     }), dwelling)).toBe('partial');
   });
 
-  it('ambientes: depende de rooms', () => {
+  it('ambientes: depende de rooms (sin forma ni 360° queda a medias)', () => {
     const item = find('ambientes');
     expect(item.status(makeRow({ rooms: null }), dwelling)).toBe('empty');
-    expect(item.status(makeRow({ rooms: [{ id: 'r1', kind: 'bedroom', name: 'Dorm 1' } as never] }), dwelling)).toBe('complete');
+    expect(item.status(makeRow({ rooms: [{ id: 'r1', kind: 'bedroom', name: 'Dorm 1' } as never] }), dwelling)).toBe('partial');
   });
 
   it('datos: lote depende de total_area; vivienda de orientacion+dormitorios', () => {
@@ -106,5 +106,30 @@ describe('UNIT_GROUP_NAV.status', () => {
     expect(item.status(makeRow({ total_area: null }), dwelling)).toBe('empty');
     expect(item.status(makeRow({ total_area: 60, inner_area: null }), dwelling)).toBe('partial');
     expect(item.status(makeRow({ total_area: 60, inner_area: 50 }), dwelling)).toBe('complete');
+  });
+});
+
+describe('UNIT_GROUP_NAV.status ambientes', () => {
+  const sq = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }];
+  const status = (o: Partial<DbUnitRow>) => find('ambientes').status(makeRow(o), dwelling);
+
+  it('sin ambientes está vacío', () => {
+    expect(status({})).toBe('empty');
+  });
+
+  it('un ambiente sin forma ni 360° queda a medias', () => {
+    expect(status({ room_plan_image: 'p.png', rooms: [{ id: 'c', name: 'Cocina', polygon: [] }] })).toBe('partial');
+  });
+
+  it('completo con plano, forma y 360° en cada ambiente', () => {
+    expect(status({
+      room_plan_image: 'p.png',
+      rooms: [{ id: 'c', name: 'Cocina', polygon: sq, tourNodeId: 'n' }],
+      tour_data: { initialNodeId: 'n', nodes: [{ id: 'n', name: 'Cocina', imageUrl: 'n.jpg' }] },
+    })).toBe('complete');
+  });
+
+  it('cuenta los ambientes de las plantas de más', () => {
+    expect(status({ levels: [{ id: 'pa', label: 'Planta alta', planImage: '', rooms: [{ id: 'h', name: 'Hab', polygon: [] }] }] })).not.toBe('empty');
   });
 });

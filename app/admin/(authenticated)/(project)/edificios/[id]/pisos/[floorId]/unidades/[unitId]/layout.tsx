@@ -175,6 +175,10 @@ export default function UnitShellLayout({
     return res.ok;
   }, [unitId, unitLabelLower, toast, load]);
 
+  const setLocal = useCallback((saved: Partial<DbUnitRow>) => {
+    setUnit(prev => (prev ? { ...prev, ...saved } : prev));
+  }, []);
+
   const applicableGroups = useMemo(
     () => UNIT_GROUP_NAV.filter(g => g.applies(typeConfig)),
     [typeConfig],
@@ -262,7 +266,7 @@ export default function UnitShellLayout({
   const delimited = !!unit.polygon && unit.polygon.length > 0;
 
   return (
-    <UnitShellContext.Provider value={{ unit, values, patch }}>
+    <UnitShellContext.Provider value={{ unit, values, patch, setLocal }}>
       <m.div {...contentIn} className="flex flex-col gap-4">
         <Link href={`/admin/edificios/${buildingId}/pisos/${floorId}`} className="self-start inline-flex items-center min-h-[28px] text-[13px] text-gray-600 hover:text-gray-900">
           ← Volver a {pluralize(unitLabelLower)}

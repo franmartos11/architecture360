@@ -8,6 +8,12 @@ export interface UnitShellContextValue {
   unit: DbUnitRow;
   values: UnitFormValues;
   patch: (updates: Partial<UnitFormValues>) => Promise<boolean>;
+  /**
+   * Para pantallas que guardan por su cuenta (Ambientes): pone en la unidad
+   * del shell lo que ya se guardó, sin volver a mandarlo. Así el resto de las
+   * pantallas (Recorrido 360°, el estado del menú) no quedan viejas.
+   */
+  setLocal: (saved: Partial<DbUnitRow>) => void;
 }
 
 export const UnitShellContext = createContext<UnitShellContextValue | null>(null);

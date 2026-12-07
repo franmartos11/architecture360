@@ -6,7 +6,6 @@ import { useState, useEffect, useMemo, useRef, startTransition } from 'react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import PolygonCanvas, { type PolygonShape } from '@/components/admin/PolygonCanvas';
 import ImageUploader from '@/components/admin/ImageUploader';
-import MultiImageUploader from '@/components/admin/MultiImageUploader';
 import { PlanSkeleton } from '@/components/admin/PanelSkeletons';
 import ErrorState from '@/components/ui/ErrorState';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -20,8 +19,15 @@ import { preparePanorama } from '@/lib/panorama';
 import { compressImage } from '@/lib/image-compress';
 import { uploadViaSignedUrl } from '@/lib/signed-upload';
 import type { TourData, TourNode, TourPlanPoint, Room, UnitLevel } from '@/types';
-import TourNodePlacer, { type PlacerView } from '@/components/admin/TourNodePlacer';
-import { roomViewNodes } from '@/lib/tour-minimap';
+import { roomViewNodes, minimapReadiness, looseTourNodes, type RoomReadiness } from '@/lib/tour-minimap';
+import { attachViewToRoom, detachViewFromRoom, incomingLinkCount, deleteTourNode, replaceViewImage, addLooseNode, type RoomViewsResult } from '@/lib/unit-room-views';
+import { useViewAim, type PlacerView } from '@/components/admin/rooms/useViewAim';
+import PlanViewsLayer from '@/components/admin/rooms/PlanViewsLayer';
+import ViewAimPanel from '@/components/admin/rooms/ViewAimPanel';
+import RoomChips from '@/components/admin/rooms/RoomChips';
+import RoomPanel from '@/components/admin/rooms/RoomPanel';
+import MinimapStatus from '@/components/admin/rooms/MinimapStatus';
+import LoosePanoramasTray from '@/components/admin/rooms/LoosePanoramasTray';
 import type { UnitRow as DbUnitRow } from '@/types/database';
 import { levelLabel } from '@/lib/unit-levels';
 
@@ -55,6 +61,34 @@ interface UnitRoomsEditorProps {
   unitId: string;
   onOpenTourEditor?: () => void;
   onTourDataUpdated?: (tourData: TourData | null) => void;
+  /** Lo que se acaba de guardar, para que la pantalla de la unidad no quede vieja. */
+  onUnitSaved?: (saved: UnitSaved) => void;
+}
+
+export type UnitSaved = { room_plan_image?: string | null; rooms?: Room[]; levels?: UnitLevel[]; tour_data?: TourData | null };
+
+// Lo guardado de la unidad que edita esta pantalla.
+type UnitSnapshot = { tour: TourData | null; baseImage: string; baseRooms: Room[]; extraLevels: UnitLevel[]; floorsCount: number };
+
+// Un cambio a una planta: su plano, sus ambientes y/o el recorrido (que es
+// de toda la unidad). null: no hay nada que guardar.
+type LevelChange = { planImage?: string; rooms?: Room[]; tour?: TourData | null };
+
+// Plantas efectivas a mostrar: la base + una por cada planta de más que
+// declare floorsCount — si todavía no se cargó nada para una, se le
+// ofrece un placeholder vacío en vez de esperar a que exista en la DB.
+function levelsOf(d: UnitSnapshot): EditableLevel[] {
+  const extra: EditableLevel[] = Array.from({ length: Math.max(0, d.floorsCount - 1) }, (_, i) => {
+    const existing = d.extraLevels[i];
+    return {
+      key: existing?.id ?? `piso-${i + 1}`,
+      label: existing?.label ?? levelLabel(i + 1, d.floorsCount),
+      planImage: existing?.planImage ?? '',
+      plan3dImage: existing?.plan3dImage ?? null,
+      rooms: existing?.rooms ?? [],
+    };
+  });
+  return [{ key: 'base', label: 'Planta baja', planImage: d.baseImage, rooms: d.baseRooms }, ...extra];
 }
 
 export default function UnitRoomsEditor({
@@ -63,6 +97,7 @@ export default function UnitRoomsEditor({
   unitId,
   onOpenTourEditor,
   onTourDataUpdated,
+  onUnitSaved,
 }: UnitRoomsEditorProps) {
   const contentIn = useContentIn();
   const typeConfig = useProjectTypeConfig();
@@ -83,6 +118,8 @@ export default function UnitRoomsEditor({
   const [activeLevelIdx, setActiveLevelIdx] = useState(0);
   const [points, setPoints] = useState<Record<string, { x: number; y: number }[]>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Vista 360° que se está ubicando en el plano (null: el plano dibuja formas).
+  const [selectedViewId, setSelectedViewId] = useState<string | null>(null);
   const [mode, setMode] = useState<'point' | 'rectangle'>('rectangle');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -100,6 +137,12 @@ export default function UnitRoomsEditor({
   const toast = useToast();
   const activeProjectId = useActiveProjectId();
   const confirmDialog = useConfirm();
+  // Lo último guardado, al día aunque el render todavía no se enteró: cada
+  // cambio parte de acá (no de lo que había cuando se tocó el botón).
+  const dataRef = useRef<UnitSnapshot>({ tour: null, baseImage: '', baseRooms: [], extraLevels: [], floorsCount: 1 });
+  // Los guardados van de a uno, en orden: si no, dos cambios seguidos (subir
+  // dos 360°, nombrar una vista y ubicarla) se pisan y uno se pierde.
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const load = () => {
     startTransition(() => {
@@ -109,6 +152,17 @@ export default function UnitRoomsEditor({
     fetch(`/api/admin/units/${unitId}`)
       .then(res => res.json())
       .then(unit => {
+        dataRef.current = {
+          tour: unit.tour_data ?? null,
+          baseImage: unit.room_plan_image ?? '',
+          baseRooms: unit.rooms ?? [],
+          extraLevels: unit.levels ?? [],
+          floorsCount: unit.floors_count ?? 1,
+        };
+        setSelectedViewId(null);
+        // Las formas guardadas de la planta baja, y su primer ambiente elegido.
+        setPoints(Object.fromEntries((unit.rooms ?? []).map((r: Room) => [r.id, r.polygon ?? []])));
+        setActiveId(unit.rooms?.[0]?.id ?? null);
         setUnitCode(unit.code ?? '');
         setUnitCounts({
           bedrooms: Number(unit.bedrooms ?? 1),
@@ -133,22 +187,10 @@ export default function UnitRoomsEditor({
 
   useEffect(load, [unitId]);
 
-  // Plantas efectivas a mostrar: la base + una por cada planta de más que
-  // declare floorsCount — si todavía no se cargó nada para una, se le
-  // ofrece un placeholder vacío en vez de esperar a que exista en la DB.
-  const levels: EditableLevel[] = useMemo(() => {
-    const extra: EditableLevel[] = Array.from({ length: Math.max(0, floorsCount - 1) }, (_, i) => {
-      const existing = extraLevels[i];
-      return {
-        key: existing?.id ?? `piso-${i + 1}`,
-        label: existing?.label ?? levelLabel(i + 1, floorsCount),
-        planImage: existing?.planImage ?? '',
-        plan3dImage: existing?.plan3dImage ?? null,
-        rooms: existing?.rooms ?? [],
-      };
-    });
-    return [{ key: 'base', label: 'Planta baja', planImage: baseImage, rooms: baseRooms }, ...extra];
-  }, [floorsCount, extraLevels, baseImage, baseRooms]);
+  const levels: EditableLevel[] = useMemo(
+    () => levelsOf({ tour: null, baseImage, baseRooms, extraLevels, floorsCount }),
+    [floorsCount, extraLevels, baseImage, baseRooms]
+  );
 
   const activeLevel = levels[activeLevelIdx] ?? levels[0];
   const roomPlanImage = activeLevel.planImage;
@@ -166,7 +208,14 @@ export default function UnitRoomsEditor({
     setPrevActiveLevelKey(activeLevel.key);
     setPoints(Object.fromEntries(activeLevel.rooms.map(r => [r.id, r.polygon ?? []])));
     setActiveId(activeLevel.rooms[0]?.id ?? null);
+    setSelectedViewId(null);
   }
+
+  // Elegir otro ambiente vuelve el plano a dibujar formas.
+  const selectRoom = (id: string | null) => {
+    setActiveId(id);
+    setSelectedViewId(null);
+  };
 
   // Unidades candidatas para "copiar diseño": cualquier otra unidad del
   // proyecto que ya tenga ambientes o recorrido 360° cargado.
@@ -192,6 +241,7 @@ export default function UnitRoomsEditor({
     const ok = await confirmDialog({ message: `Esto reemplaza los planos de ambientes (todas las plantas) y el recorrido 360° actuales por los de "${source.code}". ¿Continuar?`, confirmLabel: 'Reemplazar' });
     if (!ok) return;
     setCopying(true);
+    await queueRef.current;
     const res = await fetch(`/api/admin/units/${unitId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -213,78 +263,77 @@ export default function UnitRoomsEditor({
     }
   };
 
-  // Persiste rooms/planImage/tourData de la planta activa — si es la planta
-  // base pisa room_plan_image/rooms como siempre; si es una planta extra,
-  // arma el array `levels` completo (con las demás plantas intactas) y lo
-  // manda entero, porque la columna es un solo JSONB sin API para tocar un
-  // elemento suelto.
-  const persistLevel = async (updates: { planImage?: string; rooms?: Room[] }, extra?: Record<string, unknown>) => {
-    const body: Record<string, unknown> = { ...extra };
-    if (activeLevelIdx === 0) {
-      if (updates.planImage !== undefined) body.roomPlanImage = updates.planImage || null;
-      if (updates.rooms !== undefined) body.rooms = updates.rooms;
-    } else {
-      const i = activeLevelIdx - 1;
-      const nextExtra = levels.slice(1).map((l, idx) => ({
-        id: l.key,
-        label: l.label,
-        planImage: idx === i ? (updates.planImage ?? l.planImage) || null : l.planImage || null,
-        plan3dImage: l.plan3dImage ?? null,
-        rooms: idx === i ? (updates.rooms ?? l.rooms) : l.rooms,
-      }));
-      body.levels = nextExtra;
-    }
-    const res = await fetch(`/api/admin/units/${unitId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+  // Guarda un cambio a una planta (por índice). `fn` arma el cambio a partir
+  // de lo último guardado, recién cuando le toca su turno en la fila. La
+  // planta base vive en room_plan_image/rooms; una planta extra viaja en el
+  // array `levels` completo (con las demás intactas), porque la columna es
+  // un solo JSONB sin API para tocar un elemento suelto. El recorrido es de
+  // toda la unidad y va en el mismo PATCH.
+  const mutate = (levelIdx: number, fn: (level: EditableLevel, tour: TourData | null) => LevelChange | null): Promise<boolean> => {
+    const job = queueRef.current.then(async () => {
+      const d = dataRef.current;
+      const lvls = levelsOf(d);
+      const idx = lvls[levelIdx] ? levelIdx : 0;
+      const change = fn(lvls[idx], d.tour);
+      if (!change) return false;
+      const body: Record<string, unknown> = {};
+      const saved: UnitSaved = {};
+      const next: UnitSnapshot = { ...d };
+      if (idx === 0) {
+        if (change.planImage !== undefined) { next.baseImage = change.planImage; body.roomPlanImage = saved.room_plan_image = change.planImage || null; }
+        if (change.rooms !== undefined) { next.baseRooms = change.rooms; body.rooms = saved.rooms = change.rooms; }
+      } else if (change.planImage !== undefined || change.rooms !== undefined) {
+        next.extraLevels = lvls.slice(1).map((l, i) => ({
+          id: l.key,
+          label: l.label,
+          planImage: i === idx - 1 ? (change.planImage ?? l.planImage) : l.planImage,
+          plan3dImage: l.plan3dImage ?? null,
+          rooms: i === idx - 1 ? (change.rooms ?? l.rooms) : l.rooms,
+        }));
+        body.levels = saved.levels = next.extraLevels.map(l => ({ ...l, planImage: l.planImage || null }));
+      }
+      if (change.tour !== undefined) { next.tour = change.tour; body.tourData = saved.tour_data = change.tour; }
+      let ok = false;
+      try {
+        const res = await fetch(`/api/admin/units/${unitId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        ok = res.ok;
+      } catch { ok = false; }
+      if (!ok) {
+        toast('Error al guardar.', 'error');
+        return false;
+      }
+      dataRef.current = next;
+      setBaseImage(next.baseImage);
+      setBaseRooms(next.baseRooms);
+      setExtraLevels(next.extraLevels);
+      if (change.tour !== undefined) {
+        setUnitTourData(next.tour);
+        onTourDataUpdated?.(next.tour);
+      }
+      onUnitSaved?.(saved);
+      return true;
     });
-    if (!res.ok) {
-      toast('Error al guardar.', 'error');
-      return false;
-    }
-    if (activeLevelIdx === 0) {
-      if (updates.planImage !== undefined) setBaseImage(updates.planImage);
-      if (updates.rooms !== undefined) setBaseRooms(updates.rooms);
-    } else {
-      const i = activeLevelIdx - 1;
-      setExtraLevels(levels.slice(1).map((l, idx) => ({
-        id: l.key,
-        label: l.label,
-        planImage: idx === i ? (updates.planImage ?? l.planImage) : l.planImage,
-        plan3dImage: l.plan3dImage ?? null,
-        rooms: idx === i ? (updates.rooms ?? l.rooms) : l.rooms,
-      })));
-    }
-    if (extra?.tourData !== undefined) {
-      const nextTour = (extra.tourData as TourData | null) ?? null;
-      setUnitTourData(nextTour);
-      onTourDataUpdated?.(nextTour);
-    }
-    return true;
+    queueRef.current = job.catch(() => false);
+    return job;
   };
 
-  // Solo el recorrido (ubicación de vistas en el plano, vistas extra de un
-  // ambiente): no toca rooms ni levels.
-  const persistTour = async (next: TourData | null) => {
-    const res = await fetch(`/api/admin/units/${unitId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tourData: next }),
+  // Atajos para la planta de ESTE render: un cambio pedido acá (ej. una
+  // subida que termina después) se aplica a esta planta aunque mientras
+  // tanto se haya pasado a otra.
+  const changeLevel = (fn: (level: EditableLevel, tour: TourData | null) => LevelChange | null) => mutate(activeLevelIdx, fn);
+  // Solo el recorrido. undefined: nada que guardar; null: recorrido vacío.
+  const changeTour = (fn: (tour: TourData | null) => TourData | null | undefined) =>
+    mutate(activeLevelIdx, (_, t) => {
+      const next = fn(t);
+      return next === undefined ? null : { tour: next };
     });
-    if (!res.ok) {
-      toast('Error al guardar.', 'error');
-      return false;
-    }
-    setUnitTourData(next);
-    onTourDataUpdated?.(next);
-    return true;
-  };
 
-  const updateNode = (nodeId: string, patch: (n: TourNode) => TourNode) => {
-    if (!unitTourData) return Promise.resolve(false);
-    return persistTour({ ...unitTourData, nodes: unitTourData.nodes.map(n => (n.id === nodeId ? patch(n) : n)) });
-  };
+  const updateNode = (nodeId: string, patch: (n: TourNode) => TourNode) =>
+    changeTour(t => (t ? { ...t, nodes: t.nodes.map(n => (n.id === nodeId ? patch(n) : n)) } : undefined));
 
   const handleSaveNodePlan = (nodeId: string, planPoint: TourPlanPoint | undefined) =>
     updateNode(nodeId, n => {
@@ -294,29 +343,49 @@ export default function UnitRoomsEditor({
       return next;
     });
 
-  // Otra panorámica del mismo ambiente (ej. el living visto desde el
-  // sillón): nodo nuevo del recorrido con roomId/roomLevel apuntando al
-  // ambiente. La principal sigue siendo la de Room.tourNodeId.
-  const handleAddRoomView = async (room: Room, url: string) => {
-    if (!url) return;
-    const current = unitTourData ?? { initialNodeId: '', nodes: [] };
-    const count = roomViewNodes(current, room, activeLevel.key).length;
-    const taken = new Set(current.nodes.map(n => n.id));
-    let nodeId = `${room.tourNodeId || room.id}-v${count + 1}`;
-    let k = 2;
-    while (taken.has(nodeId)) { nodeId = `${room.tourNodeId || room.id}-v${count + 1}-${k}`; k++; }
-    const label = `Vista ${count + 1}`;
-    const node: TourNode = {
-      id: nodeId,
-      name: `${room.name} · ${label}`,
-      imageUrl: url,
-      initialView: { yaw: 0, pitch: 0, fov: Math.PI / 2 },
-      roomId: room.id,
-      roomLevel: activeLevel.key,
-      viewLabel: label,
-    };
-    const ok = await persistTour({ initialNodeId: current.initialNodeId || nodeId, nodes: [...current.nodes, node] });
-    if (ok) toast('Vista agregada. Ubicala en el plano de abajo.');
+  // Vistas 360° de los ambientes: todo pasa por lib/unit-room-views, que
+  // nunca pisa ni borra de costado (una 360° que llega a un ambiente con
+  // principal entra como vista extra; quitarla la deja en la bandeja).
+  const commitViews = (fn: (level: EditableLevel, tour: TourData | null) => RoomViewsResult | null) =>
+    changeLevel((l, t) => {
+      const res = fn(l, t);
+      return res ? { rooms: res.rooms, tour: res.tour } : null;
+    });
+
+  const handleAttachNode = async (roomId: string, nodeId: string) => {
+    const ok = await commitViews((l, t) => attachViewToRoom(t, l.rooms, roomId, l.key, { nodeId }));
+    if (ok) toast('360° vinculada al ambiente.');
+  };
+
+  // Subir una 360° desde el panel del ambiente: entra al recorrido ya
+  // vinculada y queda elegida para ubicarla en el plano.
+  const handleUploadRoomView = async (room: Room, url: string) => {
+    const added: { id?: string } = {};
+    const ok = await commitViews((l, t) => {
+      const res = attachViewToRoom(t, l.rooms, room.id, l.key, { url });
+      const before = new Set((t?.nodes ?? []).map(n => n.id));
+      added.id = res.tour.nodes.find(n => !before.has(n.id))?.id;
+      return res;
+    });
+    if (!ok) return;
+    if (added.id && roomPlanImage) {
+      setSelectedViewId(added.id);
+      toast('Vista agregada. Tocá el plano donde se sacó.');
+    } else {
+      toast('Vista agregada.');
+    }
+  };
+
+  const handleDetachView = async (room: Room, node: TourNode) => {
+    const ok = await commitViews((l, t) => (t ? detachViewFromRoom(t, l.rooms, room.id, l.key, node.id) : null));
+    if (!ok) return;
+    if (selectedViewId === node.id) setSelectedViewId(null);
+    toast('Vista quitada: quedó en «Panorámicas sin ambiente».');
+  };
+
+  const handleReplaceViewImage = async (node: TourNode, url: string) => {
+    const ok = await changeTour(t => (t ? replaceViewImage(t, node.id, url) : undefined));
+    if (ok) toast('Imagen cambiada.');
   };
 
   const handleRenameView = (room: Room, node: TourNode, label: string) => {
@@ -331,13 +400,25 @@ export default function UnitRoomsEditor({
     });
   };
 
-  const handleRemoveView = async (node: TourNode) => {
+  const handleUploadLoose = async (url: string) => {
+    const ok = await changeTour(t => addLooseNode(t, url));
+    if (ok) toast('360° agregada al recorrido.');
+  };
+
+  // Lo único que saca una panorámica del recorrido. Si otras escenas tienen
+  // flechas hacia ella, se avisa: se van a quitar.
+  const handleDeleteLoose = async (nodeId: string) => {
     if (!unitTourData) return;
-    const confirmed = await confirmDialog({ message: `¿Quitar la vista "${node.viewLabel || node.name}"?`, confirmLabel: 'Quitar', danger: true });
+    const node = unitTourData.nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    const links = incomingLinkCount(unitTourData, nodeId);
+    const message = links > 0
+      ? `¿Borrar "${node.name}"? ${links} escena(s) tienen flechas hacia esta; se van a quitar.`
+      : `¿Borrar "${node.name}"? Se saca del recorrido 360°.`;
+    const confirmed = await confirmDialog({ message, confirmLabel: 'Borrar', danger: true });
     if (!confirmed) return;
-    const nodes = unitTourData.nodes.filter(n => n.id !== node.id);
-    const initialNodeId = unitTourData.initialNodeId === node.id ? (nodes[0]?.id ?? '') : unitTourData.initialNodeId;
-    await persistTour(nodes.length > 0 ? { initialNodeId, nodes } : null);
+    const ok = await changeTour(t => (t?.nodes.some(n => n.id === nodeId) ? deleteTourNode(t, nodeId) : undefined));
+    if (ok) toast('Panorámica borrada.');
   };
 
   const handleSuggestRooms = async () => {
@@ -358,17 +439,17 @@ export default function UnitRoomsEditor({
     for (let i = 1; i <= baths; i++) pushRoom(baths > 1 ? `Baño ${i}` : 'Baño', 'bathroom');
     pushRoom('Balcón / Exterior', 'other');
 
-    const ok = await persistLevel({ rooms: suggested });
+    const ok = await changeLevel(() => ({ rooms: suggested }));
     if (ok) {
       setPoints(Object.fromEntries(suggested.map(r => [r.id, []])));
-      setActiveId(suggested[0]?.id ?? null);
+      selectRoom(suggested[0]?.id ?? null);
       toast(`${suggested.length} ambientes creados.`);
     }
   };
 
   const handleSaveImage = async (url: string) => {
     setSavingImage(true);
-    const ok = await persistLevel({ planImage: url });
+    const ok = await changeLevel(() => ({ planImage: url }));
     setSavingImage(false);
     if (ok) toast('Guardado.');
   };
@@ -381,51 +462,23 @@ export default function UnitRoomsEditor({
       return;
     }
     const newRoom: Room = { id, name: newRoomName.trim(), polygon: [] };
-    const ok = await persistLevel({ rooms: [...rooms, newRoom] });
+    const ok = await changeLevel(l => (l.rooms.some(r => r.id === id) ? null : { rooms: [...l.rooms, newRoom] }));
     if (ok) {
       setPoints(prev => ({ ...prev, [id]: [] }));
-      setActiveId(id);
+      selectRoom(id);
       setNewRoomName('');
     }
   };
 
-  const handleRenameRoom = async (id: string, updates: Partial<Pick<Room, 'name' | 'tourNodeId'>>) => {
-    const next = rooms.map(r => (r.id === id ? { ...r, ...updates } : r));
-    await persistLevel({ rooms: next });
-  };
+  const handleRenameRoom = (id: string, name: string) =>
+    changeLevel(l => ({ rooms: l.rooms.map(r => (r.id === id ? { ...r, name } : r)) }));
 
   // Fotos del ambiente (las que se ven en la ficha pública al desplegarlo) —
   // mismo `Room.imageUrl`/`images` que carga el editor de programa de casa;
   // acá se guardan al toque, como el resto de este editor.
   const handleRoomPhotos = async (id: string, updates: Partial<Pick<Room, 'imageUrl' | 'images'>>) => {
-    const next = rooms.map(r => (r.id === id ? { ...r, ...updates } : r));
-    const ok = await persistLevel({ rooms: next });
+    const ok = await changeLevel(l => ({ rooms: l.rooms.map(r => (r.id === id ? { ...r, ...updates } : r)) }));
     if (ok) toast('Foto guardada.');
-  };
-
-  // Subir una panorámica directo desde el ambiente crea (o actualiza) su
-  // nodo en el recorrido 360° y lo vincula solo, sin pasar por la pantalla
-  // separada de Recorrido ni por el <select> de sincronización manual. El
-  // recorrido es único por unidad (no por planta), así que viaja aparte de
-  // los rooms en el mismo PATCH.
-  const handleRoomPanoramaUpload = async (room: Room, url: string) => {
-    if (!url) {
-      const removedNodeId = room.tourNodeId;
-      const nextRooms = rooms.map(r => (r.id === room.id ? { ...r, tourNodeId: undefined } : r));
-      if (!removedNodeId || !unitTourData) {
-        const ok = await persistLevel({ rooms: nextRooms });
-        if (ok) toast('Panorámica quitada.');
-        return;
-      }
-      const nextNodes = unitTourData.nodes.filter(n => n.id !== removedNodeId);
-      const nextInitial = unitTourData.initialNodeId === removedNodeId ? (nextNodes[0]?.id ?? '') : unitTourData.initialNodeId;
-      const nextTour: TourData | null = nextNodes.length > 0 ? { initialNodeId: nextInitial, nodes: nextNodes } : null;
-      const ok = await persistLevel({ rooms: nextRooms }, { tourData: nextTour });
-      if (ok) toast('Panorámica quitada.');
-      return;
-    }
-    const ok = await applyRoomAssignments('tours', [{ roomId: room.id, url }]);
-    if (ok) toast('Panorámica vinculada al ambiente.');
   };
 
   const applyRoomAssignments = async (
@@ -433,8 +486,6 @@ export default function UnitRoomsEditor({
     hits: { roomId: string; url: string }[]
   ): Promise<boolean> => {
     if (hits.length === 0) return true;
-    let nextRooms = [...rooms];
-    let nextTour: TourData | undefined;
 
     if (uploadMode === 'photos') {
       const byRoom = new Map<string, string[]>();
@@ -443,38 +494,25 @@ export default function UnitRoomsEditor({
         list.push(h.url);
         byRoom.set(h.roomId, list);
       }
-      nextRooms = nextRooms.map(r => {
-        const urls = byRoom.get(r.id);
-        if (!urls?.length) return r;
-        const primary = r.imageUrl || urls[0];
-        const rest = r.imageUrl ? urls : urls.slice(1);
-        const merged = [...(r.images ?? []), ...rest];
-        return { ...r, imageUrl: primary, images: merged.length ? merged : undefined };
-      });
-    } else {
-      const currentTour = unitTourData ?? { initialNodeId: '', nodes: [] };
-      const nodes = [...currentTour.nodes];
-      let initialNodeId = currentTour.initialNodeId;
-      for (const h of hits) {
-        const room = nextRooms.find(r => r.id === h.roomId);
-        if (!room) continue;
-        const existingIdx = nodes.findIndex(n => n.id === room.tourNodeId);
-        if (existingIdx >= 0) {
-          nodes[existingIdx] = { ...nodes[existingIdx], imageUrl: h.url };
-        } else {
-          const taken = new Set(nodes.map(n => n.id));
-          let nodeId = room.id;
-          let n = 2;
-          while (taken.has(nodeId)) { nodeId = `${room.id}-${n}`; n++; }
-          nodes.push({ id: nodeId, name: room.name, imageUrl: h.url, initialView: { yaw: 0, pitch: 0, fov: Math.PI / 2 } });
-          if (!initialNodeId) initialNodeId = nodeId;
-          nextRooms = nextRooms.map(r => (r.id === room.id ? { ...r, tourNodeId: nodeId } : r));
-        }
-      }
-      nextTour = { initialNodeId: initialNodeId || nodes[0]?.id || '', nodes };
+      return changeLevel(l => ({
+        rooms: l.rooms.map(r => {
+          const urls = byRoom.get(r.id);
+          if (!urls?.length) return r;
+          const primary = r.imageUrl || urls[0];
+          const rest = r.imageUrl ? urls : urls.slice(1);
+          const merged = [...(r.images ?? []), ...rest];
+          return { ...r, imageUrl: primary, images: merged.length ? merged : undefined };
+        }),
+      }));
     }
 
-    return persistLevel({ rooms: nextRooms }, nextTour ? { tourData: nextTour } : undefined);
+    // 360°: a un ambiente sin principal le pone la principal; a uno que ya
+    // tiene, se la suma como vista extra (no le pisa la imagen).
+    return commitViews((l, t) => {
+      let acc: RoomViewsResult = { tour: t ?? { initialNodeId: '', nodes: [] }, rooms: l.rooms };
+      for (const h of hits) acc = attachViewToRoom(acc.tour, acc.rooms, h.roomId, l.key, { url: h.url });
+      return acc;
+    });
   };
 
   const handleBatchRoomUpload = async (uploadMode: 'photos' | 'tours', fileList: FileList | null) => {
@@ -550,29 +588,31 @@ export default function UnitRoomsEditor({
   };
 
   const handleDeleteRoom = async (id: string) => {
-    const confirmed = await confirmDialog({ message: '¿Borrar este ambiente?', confirmLabel: 'Borrar ambiente', danger: true });
+    const confirmed = await confirmDialog({ message: '¿Borrar este ambiente? Sus vistas 360° quedan en «Panorámicas sin ambiente».', confirmLabel: 'Borrar ambiente', danger: true });
     if (!confirmed) return;
     const next = rooms.filter(r => r.id !== id);
     // Las vistas extra del ambiente quedan en el recorrido, pero sueltas
     // (igual que la principal): si no, se pegarían a otro ambiente que
     // después se cree con el mismo nombre.
-    const detach = (n: TourNode) => n.roomId === id && (n.roomLevel || 'base') === activeLevel.key;
-    const nextTour = unitTourData?.nodes.some(detach)
-      ? { ...unitTourData, nodes: unitTourData.nodes.map(n => {
-          if (!detach(n)) return n;
-          const loose = { ...n };
-          delete loose.roomId;
-          delete loose.roomLevel;
-          return loose;
-        }) }
-      : undefined;
-    const ok = await persistLevel({ rooms: next }, nextTour ? { tourData: nextTour } : undefined);
+    const ok = await changeLevel((l, t) => {
+      const detach = (n: TourNode) => n.roomId === id && (n.roomLevel || 'base') === l.key;
+      const nextTour = t?.nodes.some(detach)
+        ? { ...t, nodes: t.nodes.map(n => {
+            if (!detach(n)) return n;
+            const loose = { ...n };
+            delete loose.roomId;
+            delete loose.roomLevel;
+            return loose;
+          }) }
+        : undefined;
+      return { rooms: l.rooms.filter(r => r.id !== id), ...(nextTour ? { tour: nextTour } : {}) };
+    });
     if (ok) {
       setPoints(prev => {
         const { [id]: _removed, ...rest } = prev;
         return rest;
       });
-      if (activeId === id) setActiveId(next[0]?.id ?? null);
+      if (activeId === id) selectRoom(next[0]?.id ?? null);
     }
   };
 
@@ -582,32 +622,58 @@ export default function UnitRoomsEditor({
 
   const handleSaveShape = async (id: string) => {
     setSavingShape(true);
-    const next = rooms.map(r => (r.id === id ? { ...r, polygon: points[id] ?? [] } : r));
-    const ok = await persistLevel({ rooms: next });
+    const polygon = points[id] ?? [];
+    const ok = await changeLevel(l => ({ rooms: l.rooms.map(r => (r.id === id ? { ...r, polygon } : r)) }));
     setSavingShape(false);
     if (ok) toast('Guardado.');
   };
 
   const handleClear = (id: string) => setPoints(prev => ({ ...prev, [id]: [] }));
 
-  const linkedRoomsCount = useMemo(
-    () => rooms.filter(r => r.tourNodeId && unitTourData?.nodes.some(n => n.id === r.tourNodeId)).length,
-    [rooms, unitTourData]
+  // Qué le falta al minimapa, de toda la unidad (todas las plantas).
+  const readiness = useMemo(
+    () => minimapReadiness({
+      roomPlanImage: baseImage,
+      rooms: baseRooms,
+      levels: levels.slice(1).map(l => ({ id: l.key, label: l.label, planImage: l.planImage, rooms: l.rooms })),
+    }, unitTourData),
+    [baseImage, baseRooms, levels, unitTourData]
   );
+  const roomReadiness = (r: Room): RoomReadiness =>
+    readiness.levels.find(l => l.key === activeLevel.key)?.rooms.find(x => x.roomId === r.id)
+    ?? { roomId: r.id, name: r.name, hasShape: false, hasView: false, viewsTotal: 0, viewsPlaced: 0 };
 
-  const placerViews: PlacerView[] = useMemo(
-    () => rooms.flatMap(r => {
+  const looseNodes = useMemo(() => looseTourNodes(unitTourData, levels), [unitTourData, levels]);
+
+  // Vistas de los ambientes de esta planta, para ubicarlas en su plano.
+  const { placerViews, viewRoom } = useMemo(() => {
+    const owner = new Map<string, string>();
+    const views: PlacerView[] = rooms.flatMap(r => {
       const vs = roomViewNodes(unitTourData, r, activeLevel.key);
-      return vs.map((n, i) => ({
-        nodeId: n.id,
-        title: vs.length > 1 ? `${r.name} · ${n.viewLabel || `Vista ${i + 1}`}` : r.name,
-        imageUrl: n.imageUrl,
-        planPoint: n.planPoint,
-        initialView: n.initialView,
-      }));
-    }),
-    [rooms, unitTourData, activeLevel.key]
-  );
+      return vs.map((n, i) => {
+        owner.set(n.id, r.id);
+        return {
+          nodeId: n.id,
+          title: vs.length > 1 ? `${r.name} · ${n.viewLabel || `Vista ${i + 1}`}` : r.name,
+          imageUrl: n.imageUrl,
+          planPoint: n.planPoint,
+          initialView: n.initialView,
+        };
+      });
+    });
+    return { placerViews: views, viewRoom: owner };
+  }, [rooms, unitTourData, activeLevel.key]);
+
+  const selectedView = (roomPlanImage && placerViews.find(v => v.nodeId === selectedViewId)) || null;
+  const aim = useViewAim(selectedView, handleSaveNodePlan);
+
+  // Tocar el punto de una vista de otro ambiente en el plano elige también
+  // ese ambiente.
+  const handleSelectViewOnPlan = (nodeId: string) => {
+    const owner = viewRoom.get(nodeId);
+    if (owner && owner !== activeId) setActiveId(owner);
+    setSelectedViewId(nodeId);
+  };
 
   const shapes: PolygonShape[] = useMemo(
     () => rooms.map((r, i) => ({
@@ -622,36 +688,37 @@ export default function UnitRoomsEditor({
   if (loading) return <PlanSkeleton />;
   if (loadError) return <ErrorState message="No se pudo cargar la unidad." onRetry={load} />;
 
+  const activeIdx = rooms.findIndex(r => r.id === activeId);
+  const activeRoom = activeIdx >= 0 ? rooms[activeIdx] : null;
+  // Aviso sobre el plano: vistas 360° que faltan ubicar, primero las del
+  // ambiente elegido (si no tiene, las del primero que tenga).
+  const unplaced = placerViews.filter(v => !v.planPoint);
+  const pendingRoomId = unplaced.some(v => viewRoom.get(v.nodeId) === activeId)
+    ? activeId
+    : (unplaced[0] ? viewRoom.get(unplaced[0].nodeId) ?? null : null);
+  const pendingViews = unplaced.filter(v => viewRoom.get(v.nodeId) === pendingRoomId);
+  const pendingRoom = rooms.find(r => r.id === pendingRoomId);
+  const tourLinkClass = 'px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors whitespace-nowrap';
+
   return (
     <m.div {...contentIn} className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <h2 className="m-0 font-display text-[22px] font-semibold tracking-[-0.02em] text-gray-900">Ambientes — {unitCode}</h2>
-            {rooms.length > 0 && (
-              <span className={`text-xs font-medium rounded-full px-2.5 py-1 ${linkedRoomsCount === rooms.length ? 'bg-brand-100 text-brand-800' : 'bg-amber-50 text-amber-800'}`}>
-                {linkedRoomsCount}/{rooms.length} con recorrido 360°
-              </span>
-            )}
+            <MinimapStatus readiness={readiness} />
           </div>
           <p className="text-sm text-gray-500 mt-1">
-            Delimitá cada ambiente sobre el plano {uAgree.del} {unitLabelLower} — arrastrá cualquier punto para ajustarlo, doble click para borrarlo, &quot;Deshacer&quot; (o Ctrl/Cmd+Z) vuelve un paso atrás. Abajo, en cada ambiente, subí sus fotos (se ven en la ficha pública) y su panorámica, que crea el nodo del recorrido 360° automáticamente.
+            Elegí un ambiente: dibujá su forma sobre el plano {uAgree.del} {unitLabelLower} y, en el panel, subí sus fotos y sus vistas 360°. Cada vista se ubica tocando el plano donde se sacó; así arma el minimapa del recorrido.
           </p>
         </div>
         {onOpenTourEditor ? (
-          <button
-            type="button"
-            onClick={onOpenTourEditor}
-            className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors whitespace-nowrap"
-          >
-            Hotspots 360° →
+          <button type="button" onClick={onOpenTourEditor} className={tourLinkClass}>
+            Recorrido 360° (avanzado) →
           </button>
         ) : (
-          <Link
-            href={`/admin/edificios/${buildingId}/pisos/${floorId}/unidades/${unitId}/tour`}
-            className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-gray-800 transition-colors whitespace-nowrap"
-          >
-            Recorrido 360° →
+          <Link href={`/admin/edificios/${buildingId}/pisos/${floorId}/unidades/${unitId}/tour`} className={tourLinkClass}>
+            Recorrido 360° (avanzado) →
           </Link>
         )}
       </div>
@@ -709,38 +776,119 @@ export default function UnitRoomsEditor({
         </div>
       </div>
 
-      {/* La lista de ambientes (nombre, fotos, panorámica) no depende del
-          plano: solo la delimitación lo necesita. Sin plano se ve el aviso en
-          lugar del lienzo, pero se pueden crear ambientes y subirles fotos. */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
-        {!roomPlanImage ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-10 text-center text-gray-400">
-            Cargá el plano de ambientes de arriba para poder delimitarlos. Mientras tanto, podés crear los ambientes y subirles fotos acá al lado.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-              <button
-                onClick={() => setMode('rectangle')}
-                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${mode === 'rectangle' ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                Rectángulo
-              </button>
-              <button
-                onClick={() => setMode('point')}
-                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${mode === 'point' ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                Forma libre
+        <div className="space-y-4 min-w-0">
+          {/* El plano: dibujar la forma del ambiente elegido, o ubicar una de
+              sus vistas 360° (mismo plano, otro modo). */}
+          {!roomPlanImage ? (
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-10 text-center text-gray-400">
+              Cargá el plano de ambientes de arriba para poder delimitarlos. Mientras tanto, podés crear los ambientes y subirles fotos y 360°.
+            </div>
+          ) : selectedView ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 rounded-xl border-[1.5px] border-gray-900 bg-white p-2.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={selectedView.imageUrl} alt="" className="w-20 h-10 shrink-0 rounded-lg object-cover bg-gray-100" />
+                <p className="m-0 flex-1 min-w-0 text-sm text-gray-700 leading-snug">
+                  Ubicando <strong className="font-semibold text-gray-900">{selectedView.title}</strong>:{' '}
+                  {selectedView.planPoint
+                    ? 'tocá otro lugar del plano para moverla, y girá el cono desde el panel.'
+                    : 'tocá el plano donde estaba la cámara cuando se sacó.'}
+                </p>
+                <button type="button" onClick={() => setSelectedViewId(null)} className="shrink-0 text-xs px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors">
+                  Volver a la forma
+                </button>
+              </div>
+              <PlanViewsLayer
+                planImage={roomPlanImage}
+                rooms={rooms}
+                views={placerViews}
+                selectedId={selectedView.nodeId}
+                aim={aim}
+                onSelect={handleSelectViewOnPlan}
+                highlightRoomId={activeId}
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {pendingRoom && pendingViews.length > 0 && (
+                <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={pendingViews[0].imageUrl} alt="" className="w-20 h-10 shrink-0 rounded-lg object-cover bg-gray-100" />
+                  <p className="m-0 flex-1 min-w-0 text-sm text-amber-900 leading-snug">
+                    <strong className="font-semibold">{pendingRoom.name}</strong> tiene {pendingViews.length} {pendingViews.length === 1 ? 'vista 360° sin ubicar' : 'vistas 360° sin ubicar'}.{' '}
+                    {pendingViews.length === 1 ? 'Ubicala' : 'Ubicalas'} en el plano para que {pendingViews.length === 1 ? 'aparezca' : 'aparezcan'} en el minimapa.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectViewOnPlan(pendingViews[0].nodeId)}
+                    className="shrink-0 h-8 px-3 rounded-lg bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition-colors"
+                  >
+                    Ubicar ahora
+                  </button>
+                </div>
+              )}
+              <div className="flex items-center gap-3 flex-wrap">
+                <p className="m-0 text-sm text-gray-700 flex-1 min-w-0">
+                  {activeRoom
+                    ? <>Dibujando la forma de <strong className="font-semibold text-gray-900">{activeRoom.name}</strong></>
+                    : 'Elegí un ambiente para dibujar su forma'}
+                </p>
+                <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 w-fit">
+                  <button
+                    onClick={() => setMode('rectangle')}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${mode === 'rectangle' ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-700'}`}
+                  >
+                    Rectángulo
+                  </button>
+                  <button
+                    onClick={() => setMode('point')}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${mode === 'point' ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-700'}`}
+                  >
+                    Forma libre
+                  </button>
+                </div>
+              </div>
+              <PolygonCanvas imageUrl={roomPlanImage} shapes={shapes} activeId={activeId} mode={mode} onPointsChange={handlePointsChange} onComplete={handleSaveShape} />
+            </div>
+          )}
+
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 space-y-3">
+            <h3 className="m-0 font-semibold text-gray-900 text-sm">Ambientes</h3>
+            {rooms.length > 0 ? (
+              <RoomChips
+                rooms={rooms.map((r, i) => ({ room: r, color: PALETTE[i % PALETTE.length], readiness: roomReadiness(r) }))}
+                activeId={activeId}
+                onSelect={selectRoom}
+                onDropNode={handleAttachNode}
+              />
+            ) : (
+              <div className="text-center space-y-2.5 py-2">
+                <p className="m-0 text-gray-500 text-sm">Todavía no hay ambientes cargados.</p>
+                <button
+                  type="button"
+                  onClick={handleSuggestRooms}
+                  className="inline-flex items-center h-8 px-3.5 rounded-lg bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition-colors"
+                >
+                  Sugerir ambientes desde ficha
+                </button>
+              </div>
+            )}
+            <div className="flex gap-2">
+              <input
+                value={newRoomName}
+                onChange={e => setNewRoomName(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRoom(); } }}
+                placeholder="Nuevo ambiente (ej: Dormitorio)"
+                className="flex-1 text-sm px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"
+              />
+              <button onClick={handleAddRoom} className="shrink-0 text-sm px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 transition-colors whitespace-nowrap">
+                + Agregar
               </button>
             </div>
-            <PolygonCanvas imageUrl={roomPlanImage} shapes={shapes} activeId={activeId} mode={mode} onPointsChange={handlePointsChange} onComplete={handleSaveShape} />
-          </div>
-        )}
 
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-            <div className="px-5 py-3 border-b border-gray-200 flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="font-semibold text-gray-900 text-sm">Ambientes</h3>
-              {rooms.length > 0 && (
+            {rooms.length > 0 && (
+              <div className="space-y-2">
                 <input
                   ref={batchPhotosRef}
                   type="file"
@@ -749,8 +897,6 @@ export default function UnitRoomsEditor({
                   className="hidden"
                   onChange={e => { handleBatchRoomUpload('photos', e.target.files); e.target.value = ''; }}
                 />
-              )}
-              {rooms.length > 0 && (
                 <input
                   ref={batchToursRef}
                   type="file"
@@ -759,10 +905,6 @@ export default function UnitRoomsEditor({
                   className="hidden"
                   onChange={e => { handleBatchRoomUpload('tours', e.target.files); e.target.value = ''; }}
                 />
-              )}
-            </div>
-            {rooms.length > 0 && (
-              <div className="px-4 py-2.5 bg-gray-50/70 border-b border-gray-200 space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -817,8 +959,9 @@ export default function UnitRoomsEditor({
                 )}
               </div>
             )}
+
             {batchUnmatched.length > 0 && (
-              <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 space-y-2">
+              <div className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-amber-800 font-medium">
                   <span>{batchUnmatched.length} {batchUnmatched.length === 1 ? 'archivo sin coincidencia' : 'archivos sin coincidencia'} — elegí el ambiente</span>
                   <button type="button" onClick={() => setBatchUnmatched([])} className="underline">
@@ -851,179 +994,49 @@ export default function UnitRoomsEditor({
               </div>
             )}
 
-            <div className="divide-y divide-gray-100">
-              {rooms.map((r, i) => {
-                const isActive = r.id === activeId;
-                const pointCount = points[r.id]?.length ?? 0;
-                const photoCount = (r.imageUrl ? 1 : 0) + (r.images?.length ?? 0);
-                const linkedNode = unitTourData?.nodes.find(n => n.id === r.tourNodeId);
-                return (
-                  <div key={r.id} className={`transition-colors ${isActive ? 'bg-brand-50/40' : ''}`}>
-                    <div className="px-4 py-3 flex items-center gap-2.5">
-                      <span className="w-3 h-3 rounded-full shrink-0" style={{ background: PALETTE[i % PALETTE.length] }} />
-                      <button
-                        type="button"
-                        onClick={() => setActiveId(isActive ? null : r.id)}
-                        className="font-medium text-gray-900 text-sm text-left flex-1 min-w-0 flex items-center gap-2 flex-wrap"
-                      >
-                        <span className="truncate">{r.name}</span>
-                        <span className="flex items-center gap-1 text-[10.5px] font-normal">
-                          {photoCount > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700">
-                              {photoCount} {photoCount === 1 ? 'foto' : 'fotos'}
-                            </span>
-                          )}
-                          {linkedNode?.imageUrl && (
-                            <span className="px-1.5 py-0.5 rounded bg-brand-100 text-brand-800">360°</span>
-                          )}
-                          {roomPlanImage && pointCount >= 3 && (
-                            <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">Plano</span>
-                          )}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveId(isActive ? null : r.id)}
-                        className="text-xs text-gray-500 hover:text-gray-800 px-1.5 py-0.5"
-                      >
-                        {isActive ? 'Cerrar' : 'Editar'}
-                      </button>
-                      <button type="button" onClick={() => handleDeleteRoom(r.id)} className="text-xs text-red-700 hover:text-red-800">
-                        Borrar
-                      </button>
-                    </div>
-
-                    {isActive && (
-                      <div className="px-4 pb-4 pt-1 pl-9 space-y-2.5">
-                        <input
-                          defaultValue={r.name}
-                          onBlur={e => e.target.value !== r.name && e.target.value.trim() && handleRenameRoom(r.id, { name: e.target.value.trim() })}
-                          className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:ring-2 focus:ring-brand-500 outline-none"
-                          placeholder="Nombre"
-                        />
-                        <div className="space-y-1">
-                          <p className="text-[11px] font-medium text-gray-500">Foto del ambiente</p>
-                          <ImageUploader value={r.imageUrl ?? ''} onChange={url => handleRoomPhotos(r.id, { imageUrl: url || undefined })} folder="units" />
-                        </div>
-                        <MultiImageUploader
-                          label="Más fotos de este ambiente"
-                          values={r.images ?? []}
-                          onChange={urls => handleRoomPhotos(r.id, { images: urls.length ? urls : undefined })}
-                          folder="units"
-                        />
-                        <div className="space-y-1">
-                          <p className="text-[11px] font-medium text-gray-500">Panorámica 360°</p>
-                          <ImageUploader value={linkedNode?.imageUrl ?? ''} onChange={url => handleRoomPanoramaUpload(r, url)} folder="tours" />
-                        </div>
-                        {(unitTourData?.nodes.length ?? 0) > 0 && (
-                          <select
-                            value={r.tourNodeId ?? ''}
-                            onChange={e => handleRenameRoom(r.id, { tourNodeId: e.target.value || undefined })}
-                            className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:ring-2 focus:ring-brand-500 outline-none"
-                          >
-                            <option value="">— o vincular a un nodo ya cargado —</option>
-                            {(unitTourData?.nodes ?? []).map(n => (
-                              <option key={n.id} value={n.id}>{n.name}</option>
-                            ))}
-                          </select>
-                        )}
-                        {(linkedNode || roomViewNodes(unitTourData, r, activeLevel.key).length > 0) && (
-                          <RoomViewsBlock
-                            views={roomViewNodes(unitTourData, r, activeLevel.key)}
-                            primaryId={r.tourNodeId}
-                            onRename={(n, label) => handleRenameView(r, n, label)}
-                            onRemove={handleRemoveView}
-                            onAdd={url => handleAddRoomView(r, url)}
-                          />
-                        )}
-                        {roomPlanImage && <p className="text-xs text-gray-400">{pointCount} {pointCount === 1 ? 'punto' : 'puntos'} en el plano</p>}
-
-                        {roomPlanImage && (
-                          <div className="flex items-center gap-2">
-                            <button type="button" onClick={() => handleClear(r.id)} disabled={pointCount === 0} className="text-xs px-2.5 py-1 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 text-gray-700 rounded-lg transition-colors">
-                              Vaciar
-                            </button>
-                            <button type="button" onClick={() => handleSaveShape(r.id)} disabled={savingShape || pointCount < 3} className="text-xs px-2.5 py-1 bg-gray-900 hover:bg-gray-800 disabled:opacity-40 text-white rounded-lg transition-colors ml-auto">
-                              {savingShape ? 'Guardando...' : 'Guardar forma'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {rooms.length === 0 && (
-                <div className="p-6 text-center space-y-2.5">
-                  <p className="m-0 text-gray-500 text-sm">Todavía no hay ambientes cargados.</p>
-                  <button
-                    type="button"
-                    onClick={handleSuggestRooms}
-                    className="inline-flex items-center h-8 px-3.5 rounded-lg bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition-colors"
-                  >
-                    Sugerir ambientes desde ficha
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 bg-gray-50/50 flex gap-2">
-              <input
-                value={newRoomName}
-                onChange={e => setNewRoomName(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddRoom(); } }}
-                placeholder="Nuevo ambiente (ej: Dormitorio)"
-                className="flex-1 text-sm px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"
-              />
-              <button onClick={handleAddRoom} className="shrink-0 text-sm px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 transition-colors whitespace-nowrap">
-                + Agregar
-              </button>
-            </div>
+            <LoosePanoramasTray
+              nodes={looseNodes}
+              rooms={rooms}
+              onAssign={(nodeId, roomId) => handleAttachNode(roomId, nodeId)}
+              onDelete={handleDeleteLoose}
+              onUpload={handleUploadLoose}
+            />
           </div>
-      </div>
-
-      {roomPlanImage && placerViews.length > 0 && (
-        <TourNodePlacer key={activeLevel.key} planImage={roomPlanImage} rooms={rooms} views={placerViews} onSave={handleSaveNodePlan} />
-      )}
-    </m.div>
-  );
-}
-
-// Vistas 360° de un ambiente: la principal y las extras, cada una con su
-// nombre corto ("Mesa", "Sillón") que se ve en el minimapa del visor.
-function RoomViewsBlock({ views, primaryId, onRename, onRemove, onAdd }: {
-  views: TourNode[];
-  primaryId?: string;
-  onRename: (node: TourNode, label: string) => void;
-  onRemove: (node: TourNode) => void;
-  onAdd: (url: string) => void;
-}) {
-  return (
-    <div className="space-y-1.5 rounded-lg border border-gray-200 bg-gray-50/60 p-2.5">
-      <p className="text-[11px] font-medium text-gray-500">Vistas 360° de este ambiente</p>
-      {views.map((n, i) => (
-        <div key={n.id} className="flex items-center gap-2">
-          <span className="w-12 shrink-0 text-[11px] text-gray-500">Vista {i + 1}</span>
-          <input
-            key={n.viewLabel ?? ''}
-            defaultValue={n.viewLabel ?? ''}
-            onBlur={e => onRename(n, e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-            placeholder={n.id === primaryId ? 'Principal (ej. Mesa)' : 'ej. Sillón'}
-            aria-label={`Nombre de la vista ${i + 1}`}
-            className="flex-1 min-w-0 text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:ring-2 focus:ring-brand-500 outline-none"
-          />
-          {n.id !== primaryId && (
-            <button type="button" onClick={() => onRemove(n)} className="text-[11px] text-red-700 hover:text-red-800 shrink-0">
-              Quitar
-            </button>
-          )}
         </div>
-      ))}
-      <div className="space-y-1 pt-1">
-        <p className="text-[11px] text-gray-500">+ Otra vista 360° del mismo ambiente</p>
-        <ImageUploader value="" onChange={onAdd} folder="tours" />
+
+        {activeRoom ? (
+          <RoomPanel
+            key={`${activeLevel.key}:${activeRoom.id}`}
+            room={activeRoom}
+            color={PALETTE[activeIdx % PALETTE.length]}
+            readiness={roomReadiness(activeRoom)}
+            hasPlan={!!roomPlanImage}
+            pointCount={points[activeRoom.id]?.length ?? 0}
+            savingShape={savingShape}
+            views={roomViewNodes(unitTourData, activeRoom, activeLevel.key)}
+            primaryId={activeRoom.tourNodeId}
+            selectedViewId={selectedView?.nodeId ?? null}
+            aimSlot={selectedView ? <ViewAimPanel view={selectedView} aim={aim} /> : null}
+            onRename={name => handleRenameRoom(activeRoom.id, name)}
+            onDelete={() => handleDeleteRoom(activeRoom.id)}
+            onClearShape={() => handleClear(activeRoom.id)}
+            onSaveShape={() => handleSaveShape(activeRoom.id)}
+            onPhotos={updates => handleRoomPhotos(activeRoom.id, updates)}
+            onSelectView={nodeId => {
+              if (nodeId && !roomPlanImage) { toast('Subí el plano de la planta para ubicar la vista.', 'error'); return; }
+              setSelectedViewId(nodeId);
+            }}
+            onUploadView={url => handleUploadRoomView(activeRoom, url)}
+            onRenameView={(n, label) => handleRenameView(activeRoom, n, label)}
+            onReplaceViewImage={(n, url) => handleReplaceViewImage(n, url)}
+            onDetachView={n => handleDetachView(activeRoom, n)}
+          />
+        ) : (
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center text-sm text-gray-500">
+            Elegí un ambiente para cargar su forma, fotos y vistas 360°.
+          </div>
+        )}
       </div>
-    </div>
+    </m.div>
   );
 }

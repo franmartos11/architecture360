@@ -15,6 +15,14 @@ const VirtualTour = dynamic(() => import('@/components/tour/VirtualTour'), { ssr
 interface TourEditorProps {
   initialTourData: TourData | null;
   onPersist: (tourData: TourData) => Promise<boolean>;
+  /**
+   * Recorrido de una unidad: las panorámicas se suben, cambian y borran en
+   * Ambientes (cada una en su ambiente); acá solo se arma el recorrido
+   * (flechas, puntos de info, escena inicial, vista inicial).
+   */
+  unitExtrasOnly?: boolean;
+  /** Aviso arriba del editor (ej. dónde se suben las panorámicas). */
+  uploadsHint?: React.ReactNode;
 }
 
 const EMPTY_TOUR: TourData = { initialNodeId: '', nodes: [] };
@@ -76,7 +84,7 @@ function SceneCard({ node, index, count, isActive, isInitial, isUnreachable, onS
   );
 }
 
-export default function TourEditor({ initialTourData, onPersist }: TourEditorProps) {
+export default function TourEditor({ initialTourData, onPersist, unitExtrasOnly = false, uploadsHint }: TourEditorProps) {
   const confirmDialog = useConfirm();
   const [tour, setTour] = useState<TourData>(initialTourData ?? EMPTY_TOUR);
   const [activeNodeId, setActiveNodeId] = useState<string | null>(initialTourData?.nodes[0]?.id ?? null);
@@ -382,7 +390,12 @@ export default function TourEditor({ initialTourData, onPersist }: TourEditorPro
 
   return (
     <div className="flex flex-col gap-4">
-      {tour.nodes.length === 0 ? (
+      {uploadsHint}
+      {tour.nodes.length === 0 && unitExtrasOnly ? (
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500">
+          Todavía no hay vistas 360°.
+        </div>
+      ) : tour.nodes.length === 0 ? (
         <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <h3 className="m-0 text-[15px] font-semibold text-gray-900">Escenas del recorrido</h3>
@@ -429,16 +442,18 @@ export default function TourEditor({ initialTourData, onPersist }: TourEditorPro
                 />
               ))}
             </div>
-            <AddNodePanel
-              newNodeName={newNodeName}
-              setNewNodeName={setNewNodeName}
-              newNodeImage={newNodeImage}
-              setNewNodeImage={setNewNodeImage}
-              onAdd={handleAddNode}
-              onBulkAdd={handleBulkAdd}
-              open={addNodeOpen}
-              onToggle={() => setAddNodeOpen(o => !o)}
-            />
+            {!unitExtrasOnly && (
+              <AddNodePanel
+                newNodeName={newNodeName}
+                setNewNodeName={setNewNodeName}
+                newNodeImage={newNodeImage}
+                setNewNodeImage={setNewNodeImage}
+                onAdd={handleAddNode}
+                onBulkAdd={handleBulkAdd}
+                open={addNodeOpen}
+                onToggle={() => setAddNodeOpen(o => !o)}
+              />
+            )}
           </aside>
 
           {/* Visor */}
@@ -631,7 +646,7 @@ export default function TourEditor({ initialTourData, onPersist }: TourEditorPro
 
                   {orphanWarning}
 
-                  <div className="flex flex-col gap-2">
+                  {!unitExtrasOnly && <div className="flex flex-col gap-2">
                     <span className={sideLabel}>Panorámica</span>
                     {replacingImage ? (
                       <div className="flex flex-col gap-2">
@@ -641,7 +656,7 @@ export default function TourEditor({ initialTourData, onPersist }: TourEditorPro
                     ) : (
                       <button type="button" onClick={() => setReplacingImage(true)} className="self-start min-h-[36px] text-[13px] font-semibold text-gray-900 underline underline-offset-2">Reemplazar panorámica</button>
                     )}
-                  </div>
+                  </div>}
 
                   <label className="flex flex-col gap-1.5">
                     <span className={sideLabel}>Texto en el visor</span>
@@ -664,7 +679,9 @@ export default function TourEditor({ initialTourData, onPersist }: TourEditorPro
                     >
                       {tour.initialNodeId === activeNode.id ? '★ Escena inicial' : 'Marcar como inicial'}
                     </button>
-                    <button type="button" onClick={() => handleDeleteNode(activeNode.id)} className="min-h-[40px] px-3 text-[13px] font-semibold whitespace-nowrap text-red-700 hover:text-red-800">Borrar escena</button>
+                    {!unitExtrasOnly && (
+                      <button type="button" onClick={() => handleDeleteNode(activeNode.id)} className="min-h-[40px] px-3 text-[13px] font-semibold whitespace-nowrap text-red-700 hover:text-red-800">Borrar escena</button>
+                    )}
                   </div>
                 </>
               )}

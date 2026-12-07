@@ -3,17 +3,11 @@
 import { m } from 'framer-motion';
 import { useContentIn } from '@/components/ui/Loaded';
 import { useState, useEffect, useRef, useMemo, startTransition } from 'react';
-import dynamic from 'next/dynamic';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import ImageUploader from '@/components/admin/ImageUploader';
 import MultiImageUploader from '@/components/admin/MultiImageUploader';
 import TourOrientationControl from '@/components/admin/TourOrientationControl';
 
-// Editor de recorrido 360° — pesado (VirtualTour, panoramas). Solo se
-// carga cuando se abre un depto a editar, no en cada mount de esta pantalla.
-const TourEditor = dynamic(() => import('@/components/admin/TourEditor'), {
-  loading: () => <div className="h-40 rounded-xl bg-gray-100 animate-pulse" />,
-});
 import type { UnitType, UnitStatus, UnitCategory, TourData, Room, RoomKind, UnitLevel } from '@/types';
 import type { UnitRow as DbUnitRow } from '@/types/database';
 import { SkeletonForm } from '@/components/ui/Skeleton';
@@ -33,6 +27,8 @@ import { formatPrice, deriveUnitType, hasRoomProgram, roomCounts, synthesizeRoom
 import { fillMissing } from '@/lib/unit-copy';
 import { UNIT_PLAN_FIELDS } from '@/lib/unit-fields';
 import { levelLabel } from '@/lib/unit-levels';
+import { minimapReadiness } from '@/lib/tour-minimap';
+import { minimapStatusText } from '@/components/admin/rooms/MinimapStatus';
 
 type UnitRow = Pick<DbUnitRow,
   | 'id' | 'code' | 'model_name' | 'type' | 'category' | 'total_area' | 'inner_area' | 'balcony_area'
@@ -205,9 +201,8 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
   const [rooms, setRooms] = useState<Room[]>([]);
   const [levels, setLevels] = useState<UnitLevel[]>([]);
   const [activePlanta, setActivePlanta] = useState(0); // 0 = planta baja
-  // Recorrido 360° del depto que se está editando — se muestra inline en el
-  // form (TourEditor autoguarda su propio campo tour_data, aparte del
-  // "Guardar cambios" del resto).
+  // Recorrido 360° del depto que se está editando — solo para el resumen
+  // de "360° y minimapa" (se carga en Ambientes).
   const [editUnitTourData, setEditUnitTourData] = useState<TourData | null>(null);
   const toast = useToast();
   const confirmDialog = useConfirm();
@@ -979,31 +974,28 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
             folder="units"
           />
 
-          {/* Recorrido 360° del depto — inline, acá mismo. Autoguarda su
-              propio campo (tour_data), independiente del "Guardar cambios". */}
-          {!unitIsLand && editingId && (
-            <div id="depto-tour-section" className="pt-4 border-t border-gray-100 space-y-2 scroll-mt-4">
-              <div>
-                <h4 className="text-sm font-semibold text-gray-900">Creá tu recorrido — {form.code}</h4>
-                <p className="text-xs text-gray-400">
-                  Una panorámica 360° (imagen equirectangular) por ambiente. Se guarda solo. Al duplicar un depto igual, el recorrido viaja con él.
+          {/* 360° y minimapa del depto: se cargan en Ambientes (cada vista
+              en su ambiente); acá solo el resumen y los accesos. */}
+          {!unitIsLand && editingId && (() => {
+            const row = units.find(u => u.id === editingId);
+            const viewCount = editUnitTourData?.nodes.length ?? 0;
+            const status = minimapStatusText(minimapReadiness({ roomPlanImage: row?.room_plan_image, rooms: row?.rooms, levels: row?.levels }, editUnitTourData));
+            const unitBase = buildingId ? `/admin/edificios/${buildingId}/pisos/${floorId}/unidades/${editingId}` : null;
+            return (
+              <div id="depto-tour-section" className="pt-4 border-t border-gray-100 space-y-2 scroll-mt-4">
+                <h4 className="m-0 text-sm font-semibold text-gray-900">360° y minimapa — {form.code}</h4>
+                <p className="m-0 text-xs text-gray-500">
+                  {viewCount} {viewCount === 1 ? 'vista 360°' : 'vistas 360°'} · {status}
                 </p>
+                {unitBase && (
+                  <div className="flex items-center gap-4 flex-wrap">
+                    <Link href={`${unitBase}/ambientes`} className="text-sm font-medium text-brand-600 hover:text-brand-700">Cargar en Ambientes →</Link>
+                    <Link href={`${unitBase}/tour`} className="text-sm font-medium text-gray-600 hover:text-gray-900">Recorrido 360° (avanzado)</Link>
+                  </div>
+                )}
               </div>
-              <TourEditor
-                key={editingId}
-                initialTourData={editUnitTourData}
-                onPersist={async (next) => {
-                  const res = await fetch(`/api/admin/units/${editingId}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ tourData: next }),
-                  });
-                  if (res.ok) setEditUnitTourData(next);
-                  return res.ok;
-                }}
-              />
-            </div>
-          )}
+            );
+          })()}
 
           <p className="text-xs text-gray-500">
             {unitIsLand

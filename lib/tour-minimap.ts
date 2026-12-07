@@ -213,3 +213,91 @@ export function buildTourSteps(model: MiniMapModel, tourNodes: Pick<TourNode, 'i
   }
   return { floors, order: floors.flatMap(f => f.groups.flatMap(g => g.nodeIds)) };
 }
+
+// --- Carga en el admin: qué le falta a la unidad para tener minimapa ---
+
+export interface RoomReadiness {
+  roomId: string;
+  name: string;
+  hasShape: boolean;
+  hasView: boolean;
+  viewsTotal: number;
+  viewsPlaced: number;
+}
+
+export interface LevelReadiness {
+  key: string;
+  label: string;
+  hasPlan: boolean;
+  rooms: RoomReadiness[];
+}
+
+export interface MinimapReadiness {
+  levels: LevelReadiness[];
+  /** Panorámicas del recorrido que no son de ningún ambiente. */
+  looseCount: number;
+  /** El minimapa se ve en el sitio (al menos un ambiente con punto). */
+  ready: boolean;
+  /** Cada planta con ambientes tiene plano, y cada ambiente forma y 360°. */
+  complete: boolean;
+  missing: { plan: number; shape: number; view: number };
+}
+
+/** Plantas de la unidad con sus ambientes: la base y las de `levels`. */
+function unitLevels(unit: MiniMapUnitLike): { key: string; label: string; planImage: string; rooms: Room[] }[] {
+  return [
+    { key: BASE_LEVEL, label: 'Planta baja', planImage: unit.roomPlanImage ?? '', rooms: unit.rooms ?? [] },
+    ...(unit.levels ?? []).map(l => ({ key: l.id, label: l.label, planImage: l.planImage ?? '', rooms: l.rooms ?? [] })),
+  ];
+}
+
+/**
+ * Panorámicas sueltas: no son la principal de ningún ambiente (de ninguna
+ * planta) ni una vista extra de un ambiente que exista en su planta.
+ */
+export function looseTourNodes(tour: TourData | null | undefined, levels: { key: string; rooms: Room[] }[]): TourNode[] {
+  if (!tour) return [];
+  const primaries = new Set(levels.flatMap(l => l.rooms.map(r => r.tourNodeId).filter((id): id is string => !!id)));
+  return tour.nodes.filter(n => {
+    if (primaries.has(n.id)) return false;
+    if (!n.roomId) return true;
+    const level = levels.find(l => l.key === nodeLevel(n));
+    return !level?.rooms.some(r => r.id === n.roomId);
+  });
+}
+
+export function minimapReadiness(unit: MiniMapUnitLike, tour: TourData | null | undefined): MinimapReadiness {
+  const all = unitLevels(unit);
+  const levels: LevelReadiness[] = all
+    .filter(l => l.rooms.length > 0 || !!l.planImage)
+    .map(l => ({
+      key: l.key,
+      label: l.label,
+      hasPlan: !!l.planImage,
+      rooms: l.rooms.map(r => {
+        const views = roomViewNodes(tour, r, l.key);
+        return {
+          roomId: r.id,
+          name: r.name,
+          hasShape: isDrawn(r.polygon),
+          hasView: views.length > 0,
+          viewsTotal: views.length,
+          viewsPlaced: views.filter(v => !!v.planPoint).length,
+        };
+      }),
+    }));
+  const rooms = levels.flatMap(l => l.rooms);
+  const missing = {
+    plan: levels.filter(l => l.rooms.length > 0 && !l.hasPlan).length,
+    shape: rooms.filter(r => !r.hasShape).length,
+    view: rooms.filter(r => !r.hasView).length,
+  };
+  const model = buildMiniMap(unit, tour, { base: 'Planta baja', baseShort: 'PB' });
+  return {
+    levels,
+    looseCount: looseTourNodes(tour, all).length,
+    ready: model?.floors.some(f => f.markers.length > 0) ?? false,
+    complete: rooms.length > 0 && missing.plan === 0 && missing.shape === 0 && missing.view === 0,
+    missing,
+  };
+}

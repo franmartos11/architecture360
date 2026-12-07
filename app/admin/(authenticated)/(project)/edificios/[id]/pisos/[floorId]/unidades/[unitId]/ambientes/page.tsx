@@ -12,7 +12,7 @@ type VisualTab = 'ambientes' | 'portada' | 'planos' | 'tour';
 
 export default function UnitAmbientesPage({ params }: { params: Promise<{ id: string; floorId: string; unitId: string }> }) {
   const { id: buildingId, floorId, unitId } = use(params);
-  const { unit, values, patch } = useUnitShell();
+  const { unit, values, patch, setLocal } = useUnitShell();
   const [tab, setTab] = useState<VisualTab>('ambientes');
   const [liveTourData, setLiveTourData] = useState<TourData | null>(values.tourData);
   const [tourKey, setTourKey] = useState(0);
@@ -25,7 +25,7 @@ export default function UnitAmbientesPage({ params }: { params: Promise<{ id: st
     { id: 'ambientes', label: 'Ambientes y 360°', count: unit.rooms?.length ?? 0 },
     { id: 'portada', label: 'Portada y galería', count: photoCount },
     { id: 'planos', label: 'Planos 2D/3D', count: planCount },
-    { id: 'tour', label: 'Hotspots 360°', count: nodeCount },
+    { id: 'tour', label: 'Recorrido 360° (avanzado)', count: nodeCount },
   ];
 
   const handleTourDataFromRooms = (td: TourData | null) => {
@@ -67,6 +67,7 @@ export default function UnitAmbientesPage({ params }: { params: Promise<{ id: st
           unitId={unitId}
           onOpenTourEditor={() => setTab('tour')}
           onTourDataUpdated={handleTourDataFromRooms}
+          onUnitSaved={setLocal}
         />
       )}
 
@@ -84,19 +85,23 @@ export default function UnitAmbientesPage({ params }: { params: Promise<{ id: st
       )}
 
       {tab === 'tour' && (
-        <div className="space-y-3">
-          <p className="text-xs text-gray-500 leading-relaxed">
-            Conectá con flechas las panorámicas 360° que cargaste en cada ambiente y elegí la escena de inicio.
-          </p>
-          <TourEditor
-            key={tourKey}
-            initialTourData={liveTourData}
-            onPersist={async next => {
-              setLiveTourData(next);
-              return patch({ tourData: next });
-            }}
-          />
-        </div>
+        <TourEditor
+          key={tourKey}
+          initialTourData={liveTourData}
+          onPersist={async next => {
+            setLiveTourData(next);
+            return patch({ tourData: next });
+          }}
+          unitExtrasOnly
+          uploadsHint={
+            <p className="m-0 text-xs text-gray-500 leading-relaxed">
+              Conectá con flechas las vistas 360° y elegí la escena de inicio.{' '}
+              <button type="button" onClick={() => setTab('ambientes')} className="font-semibold text-gray-900 underline underline-offset-2">
+                Las panorámicas se suben en Ambientes, cada una en su ambiente.
+              </button>
+            </p>
+          }
+        />
       )}
     </div>
   );

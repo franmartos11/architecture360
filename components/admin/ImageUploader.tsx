@@ -30,6 +30,12 @@ interface ImageUploaderProps {
    * 1600 px se estira ~3 veces y se ve borrosa.
    */
   minWidth?: number;
+  /**
+   * La URL pegada se avisa una sola vez, al salir del campo o con Enter, y
+   * solo si parece una URL. Para los que crean algo nuevo con cada cambio
+   * (una vista 360° por cambio): avisar por tecla crearía una por letra.
+   */
+  commitUrlOnBlur?: boolean;
 }
 
 // Subida de imagen a Supabase Storage con drag&drop, más un campo de
@@ -43,7 +49,16 @@ export default function ImageUploader({
   onUploadingChange,
   compress = folder !== 'tours' && folder !== 'floorplans',
   minWidth = folder === 'masterplan' ? 2400 : undefined,
+  commitUrlOnBlur = false,
 }: ImageUploaderProps) {
+  const [urlDraft, setUrlDraft] = useState('');
+  const commitUrlDraft = () => {
+    const url = urlDraft.trim();
+    if (!/^https?:\/\/\S+$/.test(url)) return;
+    setUrlDraft('');
+    setShowUrlInput(false);
+    onChange(url);
+  };
   const [uploading, setUploading] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
   const [error, setError] = useState('');
@@ -158,8 +173,10 @@ export default function ImageUploader({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             {showUrlInput ? (
               <input
-                value={value}
-                onChange={e => onChange(e.target.value)}
+                value={commitUrlOnBlur ? urlDraft : value}
+                onChange={e => (commitUrlOnBlur ? setUrlDraft(e.target.value) : onChange(e.target.value))}
+                onBlur={commitUrlOnBlur ? commitUrlDraft : undefined}
+                onKeyDown={commitUrlOnBlur ? e => { if (e.key === 'Enter') { e.preventDefault(); commitUrlDraft(); } } : undefined}
                 placeholder="Pegá una URL directamente"
                 autoFocus
                 className="w-full text-xs px-2.5 py-1 border border-gray-200 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none font-mono text-gray-500"
