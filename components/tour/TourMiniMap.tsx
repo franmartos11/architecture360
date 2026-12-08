@@ -42,15 +42,23 @@ interface TourMiniMapProps {
   className?: string;
   /** Posición calculada (ej. arriba de la barra del recorrido). */
   style?: CSSProperties;
+  /**
+   * 'glass' (recorrido del proyecto): vidrio translúcido, más grande (244 px;
+   * 190 en el celular), con los ambientes siempre marcados y sin el nombre
+   * abajo (ya está en la barra del recorrido).
+   */
+  variant?: 'card' | 'glass';
 }
 
-export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, className = '', style }: TourMiniMapProps) {
+export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, className = '', style, variant = 'card' }: TourMiniMapProps) {
+  const glass = variant === 'glass';
   const t = useT();
   const here = currentNodeId ? model.nodes[currentNodeId] : undefined;
   // En escritorio arranca siempre abierto y en el celular siempre minimizado
   // (no se recuerda entre visitas: se minimiza solo por esa vez).
   const [open, setOpen] = useState(() => !isPhone());
-  const [zonesOn, setZonesOn] = useState(() => readFlag(ZONES_KEY, true));
+  const [zonesPref, setZonesOn] = useState(() => readFlag(ZONES_KEY, true));
+  const zonesOn = glass || zonesPref;
   const [viewFloor, setViewFloor] = useState(() => here?.floorKey ?? model.floors[0].key);
   const [wide, setWide] = useState<Record<string, boolean>>({});
 
@@ -84,10 +92,26 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
 
   const toggleOpen = () => setOpen(o => !o);
   const toggleZones = () => {
-    const next = !zonesOn;
+    const next = !zonesPref;
     setZonesOn(next);
     saveFlag(ZONES_KEY, next);
   };
+
+  if (!open && glass) {
+    return (
+      <button
+        type="button"
+        onClick={toggleOpen}
+        aria-label={t('resto.tour.minimapa.mostrar')}
+        aria-expanded={false}
+        style={style}
+        className={`${className} tour-glass z-20 h-12 md:h-[52px] rounded-full px-4 md:px-[18px] flex items-center gap-2 text-[13px] font-semibold text-[#1E1F1D] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1F1D]`}
+      >
+        <MapIcon className="w-[18px] h-[18px] shrink-0" />
+        {t('resto.tour.minimapa.titulo')}
+      </button>
+    );
+  }
 
   if (!open) {
     return (
@@ -114,8 +138,10 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
     <div
       role="region"
       aria-label={t('resto.tour.minimapa.plano')}
-      style={{ ...style, width: cardW }}
-      className={`${className} z-20 rounded-[14px] bg-white/[.97] shadow-[0_10px_28px_rgba(0,0,0,.22)] p-2.5 flex flex-col gap-2 text-gray-800`}
+      style={glass ? style : { ...style, width: cardW }}
+      className={`${className} z-20 p-2.5 flex flex-col gap-2 ${glass
+        ? 'tour-glass w-[190px] md:w-[244px] rounded-[20px] md:rounded-[22px] text-[#1E1F1D]'
+        : 'rounded-[14px] bg-white/[.97] shadow-[0_10px_28px_rgba(0,0,0,.22)] text-gray-800'}`}
     >
       <div className="flex items-center gap-1.5">
         <div className="flex-1 min-w-0">
@@ -123,7 +149,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
             <span className="block pl-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B6A66] truncate">{t('resto.tour.minimapa.titulo')}</span>
           )}
           {model.floors.length > 1 && (
-            <div role="group" aria-label={t('resto.tour.minimapa.planta')} className="grid gap-[3px] p-[3px] rounded-[10px] bg-[#EFEEEA]" style={{ gridTemplateColumns: `repeat(${model.floors.length}, minmax(0, 1fr))` }}>
+            <div role="group" aria-label={t('resto.tour.minimapa.planta')} className={`grid gap-[3px] p-[3px] ${glass ? 'rounded-xl bg-white/40' : 'rounded-[10px] bg-[#EFEEEA]'}`} style={{ gridTemplateColumns: `repeat(${model.floors.length}, minmax(0, 1fr))` }}>
               {model.floors.map(f => {
                 const active = f.key === floor.key;
                 return (
@@ -134,7 +160,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
                     aria-pressed={active}
                     aria-label={f.label}
                     title={f.label}
-                    className={`rounded-lg px-1 py-[7px] text-xs font-semibold flex items-center justify-center gap-[5px] transition-colors ${active ? 'bg-white text-gray-900 shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-[#55544F] hover:text-gray-900'}`}
+                    className={`rounded-lg px-1 text-xs font-semibold flex items-center justify-center gap-[5px] transition-colors ${glass ? 'h-8 md:h-[30px] font-bold' : 'py-[7px]'} ${active ? 'bg-white text-gray-900 shadow-[0_1px_3px_rgba(0,0,0,.12)]' : `${glass ? 'text-[#3A3B38]' : 'text-[#55544F]'} hover:text-gray-900`}`}
                   >
                     {f.short}
                     {here?.floorKey === f.key && <span aria-hidden="true" className="w-[7px] h-[7px] rounded-full" style={{ background: ACCENT }} />}
@@ -144,7 +170,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
             </div>
           )}
         </div>
-        <button
+        {!glass && <button
           type="button"
           onClick={toggleZones}
           aria-pressed={zonesOn}
@@ -155,13 +181,15 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="8" height="8" /><rect x="13" y="3" width="8" height="8" /><rect x="3" y="13" width="18" height="8" />
           </svg>
-        </button>
+        </button>}
         <button
           type="button"
           onClick={toggleOpen}
           aria-label={t('resto.tour.minimapa.ocultar')}
           aria-expanded={true}
-          className="relative shrink-0 w-[30px] h-[30px] rounded-full bg-[#EFEEEA] text-gray-700 hover:text-gray-900 flex items-center justify-center after:absolute after:-inset-[7px]"
+          className={glass
+            ? 'tour-bubble shrink-0 w-[38px] h-[38px] md:w-9 md:h-9 rounded-full flex items-center justify-center'
+            : 'relative shrink-0 w-[30px] h-[30px] rounded-full bg-[#EFEEEA] text-gray-700 hover:text-gray-900 flex items-center justify-center after:absolute after:-inset-[7px]'}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
         </button>
@@ -170,7 +198,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
       <div className="flex justify-center">
         {/* La caja del plano es exactamente la de la imagen a su proporción
             natural: los polígonos y puntos están en % de esa caja. */}
-        <div className="relative rounded-md overflow-hidden bg-[#E4DED6]">
+        <div className={`relative overflow-hidden bg-[#E4DED6] ${glass ? 'rounded-xl' : 'rounded-md'}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={floor.planImage}
@@ -181,8 +209,8 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
               const isWide = img.naturalWidth > img.naturalHeight * 1.2;
               if (isWide !== !!wide[floor.planImage]) setWide(w => ({ ...w, [floor.planImage]: isWide }));
             }}
-            style={{ maxWidth: cardW - 20 }}
-            className="block w-auto h-auto max-h-[min(276px,38cqh)] select-none"
+            style={glass ? undefined : { maxWidth: cardW - 20 }}
+            className={`block w-auto h-auto select-none ${glass ? 'max-w-[170px] md:max-w-[224px] max-h-[min(470px,50cqh)]' : 'max-h-[min(276px,38cqh)]'}`}
           />
           {/* Los ambientes son el blanco grande para el mouse/dedo; para el
               teclado y lectores ya está el punto de cada vista (todo ambiente
@@ -254,7 +282,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
         </div>
       </div>
 
-      {here && (
+      {here && !glass && (
         <div aria-live="polite" className="flex flex-col gap-0.5 px-0.5">
           <span className="text-xs font-bold truncate">{here.roomName}</span>
           {here.count > 1 && (

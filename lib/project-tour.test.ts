@@ -8,6 +8,7 @@ import {
   typologyUnitsHref,
   tourStops,
   chapterSteps,
+  chapterRooms,
   stopIndex,
   sceneKey,
   splitSceneKey,
@@ -290,7 +291,8 @@ describe('toChapterView', () => {
     const v = toChapterView(c, { project: p as never, basePath: '/proyecto/x', miniMapLabels: labels });
     expect(v.orientationDegrees).toBe(270);
     // Venta muestra estado: el link lleva a las disponibles, como dice el contador.
-    expect(v.typology).toEqual({ modelName: 'Studio', available: 1, unitsHref: '/proyecto/x/unidades?modelo=Studio&edificio=torre-a&estado=available' });
+    // Con varias torres, la torre va aparte: el visor muestra "Torre A" con la etiqueta "Studio".
+    expect(v.typology).toEqual({ modelName: 'Studio', available: 1, unitsHref: '/proyecto/x/unidades?modelo=Studio&edificio=torre-a&estado=available', tower: 'Torre A' });
     expect(v.miniMap?.floors[0].label).toBe('Planta baja');
     expect(v).toMatchObject({ id: 'torre-a-studio', kind: 'typology', title: 'Studio · Torre A' });
   });
@@ -305,6 +307,11 @@ describe('toChapterView', () => {
     expect(cv.miniMap).toBeUndefined();
     expect(cv.typology).toBeUndefined();
     expect(toChapterView(amen, ctx).orientationDegrees).toBe(45);
+  });
+
+  it('one tower: no tower apart (the title is already the typology)', () => {
+    const p = project({ units: [unit({ modelName: 'Studio', nodes: 1 })] });
+    expect(toChapterView(buildProjectTour(p)[0], { project: p as never, basePath: '', miniMapLabels: labels }).typology?.tower).toBeUndefined();
   });
 
   it('unit without orientation gives no sun', () => {
@@ -339,10 +346,80 @@ describe('tourStops', () => {
     expect(chapterSteps(withMap)).toEqual(['c-2', 'c-1']);
   });
 
+  it('each stop knows its room and its place in it', () => {
+    const named: ChapterView = { id: 'u', kind: 'typology', title: 'U', tour: { initialNodeId: 'a', nodes: [
+      { id: 'a', name: 'Living', imageUrl: 'a.jpg' },
+      { id: 'b', name: 'Cocina', imageUrl: 'b.jpg' },
+      { id: 'c', name: 'living ', imageUrl: 'c.jpg' },
+    ] } };
+    expect(tourStops([named]).map(s => [s.nodeId, s.room, s.view, s.views])).toEqual([
+      ['a', 0, 0, 2],
+      ['c', 0, 1, 2],
+      ['b', 1, 0, 1],
+    ]);
+  });
+
   it('stopIndex finds the current stop, falling back to the chapter start', () => {
     const stops = tourStops(views);
     expect(stopIndex(stops, 'comunes', 'c-2')).toBe(1);
     expect(stopIndex(stops, 'am', 'nope')).toBe(2);
+  });
+});
+
+describe('chapterRooms', () => {
+  const node = (id: string, name: string) => ({ id, name, imageUrl: `${id}.jpg` });
+  const chapter = (nodes: { id: string; name: string; imageUrl: string }[], miniMap?: ChapterView['miniMap']): ChapterView => ({
+    id: 'x', kind: 'typology', title: 'X', tour: { initialNodeId: nodes[0].id, nodes }, miniMap,
+  });
+
+  it('without a plan, views with the same name are one room with several views, in order of first appearance', () => {
+    const rooms = chapterRooms(chapter([node('a', 'Living'), node('b', 'Cocina'), node('c', ' living')]));
+    expect(rooms).toEqual([
+      { name: 'Living', floor: null, nodeIds: ['a', 'c'] },
+      { name: 'Cocina', floor: null, nodeIds: ['b'] },
+    ]);
+  });
+
+  it('without any real name, file names stay as they are (an "Otras vistas" alone would say nothing)', () => {
+    expect(chapterRooms(chapter([node('p2', 'Panorama2'), node('p1', 'Panorama1')])).map(r => r.name)).toEqual(['Panorama2', 'Panorama1']);
+  });
+
+  it('with a plan: its rooms by floor first, then the loose views by name, and file names together at the end', () => {
+    const miniMap = {
+      floors: [
+        { key: 'base', label: 'Planta baja', short: 'PB', planImage: 'pb.png', markers: [], rooms: [{ id: 'liv', name: 'Living Comedor', polygon: null, nodeIds: ['l1', 'l2'] }] },
+        { key: 'pa', label: 'Planta alta', short: 'PA', planImage: 'pa.png', markers: [], rooms: [{ id: 'pz', name: 'Pieza', polygon: null, nodeIds: ['z1'] }] },
+      ],
+      nodes: Object.fromEntries(['l1', 'l2', 'z1'].map(id => [id, {}])),
+    } as unknown as ChapterView['miniMap'];
+    const rooms = chapterRooms(chapter([
+      node('l1', 'Living'), node('p15', 'Panorama15'), node('t', 'Toilette'), node('l2', 'Living 2'),
+      node('s1', 'Pasillo'), node('z1', 'Pieza'), node('p3', 'panorama 3'), node('s2', 'pasillo'),
+    ], miniMap));
+    expect(rooms).toEqual([
+      { name: 'Living Comedor', floor: { key: 'base', label: 'Planta baja', short: 'PB' }, nodeIds: ['l1', 'l2'] },
+      { name: 'Pieza', floor: { key: 'pa', label: 'Planta alta', short: 'PA' }, nodeIds: ['z1'] },
+      { name: 'Toilette', floor: null, nodeIds: ['t'] },
+      { name: 'Pasillo', floor: null, nodeIds: ['s1', 's2'] },
+      { name: null, floor: null, nodeIds: ['p15', 'p3'] },
+    ]);
+    // Anterior / Siguiente recorren ambiente por ambiente.
+    expect(chapterSteps(chapter([node('l1', 'Living'), node('p15', 'Panorama15'), node('t', 'Toilette'), node('l2', 'L2'), node('z1', 'Pieza')], miniMap)))
+      .toEqual(['l1', 'l2', 'z1', 't', 'p15']);
+  });
+
+  it('a loose view named like a room of the plan joins that room (no second "Cocina" in the list)', () => {
+    const miniMap = {
+      floors: [
+        { key: 'base', label: 'Planta baja', short: 'PB', planImage: 'pb.png', markers: [], rooms: [{ id: 'co', name: 'Cocina', polygon: null, nodeIds: ['c1'] }] },
+      ],
+      nodes: { c1: {} },
+    } as unknown as ChapterView['miniMap'];
+    const rooms = chapterRooms(chapter([node('c1', 'Cocina'), node('t', 'Toilette'), node('c2', ' cocina ')], miniMap));
+    expect(rooms).toEqual([
+      { name: 'Cocina', floor: { key: 'base', label: 'Planta baja', short: 'PB' }, nodeIds: ['c1', 'c2'] },
+      { name: 'Toilette', floor: null, nodeIds: ['t'] },
+    ]);
   });
 });
 

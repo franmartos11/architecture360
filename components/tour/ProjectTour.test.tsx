@@ -8,7 +8,7 @@ import type { TourData } from '@/types';
 
 // Visor de mentira: como el real, uno solo para todo el recorrido; se mueve
 // desde afuera con controlRef y avisa cada escena a la que llega.
-const fake = vi.hoisted(() => ({ mounts: 0 }));
+const fake = vi.hoisted(() => ({ mounts: 0, hasChat: false }));
 vi.mock('next/dynamic', () => ({
   default: () => function FakeTour(props: {
     tourData: TourData;
@@ -16,9 +16,8 @@ vi.mock('next/dynamic', () => ({
     onNodeChange?: (id: string) => void;
     hideNodeNav?: boolean;
     hotspotStyle?: string;
-    chromeBottom?: number;
     warmNodeIds?: string[];
-    miniMap?: unknown;
+    miniMapVariant?: string;
     controlRef?: { current: { goTo: (id: string) => void } | null };
   }) {
     const start = props.focusNodeId ?? props.tourData.initialNodeId;
@@ -32,7 +31,14 @@ vi.mock('next/dynamic', () => ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return (
-      <div data-testid="vt" data-current={current} data-warm={props.warmNodeIds?.join(',')} data-hide={String(!!props.hideNodeNav)} data-hotspots={props.hotspotStyle ?? ''}>
+      <div
+        data-testid="vt"
+        data-current={current}
+        data-warm={props.warmNodeIds?.join(',')}
+        data-hide={String(!!props.hideNodeNav)}
+        data-hotspots={props.hotspotStyle ?? ''}
+        data-minimap={props.miniMapVariant ?? ''}
+      >
         {props.tourData.nodes.map(n => (
           <button key={n.id} type="button" onClick={() => move(n.id)}>ir {n.id}</button>
         ))}
@@ -45,24 +51,32 @@ vi.mock('next/dynamic', () => ({
 const push = vi.fn();
 vi.mock('@/components/ui/TransitionUtils', () => ({ useTransitionRouter: () => ({ push }) }));
 vi.mock('@/lib/project-base-path-context', () => ({ useProjectBasePath: () => '/proyecto/torre' }));
-vi.mock('@/lib/project-nav-context', () => ({ useProjectNav: () => null }));
+vi.mock('@/lib/project-nav-context', () => ({ useProjectNav: () => (fake.hasChat ? { hasChat: true, explore: { hasFacade: false } } : null) }));
 const track = vi.fn();
 vi.mock('@/components/analytics/SiteTracker', () => ({ useTrack: () => track }));
 const openContact = vi.fn();
 vi.mock('@/hooks/useContactModal', () => ({ useContactModal: () => ({ isOpen: false, method: 'email', open: openContact, close: vi.fn() }) }));
 vi.mock('@/components/ui/LeadCaptureModal', () => ({ default: () => null }));
+const openChat = vi.fn();
+vi.mock('@/lib/chat/abrir-chat', () => ({ abrirChat: () => openChat(), useBotonChatEnPagina: () => {} }));
 
 import ProjectTour from './ProjectTour';
 
-const tour = (p: string, n: number): TourData => ({
-  initialNodeId: `${p}-1`,
-  nodes: Array.from({ length: n }, (_, i) => ({ id: `${p}-${i + 1}`, name: `${p} ${i + 1}`, imageUrl: `https://a.com/${p}-${i + 1}.jpg`, previewUrl: `https://a.com/${p}-${i + 1}-preview.jpg` })),
+const tour = (nodes: [string, string][]): TourData => ({
+  initialNodeId: nodes[0][0],
+  nodes: nodes.map(([id, name]) => ({ id, name, imageUrl: `https://a.com/${id}.jpg`, previewUrl: `https://a.com/${id}-preview.jpg` })),
 });
 
 const chapters: ChapterView[] = [
-  { id: 'espacios-comunes', kind: 'common', title: 'Espacios comunes', tour: tour('c', 2) },
-  { id: 'amenities-torre-a', kind: 'amenities', title: 'Amenities', tour: tour('am', 1) },
-  { id: 'studio', kind: 'typology', title: 'Studio', tour: tour('s', 2), typology: { modelName: 'Studio', available: 6, unitsHref: '/proyecto/torre/unidades?modelo=Studio' } },
+  { id: 'espacios-comunes', kind: 'common', title: 'Espacios comunes', tour: tour([['c-1', 'Acceso'], ['c-2', 'Exterior']]) },
+  { id: 'amenities-torre-a', kind: 'amenities', title: 'Amenities', tour: tour([['am-1', 'Pileta']]) },
+  {
+    id: 'studio',
+    kind: 'typology',
+    title: 'Studio · Torre A',
+    tour: tour([['s-1', 'Living'], ['s-2', 'living'], ['s-3', 'Cocina']]),
+    typology: { modelName: 'Studio', available: 6, unitsHref: '/proyecto/torre/unidades?modelo=Studio', tower: 'Torre A' },
+  },
 ];
 
 function mount(over: Partial<React.ComponentProps<typeof ProjectTour>> = {}) {
@@ -84,17 +98,18 @@ function mount(over: Partial<React.ComponentProps<typeof ProjectTour>> = {}) {
 
 const flush = () => act(async () => { await Promise.resolve(); });
 const at = () => screen.getByTestId('vt').dataset.current;
-const dock = () => screen.getByTestId('tour-dock');
-const mobileDock = () => screen.getByTestId('tour-dock-mobile');
-const chips = () => within(dock()).getByRole('group', { name: /^Ambientes de/ });
-const current = (el: HTMLElement) => within(el).getAllByRole('button').find(b => b.getAttribute('aria-current') === 'true')?.textContent?.trim();
-const chapterButton = (label: string) => screen.getAllByRole('button', { name: label })[0];
+const bar = () => screen.getByRole('navigation', { name: 'Recorrido' });
+const center = () => within(bar()).getByRole('button', { name: /Ver todo el recorrido$/ });
+const sheet = () => screen.getAllByRole('dialog', { name: 'Todo el recorrido' })[0];
+const availability = () => screen.getAllByTestId('tour-availability')[0];
 
 describe('ProjectTour', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/proyecto/torre/recorrido');
     push.mockClear();
     openContact.mockClear();
+    openChat.mockClear();
+    fake.hasChat = false;
   });
   afterEach(() => {
     cleanup();
@@ -102,22 +117,23 @@ describe('ProjectTour', () => {
     vi.restoreAllMocks();
   });
 
-  it('the dock shows the progress by chapter and the views of the current one', async () => {
+  it('the bar says the room and, small, the chapter; the viewer goes without its own navigation and with glass', async () => {
     mount();
     await flush();
-    const segments = within(dock()).getByRole('group', { name: 'Capítulos' });
-    expect(within(segments).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual([
-      'Ir al capítulo 1: Espacios comunes',
-      'Ir al capítulo 2: Amenities',
-      'Ir al capítulo 3: Studio',
-    ]);
-    expect(within(segments).getAllByRole('button')[0].getAttribute('aria-current')).toBe('true');
-    expect(within(chips()).getAllByRole('button').map(b => b.textContent)).toEqual(['c 1', 'c 2']);
-    expect(current(chips())).toBe('c 1');
+    expect(center().getAttribute('aria-label')).toBe('Acceso. Ver todo el recorrido');
+    expect(within(bar()).getByText('Espacios comunes')).toBeTruthy();
     expect(track).toHaveBeenCalledWith('tour');
-    // El recorrido maneja su propia navegación: el visor va sin la suya y con las flechas en píldora.
-    expect(screen.getByTestId('vt').dataset.hide).toBe('true');
-    expect(screen.getByTestId('vt').dataset.hotspots).toBe('pill');
+    const vt = screen.getByTestId('vt');
+    expect(vt.dataset.hide).toBe('true');
+    expect(vt.dataset.hotspots).toBe('pill');
+    expect(vt.dataset.minimap).toBe('glass');
+  });
+
+  it('a line on the edge of the bar shows how much of the whole tour was seen', async () => {
+    mount({ initialChapterId: 'amenities-torre-a' });
+    await flush();
+    // Vista 3 de 6.
+    expect(within(bar()).getByTestId('tour-progress').style.width).toBe('50%');
   });
 
   it('one viewer for the whole tour: changing chapter does not rebuild it, only the current chapter and its neighbors are warm', async () => {
@@ -125,11 +141,13 @@ describe('ProjectTour', () => {
     mount();
     await flush();
     expect(screen.getByTestId('vt').dataset.warm).toBe('espacios-comunes::c-1,espacios-comunes::c-2,amenities-torre-a::am-1');
-    fireEvent.click(within(dock()).getByRole('button', { name: 'Ir al capítulo 3: Studio' }));
+    fireEvent.click(center());
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Torre A/ }));
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Cocina/ }));
     await flush();
-    expect(at()).toBe('studio::s-1');
+    expect(at()).toBe('studio::s-3');
     expect(window.location.search).toContain('capitulo=studio');
-    expect(screen.getByTestId('vt').dataset.warm).toBe('amenities-torre-a::am-1,studio::s-1,studio::s-2');
+    expect(screen.getByTestId('vt').dataset.warm).toBe('amenities-torre-a::am-1,studio::s-1,studio::s-2,studio::s-3');
     expect(fake.mounts).toBe(1);
   });
 
@@ -138,164 +156,164 @@ describe('ProjectTour', () => {
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'ir amenities-torre-a::am-1' }));
     await flush();
-    expect(within(dock()).getByRole('group', { name: 'Ambientes de Amenities' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('am 1');
+    expect(center().getAttribute('aria-label')).toBe('Pileta. Ver todo el recorrido');
+    expect(within(bar()).getByText('Amenities')).toBeTruthy();
   });
 
-  it('heading says where you are: view name and its position in the chapter', async () => {
+  it('› goes to the next room, without leaving the chapter', async () => {
     mount();
     await flush();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('c 1');
-    expect(screen.getByText('Ambiente 1 de 2 · arrastrá para mirar alrededor')).toBeTruthy();
-    expect(chapterButton('Capítulo 1 de 3 · Espacios comunes')).toBeTruthy();
-  });
-
-  it('Siguiente always exists: next view inside the chapter, without leaving it', async () => {
-    mount();
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Siguiente: Exterior' }));
     await flush();
-    fireEvent.click(within(dock()).getByRole('button', { name: 'Siguiente: c 2' }));
-    await flush();
-    expect(current(chips())).toBe('c 2');
     expect(at()).toBe('espacios-comunes::c-2');
     expect(window.location.search).toContain('escena=c-2');
   });
 
-  it('at the last view of a chapter it becomes Siguiente capítulo and announces the chapter', async () => {
+  it('views of the same room are one room: Vista 1 de 2 and Siguiente vista; a typology shows the tower with the model apart', async () => {
+    mount({ initialChapterId: 'studio' });
+    await flush();
+    expect(center().getAttribute('aria-label')).toBe('Living. Ver todo el recorrido');
+    expect(within(bar()).getByText('Torre A · Vista 1 de 2')).toBeTruthy();
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Siguiente vista' }));
+    await flush();
+    expect(at()).toBe('studio::s-2');
+    expect(within(bar()).getByText('Torre A · Vista 2 de 2')).toBeTruthy();
+  });
+
+  it('at the last view of a chapter › takes the accent, says the chapter and announces it on arrival', async () => {
     vi.useFakeTimers();
-    mount();
+    mount({ initialNodeId: 'c-2' });
     await flush();
-    fireEvent.click(within(chips()).getByRole('button', { name: 'c 2' }));
-    await flush();
-    fireEvent.click(within(dock()).getByRole('button', { name: /Siguiente capítulo: Amenities/ }));
+    const next = within(bar()).getByRole('button', { name: 'Siguiente capítulo: Amenities' });
+    expect(next.dataset.kind).toBe('chapter');
+    fireEvent.click(next);
     await flush();
     expect(at()).toBe('amenities-torre-a::am-1');
     expect(window.location.search).toContain('capitulo=amenities-torre-a');
-    expect(screen.getByRole('status').textContent).toBe('Capítulo 2 de 3Amenities1 ambiente');
-    await act(async () => { vi.advanceTimersByTime(2300); });
+    expect(screen.getByRole('status').textContent).toBe('Capítulo 2 de 3Amenities1 ambiente · 1 vista');
+    await act(async () => { vi.advanceTimersByTime(2700); });
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('Anterior from the first view of a chapter goes to the last view of the previous one, and is off at the very start', async () => {
+  it('‹ from the first view of a chapter goes to the last of the previous one, and is off at the very start', async () => {
     mount();
     await flush();
-    expect((within(dock()).getByRole('button', { name: /^Anterior/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(bar()).getByRole('button', { name: 'Anterior' }) as HTMLButtonElement).disabled).toBe(true);
     cleanup();
     mount({ initialChapterId: 'amenities-torre-a' });
     await flush();
-    fireEvent.click(within(dock()).getByRole('button', { name: 'Anterior: c 2' }));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Anterior: Exterior' }));
     await flush();
     expect(at()).toBe('espacios-comunes::c-2');
-    expect(window.location.search).toContain('escena=c-2');
   });
 
-  it('at the very end: Terminaste el recorrido · Consultar, or just the text without leads', async () => {
-    mount({ initialChapterId: 'studio', initialNodeId: 's-2' });
+  it('at the very end › becomes Consultar por the chapter, or just the end without leads', async () => {
+    mount({ initialChapterId: 'studio', initialNodeId: 's-3' });
     await flush();
-    fireEvent.click(within(dock()).getByRole('button', { name: 'Terminaste el recorrido · Consultar' }));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Consultar por Torre A' }));
     expect(openContact).toHaveBeenCalled();
     cleanup();
-    mount({ initialChapterId: 'studio', initialNodeId: 's-2', showLeads: false });
+    mount({ initialChapterId: 'studio', initialNodeId: 's-3', showLeads: false });
     await flush();
-    expect(within(dock()).queryByRole('button', { name: /Consultar/ })).toBeNull();
-    expect(within(dock()).getByText('Terminaste el recorrido')).toBeTruthy();
+    expect(within(bar()).queryByRole('button', { name: /Consultar/ })).toBeNull();
+    expect((within(bar()).getByRole('button', { name: 'Terminaste el recorrido' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('mobile end of a typology: the card already offers Consultar, so the dock just closes the tour', async () => {
-    mount({ initialChapterId: 'studio', initialNodeId: 's-2' });
+  it('touching the name opens the whole tour: one chapter open at a time, with its rooms, floor-free meta and ✓ on the seen ones', async () => {
+    mount({ initialChapterId: 'amenities-torre-a' });
     await flush();
-    expect(within(mobileDock()).queryByRole('button', { name: /Consultar/ })).toBeNull();
-    expect(within(mobileDock()).getByText('Terminaste el recorrido')).toBeTruthy();
+    fireEvent.click(center());
+    expect(center().getAttribute('aria-expanded')).toBe('true');
+    const list = sheet();
+    const heads = within(list).getAllByRole('button', { expanded: false }).concat(within(list).getAllByRole('button', { expanded: true }));
+    expect(heads).toHaveLength(3);
+    // El capítulo actual arranca abierto.
+    const amen = within(list).getByRole('button', { name: /^Amenities/ });
+    expect(amen.getAttribute('aria-expanded')).toBe('true');
+    expect(within(list).getByRole('button', { name: /^Pileta/ }).getAttribute('aria-current')).toBe('true');
+    // Otro capítulo: se abre y cierra el anterior.
+    fireEvent.click(within(list).getByRole('button', { name: /^Espacios comunes/ }));
+    expect(amen.getAttribute('aria-expanded')).toBe('false');
+    expect(within(list).getByRole('button', { name: /^Acceso/ }).dataset.state).toBe('done');
+    // La tipología: torre como nombre y el modelo como etiqueta.
+    expect(within(list).getByText('Studio · 2 ambientes · 3 vistas')).toBeTruthy();
+    fireEvent.click(within(list).getByRole('button', { name: /^Torre A/ }));
+    expect(within(sheet()).getByRole('button', { name: /^Living/ }).textContent).toContain('2 vistas');
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Living/ }));
+    await flush();
+    expect(at()).toBe('studio::s-1');
+    expect(screen.queryByRole('dialog', { name: 'Todo el recorrido' })).toBeNull();
   });
 
-  it('the chapter menu lists every chapter with its views and goes to the one picked', async () => {
+  it('the whole tour closes with Escape (staying in the tour), with a click outside and with Cerrar on the phone', async () => {
     mount();
     await flush();
-    const button = chapterButton('Capítulo 1 de 3 · Espacios comunes');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    const menu = screen.getByRole('dialog', { name: 'Capítulos' });
-    expect(within(menu).getByText('Studio')).toBeTruthy();
-    fireEvent.click(within(menu).getByRole('button', { name: 's 2' }));
-    await flush();
-    expect(at()).toBe('studio::s-2');
-    expect(screen.queryByRole('dialog', { name: 'Capítulos' })).toBeNull();
-  });
-
-  it('the chapter menu closes with Escape (staying in the tour) and with a click outside', async () => {
-    mount();
-    await flush();
-    const button = chapterButton('Capítulo 1 de 3 · Espacios comunes');
-    fireEvent.click(button);
+    fireEvent.click(center());
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(center().getAttribute('aria-expanded')).toBe('false');
     expect(push).not.toHaveBeenCalled();
-    fireEvent.click(button);
+    fireEvent.click(center());
     fireEvent.pointerDown(document.body);
-    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(center().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(center());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cerrar' })[0]);
+    expect(screen.queryByRole('dialog', { name: 'Todo el recorrido' })).toBeNull();
   });
 
-  it('mobile: the dock says the view and Ver todos opens the whole tour in a sheet', async () => {
+  it('availability: only in a typology, count with showStatus, Ver unidades always, Consultar with showLeads', async () => {
     mount();
     await flush();
-    const all = within(mobileDock()).getByRole('button', { name: 'Ver todos los ambientes' });
-    expect(all.textContent).toContain('c 1');
-    expect(all.textContent).toContain('1 de 2');
-    fireEvent.click(all);
-    const sheet = screen.getByRole('dialog', { name: 'Recorrido' });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'am 1' }));
-    await flush();
-    expect(at()).toBe('amenities-torre-a::am-1');
-    expect(screen.queryByRole('dialog', { name: 'Recorrido' })).toBeNull();
-  });
-
-  it('mobile: at the end of a chapter the arrow gives way to the Siguiente capítulo button', async () => {
-    mount({ initialNodeId: 'c-2' });
-    await flush();
-    expect(within(mobileDock()).queryByRole('button', { name: /^Siguiente: / })).toBeNull();
-    fireEvent.click(within(mobileDock()).getByRole('button', { name: /Siguiente capítulo: Amenities/ }));
-    await flush();
-    expect(at()).toBe('amenities-torre-a::am-1');
-  });
-
-  it('typology card: units link always, available count only with showStatus, Consultar only with showLeads', async () => {
+    expect(screen.queryByTestId('tour-availability')).toBeNull();
+    cleanup();
     mount({ initialChapterId: 'studio' });
     await flush();
-    const card = screen.getAllByTestId('tour-unit')[0];
-    expect(within(card).getByText('Estás recorriendo')).toBeTruthy();
-    expect(within(card).getByText('6 disponibles')).toBeTruthy();
-    expect(within(card).getByRole('link', { name: 'Ver unidades' }).getAttribute('href')).toBe('/proyecto/torre/unidades?modelo=Studio');
-    fireEvent.click(within(card).getByRole('button', { name: 'Consultar' }));
+    expect(within(availability()).getByText('6 disponibles')).toBeTruthy();
+    expect(within(availability()).getByRole('link', { name: 'Ver unidades' }).getAttribute('href')).toBe('/proyecto/torre/unidades?modelo=Studio');
+    fireEvent.click(within(availability()).getByRole('button', { name: 'Consultar' }));
     expect(openContact).toHaveBeenCalled();
     cleanup();
     mount({ initialChapterId: 'studio', showStatus: false, showLeads: false });
     await flush();
-    const plain = screen.getAllByTestId('tour-unit')[0];
-    expect(within(plain).queryByText(/disponible/)).toBeNull();
-    expect(within(plain).queryByRole('button', { name: 'Consultar' })).toBeNull();
-    expect(within(plain).getByRole('link', { name: 'Ver unidades' })).toBeTruthy();
+    expect(within(availability()).queryByText(/disponible/)).toBeNull();
+    expect(within(availability()).queryByRole('button', { name: 'Consultar' })).toBeNull();
+    expect(within(availability()).getByRole('link', { name: 'Ver unidades' })).toBeTruthy();
   });
 
-  it('typology card uses singular for one available unit', async () => {
+  it('availability uses singular for one unit', async () => {
     const one = chapters.map(c => (c.typology ? { ...c, typology: { ...c.typology, available: 1 } } : c));
     mount({ chapters: one, initialChapterId: 'studio' });
     await flush();
-    expect(within(screen.getAllByTestId('tour-unit')[0]).getByText('1 disponible')).toBeTruthy();
+    expect(within(availability()).getByText('1 disponible')).toBeTruthy();
   });
 
-  it('single mode: no chapter progress and no jump to other chapters', async () => {
+  it('the AI assistant sits with the tour when the project has chat', async () => {
+    mount();
+    await flush();
+    expect(screen.queryByRole('button', { name: 'Asistente IA' })).toBeNull();
+    cleanup();
+    fake.hasChat = true;
+    mount();
+    await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Asistente IA' })[0]);
+    expect(openChat).toHaveBeenCalled();
+  });
+
+  it('single mode: only its chapter, never the next one', async () => {
     mount({ mode: 'single', chapters: [chapters[0]], initialChapterId: 'espacios-comunes', initialNodeId: 'c-2' });
     await flush();
-    expect(within(dock()).queryByRole('group', { name: 'Capítulos' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Siguiente capítulo/ })).toBeNull();
-    expect(within(dock()).getByText('Terminaste el recorrido · Consultar')).toBeTruthy();
+    expect(within(bar()).queryByRole('button', { name: /Siguiente capítulo/ })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Consultar por Espacios comunes' })).toBeTruthy();
+    fireEvent.click(center());
+    expect(within(sheet()).queryByRole('button', { name: /^Amenities/ })).toBeNull();
   });
 
   it('embed keeps the plain viewer with its own navigation', async () => {
     window.history.replaceState(null, '', '/proyecto/torre/recorrido?embed=true');
     mount({ mode: 'single', chapters: [chapters[0]], embed: true });
     await flush();
-    expect(screen.queryByTestId('tour-dock')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Recorrido' })).toBeNull();
     expect(screen.getByTestId('vt').dataset.hide).toBe('false');
+    expect(screen.getByTestId('vt').dataset.minimap).toBe('');
   });
 
   it('node change writes escena to the URL and keeps embed', async () => {
@@ -355,6 +373,7 @@ describe('ProjectTour', () => {
       'https://a.com/c-2-preview.jpg',
       'https://a.com/s-1-preview.jpg',
       'https://a.com/s-2-preview.jpg',
+      'https://a.com/s-3-preview.jpg',
     ]);
     vi.stubGlobal('Image', RealImage);
     vi.unstubAllGlobals();

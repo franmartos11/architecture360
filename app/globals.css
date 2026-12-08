@@ -1081,49 +1081,102 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
 }
 
 /* ─── Recorrido del proyecto (components/tour/ProjectTour.tsx) ──────────
-   Aviso "Capítulo 2 de 3 · Amenities" al cambiar de capítulo: entra, queda
-   y se va solo. */
+   "Liquid glass": las piezas sobre la foto son vidrio translúcido con
+   desenfoque y un brillo fino en el borde. El texto va oscuro. */
+.tour-glass {
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85), inset 0 -1px 1px rgba(255, 255, 255, 0.3), 0 12px 40px rgba(0, 0, 0, 0.24);
+}
+.tour-glass-strong {
+  background: rgba(255, 255, 255, 0.76);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.9), 0 16px 48px rgba(0, 0, 0, 0.26);
+}
+/* Botón redondo de vidrio dentro de otra pieza (‹, ocultar plano, cerrar). */
+.tour-bubble {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+.tour-bubble:not(:disabled):hover { background: rgba(255, 255, 255, 0.8); transform: scale(1.04); }
+/* Sin backdrop-filter (navegadores viejos): el vidrio se vuelve casi opaco para que se lea. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tour-glass, .link-hotspot--pill .hotspot-pill { background: rgba(255, 255, 255, 0.9); }
+  .tour-glass-strong { background: rgba(255, 255, 255, 0.96); }
+}
+
+/* Aviso "Capítulo 2 de 3 · Amenities" al cambiar de capítulo: baja, queda y
+   se va solo. El centrado lo hace la propiedad `translate` de Tailwind
+   (-translate-x-1/2): acá solo `transform`, porque las dos se suman. */
 @keyframes tour-intro {
-  0% { opacity: 0; transform: translate(-50%, -46%); }
-  12% { opacity: 1; transform: translate(-50%, -50%); }
-  80% { opacity: 1; transform: translate(-50%, -50%); }
-  100% { opacity: 0; transform: translate(-50%, -50%); }
+  0% { opacity: 0; transform: translateY(-8px); }
+  10% { opacity: 1; transform: none; }
+  85% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   @keyframes tour-intro {
-    0%, 80% { opacity: 1; transform: translate(-50%, -50%); }
-    100% { opacity: 0; transform: translate(-50%, -50%); }
+    0%, 85% { opacity: 1; }
+    100% { opacity: 0; }
   }
 }
 
-/* Flechas del recorrido: la flecha y el destino en una sola píldora blanca. */
+/* Flechas del recorrido: la flecha y el destino en una sola píldora de vidrio. */
 .link-hotspot--pill .hotspot-pill {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 18px 0 6px;
+  gap: 8px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 16px 0 5px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85), 0 12px 40px rgba(0, 0, 0, 0.24);
   color: #1e1f1d;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   /* Mismo motivo que .hotspot-icon: el hover escala un hijo, no el elemento que Marzipano posiciona. */
-  transition: transform 0.2s;
+  transition: transform 0.15s ease;
 }
 .link-hotspot--pill:hover .hotspot-pill,
 .link-hotspot--pill:focus-visible .hotspot-pill {
   transform: scale(1.06);
 }
 .link-hotspot--pill .hotspot-icon {
-  width: 36px;
-  height: 36px;
+  position: relative;
+  width: 32px;
+  height: 32px;
   flex: none;
   background-color: #1e1f1d;
   color: #fff;
   box-shadow: none;
+}
+/* Un anillo que late alrededor de la flecha: "esto se toca". */
+.link-hotspot--pill .hotspot-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid #fff;
+  animation: tour-hotspot-ring 1.8s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes tour-hotspot-ring {
+  0% { transform: scale(1); opacity: 0.65; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .link-hotspot--pill .hotspot-icon::after { animation: none; opacity: 0; }
 }
 .link-hotspot--pill:hover .hotspot-icon,
 .link-hotspot--pill:focus-visible .hotspot-icon {
@@ -1140,8 +1193,4 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
   font-size: inherit;
   font-weight: inherit;
   backdrop-filter: none;
-}
-@media (max-width: 767px) {
-  .link-hotspot--pill .hotspot-pill { height: 44px; font-size: 14px; }
-  .link-hotspot--pill .hotspot-icon { width: 32px; height: 32px; }
 }

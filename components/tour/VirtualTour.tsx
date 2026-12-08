@@ -37,6 +37,11 @@ interface VirtualTourProps {
   controlRef?: MutableRefObject<TourControl | null>;
   /** Alto (px) de la barra que el llamador pone encima, abajo: el minimapa, el sol y el cartel van arriba de ella. */
   chromeBottom?: number;
+  /** Lo mismo pero solo para la columna izquierda (minimapa) y la derecha (sol), si la barra no les llega. */
+  chromeLeft?: number;
+  chromeRight?: number;
+  /** 'glass': el minimapa en vidrio, más grande (recorrido del proyecto). */
+  miniMapVariant?: 'card' | 'glass';
   /** 'pill': flecha y destino en una sola píldora blanca (recorrido del proyecto). */
   hotspotStyle?: 'classic' | 'pill';
   /**
@@ -55,7 +60,7 @@ const CHROME_GAP = 12;
 
 const NOTE_HIDE_MS = 5000;
 
-export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen, onNodeChange, controlRef, chromeBottom, hotspotStyle = 'classic', warmNodeIds }: VirtualTourProps) {
+export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen, onNodeChange, controlRef, chromeBottom, chromeLeft, chromeRight, miniMapVariant = 'card', hotspotStyle = 'classic', warmNodeIds }: VirtualTourProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<ReturnType<typeof Object> | null>(null);
   const scenesRef = useRef<Record<string, Scene>>({});
@@ -437,6 +442,9 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
   }, [controlRef, isLoading, error]);
   // Arriba de la barra del llamador, si hay: minimapa, sol y cartel.
   const chromeStyle = chromeBottom != null ? { bottom: chromeBottom + CHROME_GAP } : undefined;
+  const sideStyle = (side: number | undefined) => (side != null ? { bottom: side + CHROME_GAP } : chromeStyle);
+  const leftStyle = sideStyle(chromeLeft);
+  const rightStyle = sideStyle(chromeRight);
 
   const renderFullscreenButton = (size: string) => {
     if (!fullscreen) return null;
@@ -588,7 +596,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
 
       {/* Indicador de sol — hacia dónde salió y se pone el sol hoy, relativo a hacia dónde estás mirando ahora */}
       {!isLoading && !error && sunAzimuths && orientationDegrees != null && (
-        <div data-sun style={chromeStyle} className={`absolute z-20 flex flex-col items-center gap-1.5 ${showMiniMap ? 'right-2.5 md:right-6' : 'left-6'} ${chromeStyle ? '' : showNodeNav ? `${bottomOffset} md:bottom-6` : 'bottom-6'}`}>
+        <div data-sun style={showMiniMap ? rightStyle : leftStyle} className={`absolute z-20 flex flex-col items-center gap-1.5 ${showMiniMap ? 'right-2.5 md:right-6' : 'left-6'} ${chromeStyle ? '' : showNodeNav ? `${bottomOffset} md:bottom-6` : 'bottom-6'}`}>
           <div className="relative w-16 h-16 rounded-full bg-gray-900/50 backdrop-blur-sm border border-white/10">
             <div
               ref={sunriseMarkerRef}
@@ -618,8 +626,9 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           currentNodeId={currentNodeId}
           onGo={goToNode}
           subscribeYaw={subscribeYaw}
-          style={chromeStyle}
-          className={`absolute left-2.5 md:left-6 ${chromeStyle ? '' : `${showStepper ? 'top-2.5 md:top-auto' : bottomOffset} md:bottom-6`}`}
+          variant={miniMapVariant}
+          style={leftStyle}
+          className={`absolute ${miniMapVariant === 'glass' ? 'left-3 md:left-6' : 'left-2.5 md:left-6'} ${chromeStyle ? '' : `${showStepper ? 'top-2.5 md:top-auto' : bottomOffset} md:bottom-6`}`}
         />
       )}
 

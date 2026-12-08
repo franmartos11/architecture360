@@ -9,13 +9,14 @@ import { useTrack } from '@/components/analytics/SiteTracker';
 import { useContactModal } from '@/hooks/useContactModal';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { useT } from '@/lib/i18n/client';
-import { chapterStartNode, chapterSteps, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourStop } from '@/lib/project-tour';
+import { chapterRooms, chapterStartNode, chapterSteps, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourStop } from '@/lib/project-tour';
 import type { SunAzimuths } from '@/lib/sun-position';
 import type { TourControl } from './VirtualTour';
-import TourHeader from './TourHeader';
-import TourDock from './TourDock';
-import { TourUnitCardDesktop, TourUnitCardMobile } from './TourUnitCard';
-import { MENU_ATTR, TOUR_PANEL, type TourNav } from './tour-nav';
+import TourBar, { type TourBarLayout } from './TourBar';
+import TourSheet from './TourSheet';
+import TourTopBar from './TourTopBar';
+import TourChatButton from './TourChatButton';
+import { MENU_ATTR, TOUR_GLASS, type TourNav, type TourNavChapter } from './tour-nav';
 
 const VirtualTour = dynamic(() => import('./VirtualTour'), { ssr: false });
 
@@ -36,7 +37,14 @@ export interface ProjectTourProps {
 
 const PREVIEW_PRELOAD_DELAY_MS = 1500;
 /** Lo que dura el aviso "Capítulo 2 de 3 · Amenities" al cambiar de capítulo. */
-const INTRO_MS = 2200;
+const INTRO_MS = 2600;
+/** Alto del Asistente IA y su margen: el sol va arriba de él. */
+const CHAT_LIFT = 52 + 12;
+
+/** Una tipología de varias torres se nombra por la torre, con la tipología como etiqueta. */
+function chapterName(c: ChapterView): { name: string; tag?: string } {
+  return c.typology?.tower ? { name: c.typology.tower, tag: c.typology.modelName } : { name: c.title };
+}
 
 function preload(url: string) {
   const img = new Image();
@@ -84,7 +92,7 @@ export default function ProjectTour({
   const [menuOpen, setMenuOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [intro, setIntro] = useState<number | null>(null);
-  const [chromeBottom, setChromeBottom] = useState<number | undefined>(undefined);
+  const [layout, setLayout] = useState<TourBarLayout | null>(null);
   const controlRef = useRef<TourControl | null>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
 
@@ -128,9 +136,10 @@ export default function ProjectTour({
     writeUrl(at.chapterId, at.nodeId);
   }, [chapters]);
 
-  // Una sola fila con todas las vistas: Anterior y Siguiente la recorren de
-  // punta a punta, cruzando capítulos.
+  // Una sola fila con todas las vistas, ambiente por ambiente: ‹ y › la
+  // recorren de punta a punta, cruzando capítulos.
   const stops = useMemo(() => tourStops(tourChapters), [tourChapters]);
+  const rooms = useMemo(() => tourChapters.map(c => chapterRooms(c)), [tourChapters]);
   const go = useCallback((stop: TourStop) => {
     controlRef.current?.goTo(sceneKey(stop.chapterId, stop.nodeId));
   }, []);
@@ -140,24 +149,46 @@ export default function ProjectTour({
     const here = stops[at];
     const prev = stops[at - 1];
     const following = stops[at + 1];
-    const navChapters = tourChapters.map((c, ci) => {
-      const views = stops.flatMap((stop, i) => (stop.chapterIndex === ci
-        ? [{ stop, state: i === at ? 'current' as const : i < at ? 'done' as const : 'todo' as const }]
-        : []));
-      const seen = ci < tourIndex ? views.length : ci === tourIndex ? views.findIndex(v => v.state === 'current') + 1 : 0;
-      return { id: c.id, title: c.title, views, progress: views.length ? seen / views.length : 0 };
+    const roomName = (s: TourStop) => rooms[s.chapterIndex][s.room]?.name ?? t('sitio.recorrido.otrasVistas');
+
+    const navChapters: TourNavChapter[] = tourChapters.map((c, ci) => {
+      const own = stops.map((s, i) => ({ s, i })).filter(x => x.s.chapterIndex === ci);
+      return {
+        id: c.id,
+        ...chapterName(c),
+        views: own.length,
+        rooms: rooms[ci].flatMap((r, ri) => {
+          const mine = own.filter(x => x.s.room === ri);
+          if (mine.length === 0) return [];
+          const state = mine.some(x => x.i === at) ? 'current' as const : mine.every(x => x.i < at) ? 'done' as const : 'todo' as const;
+          return [{ name: r.name ?? t('sitio.recorrido.otrasVistas'), floorShort: r.floor?.short ?? null, views: mine.length, state, first: mine[0].s }];
+        }),
+      };
     });
+
+    const room = here ? rooms[here.chapterIndex][here.room] : undefined;
+    const subline = [
+      navChapters[tourIndex]?.name,
+      room?.floor?.label,
+      here && here.views > 1 ? t('sitio.recorrido.vistaDe', { n: here.view + 1, total: here.views }) : null,
+    ].filter(Boolean).join(' · ');
+    const nextKind = !following || !here ? 'end' as const
+      : following.chapterIndex !== here.chapterIndex ? 'chapter' as const
+        : following.room === here.room ? 'view' as const : 'room' as const;
+
     return {
       chapters: navChapters,
       chapterIndex: tourIndex,
-      viewIndex: Math.max(0, navChapters[tourIndex].views.findIndex(v => v.state === 'current')),
-      viewName: here?.name ?? '',
+      roomName: here ? roomName(here) : '',
+      subline,
       prev,
+      prevName: prev ? roomName(prev) : undefined,
       next: following,
-      nextKind: !following ? 'end' : following.chapterIndex !== here?.chapterIndex ? 'chapter' : 'view',
-      go,
+      nextName: following ? (nextKind === 'chapter' ? navChapters[following.chapterIndex].name : roomName(following)) : undefined,
+      nextKind,
+      progress: stops.length ? (at + 1) / stops.length : 0,
     };
-  }, [stops, tourChapters, tourIndex, chapter.id, currentNodeId, go]);
+  }, [stops, rooms, tourChapters, tourIndex, chapter.id, currentNodeId, t]);
 
   // Las livianas de todos los capítulos, después de que arrancó la primera
   // escena: así cambiar de capítulo nunca muestra negro.
@@ -216,6 +247,9 @@ export default function ProjectTour({
   const atEnd = tourNav.nextKind === 'end';
   const onContact = showLeads ? () => contact.open() : undefined;
   const introChapter = intro != null ? chapters[intro] : undefined;
+  const hasChat = !!nav?.hasChat && !embed;
+  const right = layout?.right ?? 12;
+  const pick = (stop: TourStop) => { setMenuOpen(false); go(stop); };
 
   return (
     <div
@@ -234,51 +268,52 @@ export default function ProjectTour({
           onNodeChange={handleNodeChange}
           hideNodeNav={!embed}
           hotspotStyle={embed ? 'classic' : 'pill'}
+          miniMapVariant={embed ? undefined : 'glass'}
           controlRef={controlRef}
-          chromeBottom={embed ? undefined : chromeBottom}
+          chromeBottom={embed || !layout ? undefined : layout.over}
+          chromeLeft={embed || !layout ? undefined : layout.left}
+          chromeRight={embed || !layout ? undefined : layout.right + (hasChat ? CHAT_LIFT : 0)}
         />
       </div>
 
       {!embed && (
         <>
-          <TourHeader
-            nav={tourNav}
-            menuOpen={menuOpen}
-            onMenu={setMenuOpen}
+          <TourTopBar
+            typology={chapter.typology}
+            showStatus={showStatus}
+            onContact={onContact}
             back={showBack ? { label: t('resto.tour.volverFachada'), onClick: () => router.push(resolvedBackHref) } : undefined}
             fullscreen={{ active: fullscreen, onToggle: () => setFullscreen(f => !f) }}
           />
-
-          {chapter.typology && (
-            <TourUnitCardDesktop typology={chapter.typology} showStatus={showStatus} onContact={onContact} />
-          )}
 
           {introChapter && (
             <div
               key={intro}
               role="status"
-              className={`absolute z-30 left-1/2 top-[42%] md:top-[45%] -translate-x-1/2 -translate-y-1/2 w-[260px] md:w-auto rounded-[20px] px-5 py-5 md:px-9 md:py-6 flex flex-col items-center gap-1 md:gap-1.5 text-center pointer-events-none animate-[tour-intro_2.2s_ease_forwards] ${TOUR_PANEL}`}
+              className={`absolute z-30 left-1/2 -translate-x-1/2 top-[72px] md:top-6 w-[280px] md:w-auto rounded-[18px] md:rounded-full px-3.5 py-2.5 md:px-[22px] md:py-[13px] flex flex-col md:flex-row items-center md:items-baseline gap-0.5 md:gap-2.5 text-center whitespace-nowrap pointer-events-none animate-[tour-intro_2.6s_ease_forwards] ${TOUR_GLASS}`}
             >
-              <span className="text-[11px] md:text-xs font-semibold uppercase tracking-[.1em] text-[var(--theme-text-on-dark-muted)]">
+              <span className="text-[11px] md:text-xs text-[#3A3B38]">
                 {t('sitio.recorrido.capituloDe', { n: intro! + 1, total: chapters.length })}
               </span>
-              <span className="text-2xl md:text-[30px] font-bold">{introChapter.title}</span>
-              <span className="text-xs md:text-[13px] text-[var(--theme-text-on-dark-muted)]">
-                {t('sitio.recorrido.ambientes', { count: chapterSteps(introChapter).length })}
+              <span className="text-base md:text-[15px] font-bold">{chapterName(introChapter).name}</span>
+              <span className="text-[11px] md:text-xs text-[#3A3B38]">
+                {`${t('sitio.recorrido.ambientes', { count: chapterRooms(introChapter).length })} · ${t('sitio.recorrido.vistas', { count: chapterSteps(introChapter).length })}`}
               </span>
             </div>
           )}
 
-          <TourDock
+          {menuOpen && <TourSheet nav={tourNav} onPick={pick} onClose={() => setMenuOpen(false)} />}
+
+          <TourBar
             nav={tourNav}
+            onGo={go}
+            sheetOpen={menuOpen}
+            onSheet={() => setMenuOpen(o => !o)}
             onContact={atEnd ? onContact : undefined}
-            onAll={() => setMenuOpen(o => !o)}
-            menuOpen={menuOpen}
-            onHeight={setChromeBottom}
-            unitCard={chapter.typology && (
-              <TourUnitCardMobile typology={chapter.typology} showStatus={showStatus} onContact={onContact} />
-            )}
+            onLayout={setLayout}
           />
+
+          {hasChat && <TourChatButton style={{ bottom: right + 12 }} />}
         </>
       )}
 

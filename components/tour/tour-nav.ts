@@ -1,39 +1,56 @@
 import type { TourStop } from '@/lib/project-tour';
 
-// Lo que muestran el encabezado, el dock y la lista del recorrido: dónde está
-// el visitante, qué viene y qué ya vio. Se arma en ProjectTour.
+// Lo que muestran la barra de abajo y la lista del recorrido: dónde está el
+// visitante, qué viene y qué ya vio. Se arma en ProjectTour.
 
 export type ViewState = 'done' | 'current' | 'todo';
 
+export interface TourNavRoom {
+  /** Ya resuelto: "Otras vistas" para las que solo tienen nombre de archivo. */
+  name: string;
+  /** Sigla de la planta ("PB"), si el ambiente está en el plano. */
+  floorShort: string | null;
+  views: number;
+  state: ViewState;
+  /** Adonde lleva tocarlo: su primera vista. */
+  first: TourStop;
+}
+
 export interface TourNavChapter {
   id: string;
-  title: string;
-  views: { stop: TourStop; state: ViewState }[];
-  /** Cuánto del capítulo ya se recorrió, 0–1 (barra de progreso). */
-  progress: number;
+  /** "Torre A" en una tipología de varias torres; si no, el título del capítulo. */
+  name: string;
+  /** La tipología, cuando el nombre es la torre ("Studio"). */
+  tag?: string;
+  rooms: TourNavRoom[];
+  views: number;
 }
 
 export interface TourNav {
   chapters: TourNavChapter[];
   chapterIndex: number;
-  /** Posición de la vista actual dentro de su capítulo (desde 0). */
-  viewIndex: number;
-  viewName: string;
+  /** Nombre del ambiente actual (lo grande de la barra). */
+  roomName: string;
+  /** Debajo, en chico: capítulo · planta · vista n de m. */
+  subline: string;
   prev?: TourStop;
+  prevName?: string;
   next?: TourStop;
-  /** Qué hace Siguiente: otra vista del capítulo, el capítulo que sigue, o ya no hay más. */
-  nextKind: 'view' | 'chapter' | 'end';
-  go: (stop: TourStop) => void;
+  nextName?: string;
+  /** Qué hace ›: otra vista del mismo ambiente, otro ambiente, el capítulo que sigue, o ya no hay más. */
+  nextKind: 'view' | 'room' | 'chapter' | 'end';
+  /** Cuánto del recorrido entero se vio, 0–1 (la línea del borde de la barra). */
+  progress: number;
 }
 
-/**
- * Fondo de los paneles sobre la foto: el oscuro del tema, sólido, para que
- * se lea sobre cualquier imagen (el vidrio translúcido no alcanzaba).
- */
-export const TOUR_PANEL =
-  'bg-[color-mix(in_srgb,var(--theme-bg-alt)_65%,#000)]/[.92] backdrop-blur-md border border-white/[.08] text-[var(--theme-text-on-dark)]';
+/** Vidrio translúcido con brillo en el borde (ver .tour-glass en globals.css). */
+export const TOUR_GLASS = 'tour-glass text-[#1E1F1D]';
+export const TOUR_GLASS_STRONG = 'tour-glass-strong text-[#1E1F1D]';
 
-export const TOUR_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+/** Acento del recorrido: el mismo terracota del plano para "dónde estás" y el próximo capítulo. */
+export const TOUR_ACCENT = '#C0562F';
+
+export const TOUR_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1F1D]';
 
 /** Marca los botones y paneles del menú del recorrido: tocar uno no cuenta como "afuera". */
 export const MENU_ATTR = 'data-tour-menu';

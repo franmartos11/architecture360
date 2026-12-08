@@ -257,7 +257,8 @@ export interface ChapterView {
   tour: TourData;
   miniMap?: MiniMapModel | null;
   orientationDegrees?: number;
-  typology?: { modelName: string; available: number; unitsHref: string };
+  /** `tower`: con varias torres, el nombre de la torre (el visor muestra "Torre A" con la etiqueta de la tipología). */
+  typology?: { modelName: string; available: number; unitsHref: string; tower?: string };
 }
 
 export interface ChapterViewContext {
@@ -289,13 +290,70 @@ export function toChapterView(c: TourChapter, ctx: ChapterViewContext): ChapterV
         getProjectTypeConfig(ctx.project.projectType, ctx.project.saleMode).showStatus,
       ),
     };
+    const tower = ctx.project.buildings.length > 1 ? ctx.project.buildings.find(b => b.id === c.buildingId)?.name : undefined;
+    if (tower) view.typology.tower = tower;
   }
   return view;
 }
 
-/** Orden de las vistas de un capítulo: el del minimapa si hay, si no el de las escenas. */
+/** Un ambiente del recorrido: una o varias vistas 360° del mismo lugar. */
+export interface TourRoom {
+  /** null = "Otras vistas": las que solo tienen nombre de archivo (Panorama15). */
+  name: string | null;
+  /** Planta del plano, si el ambiente está en él. */
+  floor: { key: string; label: string; short: string } | null;
+  nodeIds: string[];
+}
+
+/** Un nombre que es de archivo, no de ambiente: "Panorama15", "IMG 0042". */
+const FILE_NAME = /^(?:panorama|pano|img|image|imagen|dsc|dscn|photo|foto)[\s_-]*\d+$/i;
+const sameName = (name: string) => name.trim().toLocaleLowerCase('es');
+
+/**
+ * Las vistas de un capítulo agrupadas en ambientes, en el orden del
+ * recorrido: primero los ambientes del plano, por planta; después las
+ * vistas sueltas, juntando las que se llaman igual ("Pasillo" con dos
+ * vistas); y al final, las que tienen nombre de archivo, como "Otras
+ * vistas" (si el capítulo tiene algún nombre de verdad: si no, quedan así).
+ */
+export function chapterRooms(chapter: Pick<ChapterView, 'tour' | 'miniMap'>): TourRoom[] {
+  const nodes = chapter.tour.nodes;
+  const rooms: TourRoom[] = [];
+  let loose = nodes;
+  if (chapter.miniMap) {
+    const steps = buildTourSteps(chapter.miniMap, nodes);
+    for (const f of steps.floors) {
+      if (f.key === null) continue;
+      for (const g of f.groups) rooms.push({ name: g.name, floor: { key: f.key, label: f.label, short: f.short }, nodeIds: g.nodeIds });
+    }
+    const placed = new Set(rooms.flatMap(r => r.nodeIds));
+    loose = nodes.filter(n => !placed.has(n.id));
+  }
+
+  const hasRealName = rooms.length > 0 || loose.some(n => !FILE_NAME.test(n.name.trim()));
+  // Una vista suelta que se llama como un ambiente del plano va con él (el
+  // primero, si el nombre se repite en dos plantas).
+  const byName = new Map<string, TourRoom>();
+  for (const r of rooms) if (r.name && !byName.has(sameName(r.name))) byName.set(sameName(r.name), r);
+  const files: string[] = [];
+  for (const n of loose) {
+    if (hasRealName && FILE_NAME.test(n.name.trim())) { files.push(n.id); continue; }
+    const key = sameName(n.name);
+    const room = byName.get(key);
+    if (room) room.nodeIds.push(n.id);
+    else {
+      const created: TourRoom = { name: n.name.trim(), floor: null, nodeIds: [n.id] };
+      byName.set(key, created);
+      rooms.push(created);
+    }
+  }
+  if (files.length > 0) rooms.push({ name: null, floor: null, nodeIds: files });
+  return rooms;
+}
+
+/** Orden de las vistas de un capítulo: ambiente por ambiente (ver chapterRooms). */
 export function chapterSteps(chapter: Pick<ChapterView, 'tour' | 'miniMap'>): string[] {
-  return chapter.miniMap ? buildTourSteps(chapter.miniMap, chapter.tour.nodes).order : chapter.tour.nodes.map(n => n.id);
+  return chapterRooms(chapter).flatMap(r => r.nodeIds);
 }
 
 /** Una parada del recorrido: una vista de un capítulo. */
@@ -304,15 +362,20 @@ export interface TourStop {
   chapterId: string;
   nodeId: string;
   name: string;
+  /** Ambiente de la vista (índice en chapterRooms del capítulo) y su lugar en él. */
+  room: number;
+  view: number;
+  views: number;
 }
 
 /** Todas las vistas de todos los capítulos en fila: lo que recorren Anterior y Siguiente. */
 export function tourStops(chapters: ChapterView[]): TourStop[] {
   return chapters.flatMap((c, chapterIndex) => {
     const names = new Map(c.tour.nodes.map(n => [n.id, n.name]));
-    return chapterSteps(c)
-      .filter(id => names.has(id))
-      .map(nodeId => ({ chapterIndex, chapterId: c.id, nodeId, name: names.get(nodeId)! }));
+    return chapterRooms(c).flatMap((r, room) => {
+      const ids = r.nodeIds.filter(id => names.has(id));
+      return ids.map((nodeId, view) => ({ chapterIndex, chapterId: c.id, nodeId, name: names.get(nodeId)!, room, view, views: ids.length }));
+    });
   });
 }
 
