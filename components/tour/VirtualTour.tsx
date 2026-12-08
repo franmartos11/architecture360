@@ -572,7 +572,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
         <div
           style={chromeStyle}
           className={`absolute left-1/2 -translate-x-1/2 z-10 max-w-[min(90vw,420px)] px-4 py-2.5 text-center text-sm transition-opacity duration-500 pointer-events-none ${
-            glass ? 'tour-glass rounded-2xl font-medium text-[#1E1F1D]' : 'rounded-xl bg-gray-900/70 backdrop-blur-sm border border-white/10 shadow-lg text-white/90'
+            glass ? 'tour-glass rounded-2xl font-medium' : 'rounded-xl bg-gray-900/70 backdrop-blur-sm border border-white/10 shadow-lg text-white/90'
           } ${
             chromeStyle ? '' : showStepper ? 'top-16 md:top-28' : showChips ? 'top-6 md:top-24' : 'top-6'
           } ${noteVisible ? 'opacity-100' : 'opacity-0'}`}
@@ -621,7 +621,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
             >
               🌇
             </div>
-            <div className={`absolute top-1/2 left-1/2 -mt-0.5 -ml-0.5 w-1 h-1 rounded-full ${glass ? 'bg-[#1E1F1D]/60' : 'bg-white/70'}`} />
+            <div className={`absolute top-1/2 left-1/2 -mt-0.5 -ml-0.5 w-1 h-1 rounded-full ${glass ? 'bg-[var(--tour-fg)] opacity-60' : 'bg-white/70'}`} />
           </div>
           <span className={`text-[10px] font-medium tracking-wide uppercase ${glass ? 'text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,.6)]' : 'text-white/50'}`}>{t('resto.tour.sol')}</span>
         </div>

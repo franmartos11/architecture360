@@ -69,13 +69,13 @@ export default function TourTopBar({
               <span className={status ? 'hidden md:block truncate' : 'truncate'}>{name}</span>
               {status && (
                 <>
-                  <span aria-hidden="true" className="hidden md:inline text-[#6B6A66]">·</span>
+                  <span aria-hidden="true" className="hidden md:inline text-[var(--tour-fg-subtle)]">·</span>
                   {dot}
-                  <span className="text-[#1E5C38]">{status}</span>
+                  <span className="text-[var(--tour-ok)]">{status}</span>
                 </>
               )}
             </span>
-            {price && <span className="truncate text-[11px] md:text-xs font-medium leading-tight text-[#3A3B38]">{price}</span>}
+            {price && <span className="truncate text-[11px] md:text-xs font-medium leading-tight text-[var(--tour-fg-muted)]">{price}</span>}
           </span>
           {onContact && (
             <button
@@ -89,7 +89,7 @@ export default function TourTopBar({
           <a
             href={typology.unitsHref}
             aria-label={t('sitio.recorrido.verUnidades')}
-            className={`shrink-0 h-10 md:h-[42px] pl-4 pr-3 md:pl-[18px] md:pr-3.5 rounded-full bg-[#1E1F1D] text-white flex items-center gap-1 text-xs md:text-[13px] font-semibold whitespace-nowrap transition-transform hover:scale-[1.04] ${TOUR_FOCUS}`}
+            className={`shrink-0 h-10 md:h-[42px] pl-4 pr-3 md:pl-[18px] md:pr-3.5 rounded-full bg-[var(--tour-cta)] text-[var(--tour-on-cta)] flex items-center gap-1 text-xs md:text-[13px] font-semibold whitespace-nowrap transition-transform hover:scale-[1.04] ${TOUR_FOCUS}`}
           >
             <span className="md:hidden">{t('sitio.recorrido.unidades')}</span>
             <span className="hidden md:inline">{t('sitio.recorrido.verUnidades')}</span>

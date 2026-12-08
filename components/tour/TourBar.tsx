@@ -88,7 +88,7 @@ export default function TourBar({
       : t('sitio.recorrido.siguiente', { titulo: nav.nextName ?? '' });
   const chapterName = nav.chapters[nav.chapterIndex]?.name ?? '';
   const round = `w-[54px] h-[54px] md:w-14 md:h-14 rounded-full flex items-center justify-center ${TOUR_FOCUS}`;
-  const solid = `${round} text-white shadow-[0_4px_14px_rgba(0,0,0,.2)] transition-transform hover:scale-[1.04]`;
+  const solid = `${round} shadow-[0_4px_14px_rgba(0,0,0,.2)] transition-transform hover:scale-[1.04]`;
 
   return (
     <nav
@@ -112,15 +112,15 @@ export default function TourBar({
         onClick={onSheet}
         aria-expanded={sheetOpen}
         aria-label={t('sitio.recorrido.verTodoElRecorrido', { titulo: nav.roomName })}
-        className={`h-[54px] md:h-14 min-w-0 rounded-full px-1.5 md:px-3 flex flex-col items-center justify-center gap-0.5 transition-colors hover:bg-white/35 ${TOUR_FOCUS}`}
+        className={`h-[54px] md:h-14 min-w-0 rounded-full px-1.5 md:px-3 flex flex-col items-center justify-center gap-0.5 transition-colors hover:bg-[var(--tour-hover)] ${TOUR_FOCUS}`}
       >
         <span aria-live="polite" className="max-w-full flex items-center gap-1.5 text-base md:text-lg font-bold leading-tight">
-          <span className="truncate">{nav.roomName}</span>
-          <span aria-hidden="true" className={`flex shrink-0 text-[#3A3B38] transition-transform ${sheetOpen ? 'rotate-180' : ''}`}>
+          <span className="truncate [font-family:var(--tour-title-font)]">{nav.roomName}</span>
+          <span aria-hidden="true" className={`flex shrink-0 text-[var(--tour-fg-muted)] transition-transform ${sheetOpen ? 'rotate-180' : ''}`}>
             {chevron('m6 15 6-6 6 6', 14)}
           </span>
         </span>
-        <span className="max-w-full truncate text-[11px] md:text-xs font-medium text-[#3A3B38]">{nav.subline}</span>
+        <span className="max-w-full truncate text-[11px] md:text-xs font-medium text-[var(--tour-fg-muted)]">{nav.subline}</span>
       </button>
 
       {!isEnd && nav.next && (
@@ -129,14 +129,14 @@ export default function TourBar({
           onClick={() => nav.next && onGo(nav.next)}
           aria-label={nextLabel}
           data-kind={nav.nextKind}
-          style={{ background: isChapter ? TOUR_ACCENT : '#1E1F1D' }}
+          style={isChapter ? { background: TOUR_ACCENT, color: 'var(--tour-on-accent)' } : { background: 'var(--tour-primary)', color: 'var(--tour-on-primary)' }}
           className={solid}
         >
           {chevron('m9 6 6 6-6 6', 22)}
         </button>
       )}
       {isEnd && onContact && (
-        <button type="button" onClick={onContact} aria-label={t('sitio.recorrido.consultarPor', { titulo: chapterName })} className={`${solid} bg-[#1E1F1D]`}>
+        <button type="button" onClick={onContact} aria-label={t('sitio.recorrido.consultarPor', { titulo: chapterName })} className={`${solid} bg-[var(--tour-cta)] text-[var(--tour-on-cta)]`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
           </svg>
@@ -153,7 +153,7 @@ export default function TourBar({
       {/* La línea va entre las puntas redondas de la barra (su radio: 36 y
           38 px): de punta a punta, la curva la tapaba al principio del
           recorrido y debajo de ‹ quedaba una raya cortada. */}
-      <span aria-hidden="true" className="absolute bottom-0 inset-x-[36px] md:inset-x-[38px] h-[3px] rounded-full bg-[rgba(30,31,29,.1)]">
+      <span aria-hidden="true" className="absolute bottom-0 inset-x-[36px] md:inset-x-[38px] h-[3px] rounded-full bg-[var(--tour-track)]">
         <span
           data-testid="tour-progress"
           className="block h-full rounded-full transition-[width] duration-300"

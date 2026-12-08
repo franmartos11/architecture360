@@ -36,7 +36,7 @@ export default function TourSheet({ nav, onPick, onClose }: { nav: TourNav; onPi
           aria-label={t('sitio.recorrido.todoElRecorrido')}
           className={`max-h-[86%] overflow-y-auto rounded-t-[28px] px-2.5 pt-2.5 pb-5 flex flex-col gap-1 ${TOUR_GLASS_STRONG}`}
         >
-          <span aria-hidden="true" className="self-center w-9 h-1 rounded-full bg-[rgba(30,31,29,.25)]" />
+          <span aria-hidden="true" className="self-center w-9 h-1 rounded-full bg-[var(--tour-line)]" />
           <div className="flex items-center justify-between pl-2">
             <span className="text-[17px] font-bold">{t('sitio.recorrido.todoElRecorrido')}</span>
             <button
@@ -85,19 +85,19 @@ function ChapterRow({ chapter, n, current, expanded, onToggle, onPick }: {
 }) {
   const meta = chapter.meta;
   return (
-    <div className={`rounded-2xl flex flex-col ${current ? 'bg-white/50' : ''}`}>
+    <div className={`rounded-2xl flex flex-col ${current ? 'bg-[var(--tour-raise)]' : ''}`}>
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
         className={`rounded-2xl p-3 flex items-center gap-3 text-left ${TOUR_FOCUS}`}
       >
-        <span aria-hidden="true" className="w-[26px] h-[26px] shrink-0 rounded-full border border-[rgba(30,31,29,.25)] text-xs font-semibold text-[#3A3B38] flex items-center justify-center">{n}</span>
+        <span aria-hidden="true" className="w-[26px] h-[26px] shrink-0 rounded-full border border-[var(--tour-line)] text-xs font-semibold text-[var(--tour-fg-muted)] flex items-center justify-center">{n}</span>
         <span className="flex-1 min-w-0 flex flex-col gap-0.5">
           <span className="text-[15px] font-semibold truncate">{chapter.name}</span>
-          <span className="text-xs text-[#3A3B38]">{chapter.tag ? `${chapter.tag} · ${meta}` : meta}</span>
+          <span className="text-xs text-[var(--tour-fg-muted)]">{chapter.tag ? `${chapter.tag} · ${meta}` : meta}</span>
         </span>
-        <span aria-hidden="true" className={`flex text-[#3A3B38] transition-transform ${expanded ? 'rotate-180' : ''}`}>
+        <span aria-hidden="true" className={`flex text-[var(--tour-fg-muted)] transition-transform ${expanded ? 'rotate-180' : ''}`}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </span>
       </button>
@@ -125,10 +125,10 @@ function RoomButton({ room, onClick }: { room: TourNavRoom; onClick: () => void 
       aria-current={isCurrent ? 'true' : undefined}
       data-state={room.state}
       className={`min-h-11 px-3 rounded-xl flex items-center gap-2.5 text-left transition-colors ${TOUR_FOCUS} ${
-        isCurrent ? 'bg-[#1E1F1D] text-white' : 'hover:bg-white/60'
+        isCurrent ? 'bg-[var(--tour-primary)] text-[var(--tour-on-primary)]' : 'hover:bg-[var(--tour-hover)]'
       }`}
     >
-      <span className="w-3.5 shrink-0 flex text-[#1E5C38]">
+      <span className="w-3.5 shrink-0 flex text-[var(--tour-ok)]">
         {done && (
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m5 12 5 5 9-10" />
@@ -136,7 +136,7 @@ function RoomButton({ room, onClick }: { room: TourNavRoom; onClick: () => void 
         )}
       </span>
       <span className="flex-1 min-w-0 truncate text-sm font-medium">{room.name}</span>
-      {meta && <span className={`shrink-0 text-xs ${isCurrent ? 'text-white/80' : 'text-[#3A3B38]'}`}>{meta}</span>}
+      {meta && <span className={`shrink-0 text-xs ${isCurrent ? 'opacity-80' : 'text-[var(--tour-fg-muted)]'}`}>{meta}</span>}
     </button>
   );
 }

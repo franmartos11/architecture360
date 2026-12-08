@@ -47,14 +47,18 @@ export interface TourNav {
   progress: number;
 }
 
-/** Vidrio translúcido con brillo en el borde (ver .tour-glass en globals.css). */
-export const TOUR_GLASS = 'tour-glass text-[#1E1F1D]';
-export const TOUR_GLASS_STRONG = 'tour-glass-strong text-[#1E1F1D]';
+/**
+ * Vidrio translúcido con brillo en el borde, o el material del encabezado
+ * con los colores del sitio (ver .tour-glass y --tour-* en globals.css).
+ * Ya trae el color del texto.
+ */
+export const TOUR_GLASS = 'tour-glass';
+export const TOUR_GLASS_STRONG = 'tour-glass-strong';
 
-/** Acento del recorrido: el mismo terracota del plano para "dónde estás" y el próximo capítulo. */
-export const TOUR_ACCENT = '#C0562F';
+/** Acento del recorrido: "dónde estás" y el próximo capítulo (terracota en vidrio, el acento del tema con sus colores). */
+export const TOUR_ACCENT = 'var(--tour-accent)';
 
-export const TOUR_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1F1D]';
+export const TOUR_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tour-fg)]';
 
 /** Marca los botones y paneles del menú del recorrido: tocar uno no cuenta como "afuera". */
 export const MENU_ATTR = 'data-tour-menu';

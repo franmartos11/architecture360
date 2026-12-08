@@ -479,6 +479,19 @@ describe('PATCH /api/admin/project', () => {
     expect(supabase.from.mock.results[0].value.update.mock.calls[0][0].project_tour_settings).toEqual({ hidden: ['studio'] });
   });
 
+  it('projectTourSettings: guarda el estilo del visor (colores del sitio) y rechaza uno que no existe', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [{ data: { id: 'project-1', slug: 'torre' }, error: null }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { projectTourSettings: { look: 'theme' } }));
+    expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[0].value.update.mock.calls[0][0].project_tour_settings).toEqual({ look: 'theme' });
+
+    const bad = await PATCH(jsonRequest('http://localhost/api/admin/project', { projectTourSettings: { look: 'neon' } }));
+    expect(bad.status).toBe(400);
+  });
+
   it('projectTourSettings con 201 capítulos ocultos: 400 sin tocar la base', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     const supabase = mockSupabase({ results: [] });

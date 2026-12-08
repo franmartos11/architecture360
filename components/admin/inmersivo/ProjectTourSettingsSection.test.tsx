@@ -66,6 +66,28 @@ describe('ProjectTourSettingsSection', () => {
     expect(patches()[1]).toEqual({ projectTourSettings: null });
   });
 
+  it('the viewer style: Vidrio by default; Colores del sitio PATCHes look theme, and going back to Vidrio removes it', async () => {
+    mount(null);
+    const glass = await screen.findByRole('radio', { name: /Vidrio/ });
+    const theme = screen.getByRole('radio', { name: /Colores del sitio/ });
+    expect((glass as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(theme);
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toEqual({ projectTourSettings: { look: 'theme' } });
+    expect((theme as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(glass);
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]).toEqual({ projectTourSettings: null });
+  });
+
+  it('a saved style comes back checked and survives other changes', async () => {
+    mount({ look: 'theme' });
+    expect(((await screen.findByRole('radio', { name: /Colores del sitio/ })) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('switch', { name: 'Mostrar Studio' }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toEqual({ projectTourSettings: { hidden: ['studio'], look: 'theme' } });
+  });
+
   it('two quick changes go out one after the other, the last one with both (never out of order)', async () => {
     const pending: ((r: Response) => void)[] = [];
     fetchMock = vi.fn((url: string, init?: RequestInit) => {

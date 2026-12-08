@@ -61,10 +61,12 @@ const projectPatchSchema = z.object({
   commonAreasTour: commonAreasTourSchema.optional(),
   tourOrientationDegrees: z.number().min(0).max(360).nullable().optional(),
   // Recorrido completo del proyecto (Inmersivo → Recorrido): capítulos
-  // ocultos y la unidad que se muestra por tipología. null = todo automático.
+  // ocultos, la unidad que se muestra por tipología y el estilo del visor.
+  // null = todo automático.
   projectTourSettings: z.object({
     hidden: z.array(z.string().max(200)).max(200).optional(),
     representatives: z.record(z.string().max(300), z.string().max(100)).optional(),
+    look: z.enum(['glass', 'theme']).optional(),
   }).nullable().optional(),
   academicInstitution: z.string().max(200).nullable().optional(),
   academicCareer: z.string().max(200).nullable().optional(),

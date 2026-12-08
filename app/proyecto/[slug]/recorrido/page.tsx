@@ -60,6 +60,7 @@ export default async function RecorridoPage({ params, searchParams }: PageProps)
       showLeads={typeConfig.showLeads}
       showStatus={typeConfig.showStatus}
       embed={query.embed === 'true'}
+      look={project.projectTourSettings?.look === 'theme' ? 'theme' : 'glass'}
     />
   );
 }

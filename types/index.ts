@@ -712,7 +712,11 @@ export interface ProjectTourSettings {
   hidden?: string[];
   /** Clave de tipología (`<buildingId>:<modelName normalizado>`) → Unit.dbId de la unidad que se muestra. */
   representatives?: Record<string, string>;
+  /** Estilo de las piezas del visor: 'glass' (vidrio, el normal) o 'theme' (los colores del tema del sitio). */
+  look?: TourLook;
 }
+
+export type TourLook = 'glass' | 'theme';
 
 // ─── Filter state ──────────────────────────────────────────────────
 export interface FloorFilterState {

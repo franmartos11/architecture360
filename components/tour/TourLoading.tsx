@@ -9,10 +9,10 @@ import { useT } from '@/lib/i18n/client';
 export function TourLoadingPill() {
   const t = useT();
   return (
-    <div role="status" className="tour-glass-strong rounded-full h-12 pl-3 pr-5 flex items-center gap-3 text-[13px] font-semibold text-[#1E1F1D]">
+    <div role="status" className="tour-glass-strong rounded-full h-12 pl-3 pr-5 flex items-center gap-3 text-[13px] font-semibold">
       <span aria-hidden="true" className="relative w-6 h-6">
-        <span className="absolute inset-0 rounded-full border-2 border-[rgba(30,31,29,.2)]" />
-        <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#1E1F1D] animate-spin" />
+        <span className="absolute inset-0 rounded-full border-2 border-[var(--tour-line)]" />
+        <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-[var(--tour-fg)] animate-spin" />
       </span>
       {t('resto.tour.cargando')}
     </div>

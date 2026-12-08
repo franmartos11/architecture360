@@ -141,6 +141,18 @@ describe('ProjectTour', () => {
     expect(screen.getByTestId('vt').closest('.tour-ui')).toBeTruthy();
   });
 
+  it('the viewer style: liquid glass by default, or the site colors when the project chose them', async () => {
+    mount();
+    await flush();
+    expect(bar().closest('[data-tour-look]')?.getAttribute('data-tour-look')).toBe('glass');
+    cleanup();
+    mount({ look: 'theme' });
+    await flush();
+    expect(bar().closest('[data-tour-look]')?.getAttribute('data-tour-look')).toBe('theme');
+    // El visor (plano, flechas de la foto) va adentro: toma el mismo estilo.
+    expect(screen.getByTestId('vt').closest('[data-tour-look]')?.getAttribute('data-tour-look')).toBe('theme');
+  });
+
   it('a line on the edge of the bar shows how much of the whole tour was seen', async () => {
     mount({ initialChapterId: 'amenities-torre-a' });
     await flush();

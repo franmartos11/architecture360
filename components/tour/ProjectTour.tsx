@@ -11,6 +11,7 @@ import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { useT } from '@/lib/i18n/client';
 import { chapterRooms, chapterStartNode, chapterSteps, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourRoom, type TourStop } from '@/lib/project-tour';
 import type { SunAzimuths } from '@/lib/sun-position';
+import type { TourLook } from '@/types';
 import type { TourControl } from './VirtualTour';
 import TourBar, { type TourBarLayout } from './TourBar';
 import TourSheet from './TourSheet';
@@ -35,6 +36,8 @@ export interface ProjectTourProps {
   /** Dentro de un iframe del propio sitio: sin barras ni salida. */
   embed?: boolean;
   backHref?: string;
+  /** Estilo de las piezas del visor: vidrio (el normal) o los colores del tema del sitio. */
+  look?: TourLook;
 }
 
 const PREVIEW_PRELOAD_DELAY_MS = 1500;
@@ -87,6 +90,7 @@ export default function ProjectTour({
   showStatus,
   embed = false,
   backHref,
+  look = 'glass',
 }: ProjectTourProps) {
   const t = useT();
   const router = useTransitionRouter();
@@ -332,6 +336,7 @@ export default function ProjectTour({
   return (
     <div
       ref={rootRef}
+      data-tour-look={embed ? undefined : look}
       className={`w-full bg-black overflow-hidden ${embed ? '' : 'tour-ui'} ${
         fullscreen ? 'fixed inset-0 z-[100] h-[100dvh]' : `relative ${embed ? 'h-[100dvh]' : 'h-[calc(100dvh-4rem)]'}`
       }`}
@@ -374,11 +379,11 @@ export default function ProjectTour({
               role="status"
               className={`absolute z-30 left-1/2 -translate-x-1/2 top-[72px] md:top-[88px] min-[1360px]:top-6 w-[280px] md:w-auto rounded-[18px] md:rounded-full px-3.5 py-2.5 md:px-[22px] md:py-[13px] flex flex-col md:flex-row items-center md:items-baseline gap-0.5 md:gap-2.5 text-center whitespace-nowrap pointer-events-none animate-[tour-intro_2.6s_ease_forwards] ${TOUR_GLASS}`}
             >
-              <span className="text-[11px] md:text-xs text-[#3A3B38]">
+              <span className="text-[11px] md:text-xs text-[var(--tour-fg-muted)]">
                 {t('sitio.recorrido.capituloDe', { n: intro! + 1, total: chapters.length })}
               </span>
               <span className="text-base md:text-[15px] font-bold">{chapterName(introChapter).name}</span>
-              <span className="text-[11px] md:text-xs text-[#3A3B38]">
+              <span className="text-[11px] md:text-xs text-[var(--tour-fg-muted)]">
                 {chapterMeta(t, chapterRooms(introChapter))}
               </span>
             </div>

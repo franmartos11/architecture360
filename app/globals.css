@@ -1103,9 +1103,63 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
   --radius-2xl: 16px;
   --radius-3xl: 24px;
 }
+/* Colores de las piezas del recorrido. Lo normal es el vidrio (abajo); con
+   data-tour-look="theme" (el proyecto lo elige en Inmersivo → Recorrido)
+   las piezas toman el tema del sitio, con el mismo material que su
+   encabezado: el fondo oscuro del tema, su texto claro y el acento en lo que
+   se destaca. Los componentes usan solo estas variables, nunca un color fijo.
+   - primary: el botón oscuro de siempre (›, el ambiente actual de la lista).
+   - cta: lo comercial (Ver unidades, Consultar). En vidrio es el primary; con
+     el tema, el acento, como el "Contactar" del encabezado.
+   - accent: dónde estás y lo que cambia (› a otro capítulo, la línea de
+     progreso).
+   - mark: el ambiente y la vista actuales sobre el plano, que es blanco: con
+     el tema, la versión oscura del acento (un acento claro casi no se veía). */
+:root {
+  --tour-fg: #1e1f1d;
+  --tour-fg-muted: #3a3b38;
+  --tour-fg-subtle: #6b6a66;
+  --tour-line: rgba(30, 31, 29, 0.25);
+  --tour-track: rgba(30, 31, 29, 0.1);
+  --tour-hover: rgba(255, 255, 255, 0.35);
+  --tour-raise: rgba(255, 255, 255, 0.5);
+  --tour-tab: #ffffff;
+  --tour-veil: rgba(255, 255, 255, 0.75);
+  --tour-ok: #1e5c38;
+  --tour-primary: #1e1f1d;
+  --tour-on-primary: #ffffff;
+  --tour-cta: #1e1f1d;
+  --tour-on-cta: #ffffff;
+  --tour-accent: #c0562f;
+  --tour-on-accent: #ffffff;
+  --tour-mark: #c0562f;
+  --tour-title-font: inherit;
+}
+[data-tour-look='theme'] {
+  --tour-fg: var(--theme-text-on-dark);
+  --tour-fg-muted: var(--theme-text-on-dark-muted);
+  --tour-fg-subtle: var(--theme-text-on-dark-muted);
+  --tour-line: color-mix(in srgb, var(--theme-text-on-dark) 30%, transparent);
+  --tour-track: color-mix(in srgb, var(--theme-text-on-dark) 18%, transparent);
+  --tour-hover: color-mix(in srgb, var(--theme-text-on-dark) 10%, transparent);
+  --tour-raise: color-mix(in srgb, var(--theme-text-on-dark) 8%, transparent);
+  --tour-tab: color-mix(in srgb, var(--theme-text-on-dark) 20%, transparent);
+  --tour-veil: color-mix(in srgb, var(--theme-bg-alt) 80%, transparent);
+  --tour-ok: var(--theme-text-on-dark);
+  --tour-primary: var(--theme-text-on-dark);
+  --tour-on-primary: var(--theme-bg-alt);
+  --tour-cta: var(--theme-accent);
+  --tour-on-cta: var(--theme-text-on-accent);
+  --tour-accent: var(--theme-accent);
+  --tour-on-accent: var(--theme-text-on-accent);
+  --tour-mark: var(--theme-accent-strong);
+  --tour-title-font: var(--theme-font-heading);
+}
+
 /* "Liquid glass": las piezas sobre la foto son vidrio translúcido con
    desenfoque y un brillo fino en el borde. El texto va oscuro. */
 .tour-glass {
+  color: var(--tour-fg);
   background: rgba(255, 255, 255, 0.5);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   backdrop-filter: blur(28px) saturate(180%);
@@ -1113,6 +1167,7 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85), inset 0 -1px 1px rgba(255, 255, 255, 0.3), 0 12px 40px rgba(0, 0, 0, 0.24);
 }
 .tour-glass-strong {
+  color: var(--tour-fg);
   background: rgba(255, 255, 255, 0.76);
   -webkit-backdrop-filter: blur(36px) saturate(180%);
   backdrop-filter: blur(36px) saturate(180%);
@@ -1131,6 +1186,36 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tour-glass, .link-hotspot--pill .hotspot-pill { background: rgba(255, 255, 255, 0.9); }
   .tour-glass-strong { background: rgba(255, 255, 255, 0.96); }
+}
+/* Con los colores del sitio: el material del encabezado (fondo oscuro del
+   tema casi opaco, mismo desenfoque) en vez del vidrio claro. */
+[data-tour-look='theme'] .tour-glass,
+[data-tour-look='theme'] .link-hotspot--pill .hotspot-pill {
+  color: var(--theme-text-on-dark);
+  background: color-mix(in srgb, var(--theme-bg-alt) 86%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid var(--theme-border-on-dark);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+}
+[data-tour-look='theme'] .tour-glass-strong {
+  background: color-mix(in srgb, var(--theme-bg-alt) 95%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid var(--theme-border-on-dark);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
+}
+[data-tour-look='theme'] .tour-bubble {
+  background: color-mix(in srgb, var(--theme-text-on-dark) 12%, transparent);
+  border-color: color-mix(in srgb, var(--theme-text-on-dark) 16%, transparent);
+  box-shadow: none;
+}
+[data-tour-look='theme'] .tour-bubble:not(:disabled):hover {
+  background: color-mix(in srgb, var(--theme-text-on-dark) 22%, transparent);
+}
+[data-tour-look='theme'] .link-hotspot--pill .hotspot-icon {
+  background-color: var(--theme-accent);
+  color: var(--theme-text-on-accent);
 }
 
 /* Aviso "Capítulo 2 de 3 · Amenities" al cambiar de capítulo: baja, queda y

@@ -12,5 +12,11 @@ const ProjectTour = dynamic(() => import('./ProjectTour'), {
 });
 
 export default function ProjectTourWrapper(props: ProjectTourProps) {
-  return <ProjectTour {...props} />;
+  // El estilo envuelve también la carga, así la pastilla de "Cargando 360°…"
+  // ya sale con los colores que va a tener el recorrido.
+  return (
+    <div className="contents" data-tour-look={props.embed ? undefined : props.look ?? 'glass'}>
+      <ProjectTour {...props} />
+    </div>
+  );
 }
