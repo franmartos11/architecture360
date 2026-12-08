@@ -32,6 +32,8 @@ export interface TypologyInfo {
   candidates: Unit[];
   /** Unidades disponibles de la tipología en esa torre, tengan o no 360°. */
   available: number;
+  /** El precio más bajo de las que están en venta (todas, si el proyecto no muestra estado). */
+  fromPrice?: { amount: number; currency: string };
   /** Código de la unidad cuando no tiene tipología cargada (el capítulo es esa sola unidad). */
   unitCode?: string;
 }
@@ -119,13 +121,21 @@ export function buildProjectTour(project: ProjectTourSource, labels: ChapterLabe
       if (candidates.length === 0) continue;
       const available = g.units.filter(u => u.status === 'available').length;
       if (config.showStatus && available === 0) continue;
+      const forSale = config.showStatus ? g.units.filter(u => u.status === 'available') : g.units;
+      const cheapest = forSale
+        .filter(u => typeof u.price === 'number' && u.price > 0)
+        .sort((a, b) => (a.price ?? 0) - (b.price ?? 0))[0];
       const auto = autoRepresentative(candidates);
       const chosenDbId = settings?.representatives?.[g.key];
       const unit = candidates.find(u => u.dbId === chosenDbId) ?? auto;
       const tower = buildingName.get(g.buildingId);
       const slug = slugify(g.modelName) || slugify(g.code ?? '') || 'tipologia';
       typologies.push({
-        info: { key: g.key, modelName: g.modelName, buildingId: g.buildingId, unit, autoUnitDbId: auto.dbId, candidates, available, ...(g.code ? { unitCode: g.code } : {}) },
+        info: {
+          key: g.key, modelName: g.modelName, buildingId: g.buildingId, unit, autoUnitDbId: auto.dbId, candidates, available,
+          ...(cheapest ? { fromPrice: { amount: cheapest.price!, currency: cheapest.currency ?? 'USD' } } : {}),
+          ...(g.code ? { unitCode: g.code } : {}),
+        },
         title: multiTower && tower ? `${g.modelName} · ${tower}` : g.modelName,
         base: multiTower ? `${slugify(g.buildingId) || g.buildingId}-${slug}` : slug,
       });
@@ -257,8 +267,11 @@ export interface ChapterView {
   tour: TourData;
   miniMap?: MiniMapModel | null;
   orientationDegrees?: number;
-  /** `tower`: con varias torres, el nombre de la torre (el visor muestra "Torre A" con la etiqueta de la tipología). */
-  typology?: { modelName: string; available: number; unitsHref: string; tower?: string };
+  /**
+   * `tower`: con varias torres, el nombre de la torre (el visor muestra "Torre A" con la etiqueta de la tipología).
+   * `fromPrice`: "Desde US$ …", solo si el proyecto muestra precios y alguna tiene.
+   */
+  typology?: { modelName: string; available: number; unitsHref: string; tower?: string; fromPrice?: { amount: number; currency: string } };
 }
 
 export interface ChapterViewContext {
@@ -280,16 +293,13 @@ export function toChapterView(c: TourChapter, ctx: ChapterViewContext): ChapterV
     // Igual que la ficha de la unidad (Tour360Tab).
     view.orientationDegrees = unit.orientationDegrees != null ? (360 - unit.orientationDegrees) % 360 : undefined;
     view.miniMap = buildMiniMap(unit, c.tour, ctx.miniMapLabels);
+    const config = getProjectTypeConfig(ctx.project.projectType, ctx.project.saleMode);
     view.typology = {
       modelName: c.typology.modelName,
       available: c.typology.available,
-      unitsHref: typologyUnitsHref(
-        ctx.basePath,
-        c.typology,
-        ctx.project.buildings.length > 1,
-        getProjectTypeConfig(ctx.project.projectType, ctx.project.saleMode).showStatus,
-      ),
+      unitsHref: typologyUnitsHref(ctx.basePath, c.typology, ctx.project.buildings.length > 1, config.showStatus),
     };
+    if (config.showPrice && c.typology.fromPrice) view.typology.fromPrice = c.typology.fromPrice;
     const tower = ctx.project.buildings.length > 1 ? ctx.project.buildings.find(b => b.id === c.buildingId)?.name : undefined;
     if (tower) view.typology.tower = tower;
   }

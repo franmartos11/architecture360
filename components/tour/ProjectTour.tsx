@@ -110,6 +110,7 @@ export default function ProjectTour({
   const [layout, setLayout] = useState<TourBarLayout | null>(null);
   const controlRef = useRef<TourControl | null>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const index = Math.max(0, chapters.findIndex(c => c.id === chapterId));
   const chapter = chapters[index];
@@ -235,6 +236,35 @@ export default function ProjectTour({
     if (start) preload(start.imageUrl);
   }, [atLastStep, next]);
 
+  // Pantalla completa: la del navegador donde se puede (escritorio, Android),
+  // que saca también las pestañas y la barra de direcciones. En el iPhone,
+  // que no la deja, el recorrido tapa la página (fixed inset-0).
+  const fsLeftAt = useRef(0);
+  useEffect(() => {
+    const onChange = () => {
+      const on = !!rootRef.current && document.fullscreenElement === rootRef.current;
+      if (!on) fsLeftAt.current = Date.now();
+      setFullscreen(on);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    const el = rootRef.current;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (!fullscreen && el && document.fullscreenEnabled && typeof el.requestFullscreen === 'function') {
+      el.requestFullscreen().catch(() => setFullscreen(true));
+    } else {
+      setFullscreen(f => !f);
+    }
+  };
+  // La consulta y el chat se abren en la página, fuera del recorrido: en la
+  // pantalla completa del navegador no se verían, así que primero se sale.
+  const leaveBrowserFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+
   // La lista de capítulos se cierra tocando afuera (los botones que la abren no cuentan).
   useEffect(() => {
     if (!menuOpen) return;
@@ -252,7 +282,14 @@ export default function ProjectTour({
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       // Escape cierra primero lo que esté abierto: la lista, la pantalla completa.
       if (menuOpen) { setMenuOpen(false); return; }
-      if (fullscreen) { setFullscreen(false); return; }
+      if (fullscreen) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else setFullscreen(false);
+        return;
+      }
+      // El navegador sale de su pantalla completa con Escape y la tecla puede
+      // llegar después: esa no es para irse del recorrido.
+      if (Date.now() - fsLeftAt.current < 500) return;
       // Con un menú o un modal del sitio abierto (el menú, la consulta),
       // Escape es para cerrarlo a él. Lo que abre el visor (el minimapa) no cuenta.
       const open = Array.from(document.querySelectorAll('[aria-expanded="true"], [aria-modal="true"]'));
@@ -284,7 +321,9 @@ export default function ProjectTour({
 
   const showBack = !embed && !inSite;
   const atEnd = tourNav.nextKind === 'end';
-  const onContact = showLeads ? () => contact.open() : undefined;
+  const onContact = showLeads ? () => { leaveBrowserFullscreen(); contact.open(); } : undefined;
+  // Con el encabezado del sitio a la vista, su "Contactar" es la consulta.
+  const headerContact = !!nav?.showLeads && !fullscreen;
   const introChapter = intro != null ? chapters[intro] : undefined;
   const hasChat = !!nav?.hasChat && !embed;
   const right = layout?.right ?? 12;
@@ -292,6 +331,7 @@ export default function ProjectTour({
 
   return (
     <div
+      ref={rootRef}
       className={`w-full bg-black overflow-hidden ${embed ? '' : 'tour-ui'} ${
         fullscreen ? 'fixed inset-0 z-[100] h-[100dvh]' : `relative ${embed ? 'h-[100dvh]' : 'h-[calc(100dvh-4rem)]'}`
       }`}
@@ -319,10 +359,11 @@ export default function ProjectTour({
         <>
           <TourTopBar
             typology={chapter.typology}
+            name={chapterName(chapter).name}
             showStatus={showStatus}
-            onContact={onContact}
+            onContact={headerContact ? undefined : onContact}
             back={showBack ? { label: t('resto.tour.volverFachada'), onClick: () => router.push(resolvedBackHref) } : undefined}
-            fullscreen={{ active: fullscreen, onToggle: () => setFullscreen(f => !f) }}
+            fullscreen={{ active: fullscreen, onToggle: toggleFullscreen }}
           />
 
           {/* En la fila de arriba solo si entra entre los costados (pantalla ancha);
@@ -354,7 +395,7 @@ export default function ProjectTour({
             onLayout={setLayout}
           />
 
-          {hasChat && <TourChatButton style={{ bottom: right + 12 }} />}
+          {hasChat && <TourChatButton style={{ bottom: right + 12 }} onOpen={leaveBrowserFullscreen} />}
         </>
       )}
 

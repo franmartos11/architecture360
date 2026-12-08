@@ -5,10 +5,11 @@ import { useEffect, useState } from 'react';
 import { LocaleProvider } from '@/lib/i18n/client';
 import type { ChapterView } from '@/lib/project-tour';
 import type { TourData } from '@/types';
+import { formatPrice } from '@/lib/units';
 
 // Visor de mentira: como el real, uno solo para todo el recorrido; se mueve
 // desde afuera con controlRef y avisa cada escena a la que llega.
-const fake = vi.hoisted(() => ({ mounts: 0, hasChat: false }));
+const fake = vi.hoisted(() => ({ mounts: 0, hasChat: false, inSite: false }));
 vi.mock('next/dynamic', () => ({
   default: () => function FakeTour(props: {
     tourData: TourData;
@@ -51,7 +52,10 @@ vi.mock('next/dynamic', () => ({
 const push = vi.fn();
 vi.mock('@/components/ui/TransitionUtils', () => ({ useTransitionRouter: () => ({ push }) }));
 vi.mock('@/lib/project-base-path-context', () => ({ useProjectBasePath: () => '/proyecto/torre' }));
-vi.mock('@/lib/project-nav-context', () => ({ useProjectNav: () => (fake.hasChat ? { hasChat: true, explore: { hasFacade: false } } : null) }));
+// Dentro del sitio el encabezado tiene "Contactar" (showLeads).
+vi.mock('@/lib/project-nav-context', () => ({
+  useProjectNav: () => (fake.hasChat || fake.inSite ? { hasChat: fake.hasChat, showLeads: fake.inSite, explore: { hasFacade: false } } : null),
+}));
 const track = vi.fn();
 vi.mock('@/components/analytics/SiteTracker', () => ({ useTrack: () => track }));
 const openContact = vi.fn();
@@ -75,7 +79,7 @@ const chapters: ChapterView[] = [
     kind: 'typology',
     title: 'Studio · Torre A',
     tour: tour([['s-1', 'Living'], ['s-2', 'living'], ['s-3', 'Cocina']]),
-    typology: { modelName: 'Studio', available: 6, unitsHref: '/proyecto/torre/unidades?modelo=Studio', tower: 'Torre A' },
+    typology: { modelName: 'Studio', available: 6, unitsHref: '/proyecto/torre/unidades?modelo=Studio', tower: 'Torre A', fromPrice: { amount: 120000, currency: 'USD' } },
   },
 ];
 
@@ -110,6 +114,7 @@ describe('ProjectTour', () => {
     openContact.mockClear();
     openChat.mockClear();
     fake.hasChat = false;
+    fake.inSite = false;
   });
   afterEach(() => {
     cleanup();
@@ -305,14 +310,17 @@ describe('ProjectTour', () => {
     expect(screen.queryByRole('dialog', { name: 'Todo el recorrido' })).toBeNull();
   });
 
-  it('availability: only in a typology, count with showStatus, Ver unidades always, Consultar with showLeads', async () => {
+  it('availability: only in a typology, says what it counts and from what price, Ver unidades always, Consultar with showLeads', async () => {
     mount();
     await flush();
     expect(screen.queryByTestId('tour-availability')).toBeNull();
     cleanup();
     mount({ initialChapterId: 'studio' });
     await flush();
+    // El nombre es el mismo que la barra (con varias torres, la torre).
+    expect(within(availability()).getByText('Torre A')).toBeTruthy();
     expect(within(availability()).getByText('6 disponibles')).toBeTruthy();
+    expect(within(availability()).getByText(`Desde ${formatPrice(120000, 'USD', 'es')}`)).toBeTruthy();
     expect(within(availability()).getByRole('link', { name: 'Ver unidades' }).getAttribute('href')).toBe('/proyecto/torre/unidades?modelo=Studio');
     fireEvent.click(within(availability()).getByRole('button', { name: 'Consultar' }));
     expect(openContact).toHaveBeenCalled();
@@ -322,6 +330,17 @@ describe('ProjectTour', () => {
     expect(within(availability()).queryByText(/disponible/)).toBeNull();
     expect(within(availability()).queryByRole('button', { name: 'Consultar' })).toBeNull();
     expect(within(availability()).getByRole('link', { name: 'Ver unidades' })).toBeTruthy();
+  });
+
+  it('in the site, Consultar is the Contactar of the header: it is not repeated in the pill, only in fullscreen where the header is not seen', async () => {
+    fake.inSite = true;
+    mount({ initialChapterId: 'studio' });
+    await flush();
+    expect(within(availability()).queryByRole('button', { name: 'Consultar' })).toBeNull();
+    expect(within(availability()).getByRole('link', { name: 'Ver unidades' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Pantalla completa' }));
+    fireEvent.click(within(availability()).getByRole('button', { name: 'Consultar' }));
+    expect(openContact).toHaveBeenCalled();
   });
 
   it('availability uses singular for one unit', async () => {
@@ -426,6 +445,65 @@ describe('ProjectTour', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(push).not.toHaveBeenCalled();
     expect(exit.getAttribute('aria-label')).toBe('Pantalla completa');
+  });
+
+  describe('with the browser fullscreen', () => {
+    let request: ReturnType<typeof vi.fn>;
+    let exit: ReturnType<typeof vi.fn>;
+    const setFullscreenElement = (el: Element | null) => {
+      Object.defineProperty(document, 'fullscreenElement', { value: el, configurable: true });
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    beforeEach(() => {
+      Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+      request = vi.fn(function (this: Element) { setFullscreenElement(this); return Promise.resolve(); });
+      exit = vi.fn(() => { setFullscreenElement(null); return Promise.resolve(); });
+      Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { value: request, configurable: true });
+      Object.defineProperty(document, 'exitFullscreen', { value: exit, configurable: true });
+    });
+    afterEach(() => {
+      Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+      // Sin la API, como jsdom (y el iPhone).
+      delete (document as { fullscreenEnabled?: boolean }).fullscreenEnabled;
+      delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
+      delete (document as { exitFullscreen?: unknown }).exitFullscreen;
+    });
+
+    it('the button puts the whole tour in the browser fullscreen and takes it out', async () => {
+      mount();
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Pantalla completa' }));
+      expect(request).toHaveBeenCalledTimes(1);
+      expect((request.mock.contexts[0] as Element).contains(bar())).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Salir de pantalla completa' }));
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Pantalla completa' })).toBeTruthy();
+    });
+
+    it('the Escape that left the fullscreen does not leave the tour', async () => {
+      mount();
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Pantalla completa' }));
+      // El navegador sale solo con Escape y recién después avisa la tecla.
+      act(() => setFullscreenElement(null));
+      expect(screen.getByRole('button', { name: 'Pantalla completa' })).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('the inquiry and the chat open in the page: they leave the fullscreen first, or they would not be seen', async () => {
+      fake.hasChat = true;
+      mount({ initialChapterId: 'studio' });
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Pantalla completa' }));
+      fireEvent.click(within(availability()).getByRole('button', { name: 'Consultar' }));
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(openContact).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Pantalla completa' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Asistente IA' })[0]);
+      expect(exit).toHaveBeenCalledTimes(2);
+      expect(openChat).toHaveBeenCalled();
+    });
   });
 
   it('preloads previews of all chapters after 1500 ms', async () => {

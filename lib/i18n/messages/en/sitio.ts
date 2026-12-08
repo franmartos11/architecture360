@@ -364,6 +364,7 @@ export const sitio: Record<keyof typeof es, string> = {
   'sitio.paginas.recorridoTitulo': '360° tour',
   'sitio.recorrido.capituloDe': 'Chapter {n} of {total}',
   'sitio.recorrido.verUnidades': 'See units',
+  'sitio.recorrido.unidades': 'Units',
   'sitio.recorrido.siguiente': 'Next: {titulo}',
   'sitio.recorrido.consultar': 'Get in touch',
   'sitio.recorrido.espaciosComunes': 'Common areas',

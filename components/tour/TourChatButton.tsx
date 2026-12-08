@@ -7,14 +7,15 @@ import { TOUR_FOCUS, TOUR_GLASS } from './tour-nav';
 
 // El Asistente IA, en vidrio como el resto del recorrido: abajo a la derecha
 // en escritorio y, en el celular, arriba de la barra. Mientras está, el chat
-// no muestra su burbuja flotante (tapaba la › de la barra).
-export default function TourChatButton({ style }: { style?: CSSProperties }) {
+// no muestra su burbuja flotante (tapaba la › de la barra). `onOpen` corre
+// antes de abrirlo: el chat va en la página y en pantalla completa no se vería.
+export default function TourChatButton({ style, onOpen }: { style?: CSSProperties; onOpen?: () => void }) {
   const t = useT();
   useBotonChatEnPagina();
   return (
     <button
       type="button"
-      onClick={abrirChat}
+      onClick={() => { onOpen?.(); abrirChat(); }}
       aria-label={t('resto.chat.asistenteIA')}
       style={style}
       className={`absolute z-30 right-3 md:right-6 h-12 md:h-[52px] w-12 md:w-auto md:px-[18px] rounded-full flex items-center justify-center gap-2 text-[13px] font-semibold ${TOUR_GLASS} ${TOUR_FOCUS}`}

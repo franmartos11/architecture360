@@ -363,6 +363,7 @@ export const sitio = {
   'sitio.paginas.recorridoTitulo': 'Recorrido 360°',
   'sitio.recorrido.capituloDe': 'Capítulo {n} de {total}',
   'sitio.recorrido.verUnidades': 'Ver unidades',
+  'sitio.recorrido.unidades': 'Unidades',
   'sitio.recorrido.siguiente': 'Siguiente: {titulo}',
   'sitio.recorrido.consultar': 'Consultar',
   'sitio.recorrido.espaciosComunes': 'Espacios comunes',

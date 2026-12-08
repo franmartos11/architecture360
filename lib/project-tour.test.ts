@@ -309,6 +309,24 @@ describe('toChapterView', () => {
     expect(toChapterView(amen, ctx).orientationDegrees).toBe(45);
   });
 
+  it('a typology says its lowest price among the available units, and only if the project shows prices', () => {
+    const units = [
+      unit({ modelName: 'Studio', nodes: 1, price: 150000, currency: 'USD' }),
+      unit({ modelName: 'Studio', price: 120000, currency: 'USD' }),
+      unit({ modelName: 'Studio', price: 90000, currency: 'USD', status: 'sold' }),
+      unit({ modelName: 'Studio' }),
+    ];
+    const ctx = (p: ProjectTourSource) => ({ project: p as never, basePath: '', miniMapLabels: labels });
+    const sale = project({ units });
+    expect(toChapterView(buildProjectTour(sale)[0], ctx(sale)).typology?.fromPrice).toEqual({ amount: 120000, currency: 'USD' });
+    // Sin estado (vidriera) cuentan todas, pero tampoco se muestran precios.
+    const showcase = project({ units, saleMode: 'showcase' });
+    expect(toChapterView(buildProjectTour(showcase)[0], ctx(showcase)).typology?.fromPrice).toBeUndefined();
+    // Sin ningún precio cargado no hay "desde".
+    const unpriced = project({ units: [unit({ modelName: 'Studio', nodes: 1 })] });
+    expect(toChapterView(buildProjectTour(unpriced)[0], ctx(unpriced)).typology?.fromPrice).toBeUndefined();
+  });
+
   it('one tower: no tower apart (the title is already the typology)', () => {
     const p = project({ units: [unit({ modelName: 'Studio', nodes: 1 })] });
     expect(toChapterView(buildProjectTour(p)[0], { project: p as never, basePath: '', miniMapLabels: labels }).typology?.tower).toBeUndefined();
