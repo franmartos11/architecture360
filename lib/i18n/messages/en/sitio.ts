@@ -379,6 +379,7 @@ export const sitio: Record<keyof typeof es, string> = {
   'sitio.recorrido.todoElRecorrido': 'The whole tour',
   'sitio.recorrido.verTodoElRecorrido': '{titulo}. See the whole tour',
   'sitio.recorrido.otrasVistas': 'Other views',
+  'sitio.recorrido.vistaN': 'View {n}',
   'sitio.recorrido.vistaDe': 'View {n} of {total}',
   'sitio.recorrido.vistas_one': '{count} view',
   'sitio.recorrido.vistas_other': '{count} views',

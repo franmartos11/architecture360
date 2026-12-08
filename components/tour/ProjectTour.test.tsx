@@ -180,6 +180,44 @@ describe('ProjectTour', () => {
     expect(within(bar()).getByText('Torre A · Vista 2 de 2')).toBeTruthy();
   });
 
+  it('a chapter whose views only have file names goes by the chapter name, with Vista 1, Vista 2 in the list', async () => {
+    vi.useFakeTimers();
+    const files: ChapterView[] = [
+      { id: 'comunes', kind: 'common', title: 'Espacios comunes', tour: tour([['p2', 'Panorama2'], ['p1', 'Panorama1']]) },
+      chapters[2],
+    ];
+    mount({ chapters: files, initialChapterId: 'comunes' });
+    await flush();
+    expect(center().getAttribute('aria-label')).toBe('Espacios comunes. Ver todo el recorrido');
+    expect(within(bar()).getByText('Vista 1 de 2')).toBeTruthy();
+    expect(within(bar()).queryByText(/Panorama/)).toBeNull();
+    fireEvent.click(center());
+    const list = sheet();
+    expect(within(list).getByText('2 vistas')).toBeTruthy();
+    expect(within(list).getByRole('button', { name: /^Vista 1/ }).getAttribute('aria-current')).toBe('true');
+    fireEvent.click(within(list).getByRole('button', { name: /^Vista 2/ }));
+    await flush();
+    expect(at()).toBe('comunes::p1');
+    expect(within(bar()).getByText('Vista 2 de 2')).toBeTruthy();
+    // Volviendo desde la tipología: el aviso tampoco cuenta "1 ambiente".
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Siguiente capítulo: Torre A' }));
+    await flush();
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Anterior: Vista 2' }));
+    await flush();
+    expect(screen.getByRole('status').textContent).toBe('Capítulo 1 de 2Espacios comunes2 vistas');
+  });
+
+  it('the views with a file name among real rooms are Otras vistas, each one Vista n', async () => {
+    const mixed: ChapterView[] = [
+      { id: 'casa', kind: 'common', title: 'Casa', tour: tour([['l', 'Living'], ['f1', 'Panorama14'], ['f2', 'Panorama3']]) },
+    ];
+    mount({ chapters: mixed, initialChapterId: 'casa', initialNodeId: 'f2' });
+    await flush();
+    expect(center().getAttribute('aria-label')).toBe('Otras vistas. Ver todo el recorrido');
+    expect(within(bar()).getByText('Casa · Vista 2 de 2')).toBeTruthy();
+    expect(within(bar()).getByRole('button', { name: 'Anterior: Vista 1' })).toBeTruthy();
+  });
+
   it('at the last view of a chapter › takes the accent, says the chapter and announces it on arrival', async () => {
     vi.useFakeTimers();
     mount({ initialNodeId: 'c-2' });
@@ -346,6 +384,30 @@ describe('ProjectTour', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(push).not.toHaveBeenCalled();
     menu.remove();
+  });
+
+  it('← and → go back and forth (to present from a laptop), but not while typing nor with the list open', async () => {
+    mount();
+    await flush();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await flush();
+    expect(at()).toBe('espacios-comunes::c-2');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await flush();
+    expect(at()).toBe('amenities-torre-a::am-1');
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await flush();
+    expect(at()).toBe('espacios-comunes::c-2');
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    fireEvent.keyDown(input, { key: 'ArrowLeft' });
+    await flush();
+    expect(at()).toBe('espacios-comunes::c-2');
+    input.remove();
+    fireEvent.click(center());
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await flush();
+    expect(at()).toBe('espacios-comunes::c-2');
   });
 
   it('fullscreen: the button toggles it and Escape leaves it before leaving the tour', async () => {

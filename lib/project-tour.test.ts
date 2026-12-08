@@ -380,8 +380,10 @@ describe('chapterRooms', () => {
     ]);
   });
 
-  it('without any real name, file names stay as they are (an "Otras vistas" alone would say nothing)', () => {
-    expect(chapterRooms(chapter([node('p2', 'Panorama2'), node('p1', 'Panorama1')])).map(r => r.name)).toEqual(['Panorama2', 'Panorama1']);
+  it('without any real name, all the views are one unnamed room (no "Panorama2" for a title)', () => {
+    expect(chapterRooms(chapter([node('p2', 'Panorama2'), node('p1', 'Panorama1')]))).toEqual([
+      { name: null, floor: null, nodeIds: ['p2', 'p1'] },
+    ]);
   });
 
   it('with a plan: its rooms by floor first, then the loose views by name, and file names together at the end', () => {

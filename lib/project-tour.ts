@@ -298,7 +298,7 @@ export function toChapterView(c: TourChapter, ctx: ChapterViewContext): ChapterV
 
 /** Un ambiente del recorrido: una o varias vistas 360° del mismo lugar. */
 export interface TourRoom {
-  /** null = "Otras vistas": las que solo tienen nombre de archivo (Panorama15). */
+  /** null = las que solo tienen nombre de archivo (Panorama15): "Otras vistas", o el capítulo si son todas. */
   name: string | null;
   /** Planta del plano, si el ambiente está en él. */
   floor: { key: string; label: string; short: string } | null;
@@ -307,14 +307,18 @@ export interface TourRoom {
 
 /** Un nombre que es de archivo, no de ambiente: "Panorama15", "IMG 0042". */
 const FILE_NAME = /^(?:panorama|pano|img|image|imagen|dsc|dscn|photo|foto)[\s_-]*\d+$/i;
+/** El nombre de la vista es el del archivo, no el de un ambiente: no se muestra. */
+export const isFileName = (name: string) => FILE_NAME.test(name.trim());
 const sameName = (name: string) => name.trim().toLocaleLowerCase('es');
 
 /**
  * Las vistas de un capítulo agrupadas en ambientes, en el orden del
  * recorrido: primero los ambientes del plano, por planta; después las
  * vistas sueltas, juntando las que se llaman igual ("Pasillo" con dos
- * vistas); y al final, las que tienen nombre de archivo, como "Otras
- * vistas" (si el capítulo tiene algún nombre de verdad: si no, quedan así).
+ * vistas) o como un ambiente del plano; y al final, juntas y sin nombre,
+ * las que tienen nombre de archivo ("Otras vistas"; si son todas así, el
+ * capítulo es un solo ambiente sin nombre y la pantalla lo nombra por el
+ * capítulo).
  */
 export function chapterRooms(chapter: Pick<ChapterView, 'tour' | 'miniMap'>): TourRoom[] {
   const nodes = chapter.tour.nodes;
@@ -330,14 +334,13 @@ export function chapterRooms(chapter: Pick<ChapterView, 'tour' | 'miniMap'>): To
     loose = nodes.filter(n => !placed.has(n.id));
   }
 
-  const hasRealName = rooms.length > 0 || loose.some(n => !FILE_NAME.test(n.name.trim()));
   // Una vista suelta que se llama como un ambiente del plano va con él (el
   // primero, si el nombre se repite en dos plantas).
   const byName = new Map<string, TourRoom>();
   for (const r of rooms) if (r.name && !byName.has(sameName(r.name))) byName.set(sameName(r.name), r);
   const files: string[] = [];
   for (const n of loose) {
-    if (hasRealName && FILE_NAME.test(n.name.trim())) { files.push(n.id); continue; }
+    if (isFileName(n.name)) { files.push(n.id); continue; }
     const key = sameName(n.name);
     const room = byName.get(key);
     if (room) room.nodeIds.push(n.id);

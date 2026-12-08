@@ -30,7 +30,8 @@ function saveFlag(key: string, value: boolean) {
   try { window.localStorage.setItem(key, value ? '1' : '0'); } catch { /* modo privado: no se recuerda */ }
 }
 
-const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches;
+// Celular, o una pantalla baja (celular apaisado): ahí el plano abierto no entra.
+const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px), (max-height: 500px)').matches;
 
 interface TourMiniMapProps {
   model: MiniMapModel;
@@ -43,9 +44,10 @@ interface TourMiniMapProps {
   /** Posición calculada (ej. arriba de la barra del recorrido). */
   style?: CSSProperties;
   /**
-   * 'glass' (recorrido del proyecto): vidrio translúcido, más grande (244 px;
-   * 190 en el celular), con los ambientes siempre marcados y sin el nombre
-   * abajo (ya está en la barra del recorrido).
+   * 'glass' (recorrido del proyecto): vidrio translúcido, más grande (hasta
+   * 244 px; 190 en el celular, y del ancho del plano si es angosto), con los
+   * ambientes siempre marcados, sin el nombre abajo (ya está en la barra del
+   * recorrido) y con un aviso si la vista actual no está en el plano.
    */
   variant?: 'card' | 'glass';
 }
@@ -79,6 +81,8 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
   // calibrarla queda exacto.
   const coneHeading = currentMarker ? currentMarker.heading ?? 0 : null;
   const cardW = wide[floor.planImage] ? CARD_W_WIDE : CARD_W;
+  // El punto de "estás acá": 16 px en vidrio, como en el diseño.
+  const dotHere = glass ? '-left-2 -top-2 w-4 h-4' : '-left-[7px] -top-[7px] w-3.5 h-3.5';
 
   // El cono sigue a la cámara sin pasar por el estado de React: se gira
   // solo cuando la vista cambia (con la cámara quieta no se hace nada).
@@ -140,7 +144,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
       aria-label={t('resto.tour.minimapa.plano')}
       style={glass ? style : { ...style, width: cardW }}
       className={`${className} z-20 p-2.5 flex flex-col gap-2 ${glass
-        ? 'tour-glass w-[190px] md:w-[244px] rounded-[20px] md:rounded-[22px] text-[#1E1F1D]'
+        ? 'tour-glass w-fit min-w-[150px] max-w-[190px] md:max-w-[244px] rounded-[20px] md:rounded-[22px] text-[#1E1F1D]'
         : 'rounded-[14px] bg-white/[.97] shadow-[0_10px_28px_rgba(0,0,0,.22)] text-gray-800'}`}
     >
       <div className="flex items-center gap-1.5">
@@ -163,7 +167,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
                     className={`rounded-lg px-1 text-xs font-semibold flex items-center justify-center gap-[5px] transition-colors ${glass ? 'h-8 md:h-[30px] font-bold' : 'py-[7px]'} ${active ? 'bg-white text-gray-900 shadow-[0_1px_3px_rgba(0,0,0,.12)]' : `${glass ? 'text-[#3A3B38]' : 'text-[#55544F]'} hover:text-gray-900`}`}
                   >
                     {f.short}
-                    {here?.floorKey === f.key && <span aria-hidden="true" className="w-[7px] h-[7px] rounded-full" style={{ background: ACCENT }} />}
+                    {here?.floorKey === f.key && <span aria-hidden="true" className={`rounded-full ${glass ? 'w-1.5 h-1.5' : 'w-[7px] h-[7px]'}`} style={{ background: ACCENT }} />}
                   </button>
                 );
               })}
@@ -210,7 +214,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
               if (isWide !== !!wide[floor.planImage]) setWide(w => ({ ...w, [floor.planImage]: isWide }));
             }}
             style={glass ? undefined : { maxWidth: cardW - 20 }}
-            className={`block w-auto h-auto select-none ${glass ? 'max-w-[170px] md:max-w-[224px] max-h-[min(470px,50cqh)]' : 'max-h-[min(276px,38cqh)]'}`}
+            className={`block w-auto h-auto select-none ${glass ? 'max-w-[170px] md:max-w-[224px] max-h-[min(470px,50cqh,calc(100cqh-200px))]' : 'max-h-[min(276px,38cqh)]'}`}
           />
           {/* Los ambientes son el blanco grande para el mouse/dedo; para el
               teclado y lectores ya está el punto de cada vista (todo ambiente
@@ -250,17 +254,17 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
                       <svg
                         ref={coneRef}
                         aria-hidden="true"
-                        width="52"
-                        height="52"
+                        width={glass ? 64 : 52}
+                        height={glass ? 64 : 52}
                         viewBox="0 0 72 72"
-                        className="absolute -left-[26px] -top-[26px] pointer-events-none"
+                        className={`absolute pointer-events-none ${glass ? '-left-8 -top-8' : '-left-[26px] -top-[26px]'}`}
                         style={{ transform: `rotate(${coneHeading}deg)` }}
                       >
                         <path d="M36 36 L14 2 A40 40 0 0 1 58 2 Z" fill={ACCENT} fillOpacity={0.38} />
                       </svg>
                     )}
-                    <span aria-hidden="true" className="absolute -left-[7px] -top-[7px] w-3.5 h-3.5 rounded-full animate-ping pointer-events-none" style={{ background: ACCENT }} />
-                    <span aria-hidden="true" className="absolute -left-[7px] -top-[7px] w-3.5 h-3.5 rounded-full border-[3px] border-white shadow-[0_1px_4px_rgba(0,0,0,.35)] pointer-events-none" style={{ background: ACCENT }} />
+                    <span aria-hidden="true" className={`absolute rounded-full animate-ping pointer-events-none ${dotHere}`} style={{ background: ACCENT }} />
+                    <span aria-hidden="true" className={`absolute rounded-full border-[3px] border-white shadow-[0_1px_4px_rgba(0,0,0,.35)] pointer-events-none ${dotHere}`} style={{ background: ACCENT }} />
                   </>
                 ) : (
                   <button
@@ -268,10 +272,10 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
                     onClick={() => onGo(mk.nodeId)}
                     aria-label={t('resto.tour.minimapa.irA', { nombre: name })}
                     title={name}
-                    className="absolute -left-3 -top-3 w-6 h-6 rounded-full flex items-center justify-center focus-visible:outline-2 focus-visible:outline-gray-900"
+                    className={`absolute rounded-full flex items-center justify-center focus-visible:outline-2 focus-visible:outline-gray-900 ${glass ? '-left-3.5 -top-3.5 w-7 h-7' : '-left-3 -top-3 w-6 h-6'}`}
                   >
                     <span
-                      className="w-[9px] h-[9px] rounded-full border-2 shadow-[0_1px_2px_rgba(0,0,0,.25)]"
+                      className={`rounded-full border-2 shadow-[0_1px_2px_rgba(0,0,0,.25)] ${glass ? 'w-[11px] h-[11px]' : 'w-[9px] h-[9px]'}`}
                       style={{ background: sameRoom ? ACCENT : '#FFFFFF', borderColor: sameRoom ? '#FFFFFF' : '#3A3B38' }}
                     />
                   </button>
@@ -279,6 +283,12 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
               </div>
             );
           })}
+
+          {glass && currentNodeId && !here && (
+            <div className="absolute inset-0 bg-white/75 flex items-center justify-center p-3.5 text-center text-[13px] font-semibold leading-snug text-[#3A3B38]">
+              {t('resto.tour.minimapa.sinUbicar')}
+            </div>
+          )}
         </div>
       </div>
 

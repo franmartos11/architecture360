@@ -9,16 +9,18 @@ import { useTrack } from '@/components/analytics/SiteTracker';
 import { useContactModal } from '@/hooks/useContactModal';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { useT } from '@/lib/i18n/client';
-import { chapterRooms, chapterStartNode, chapterSteps, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourStop } from '@/lib/project-tour';
+import { chapterRooms, chapterStartNode, chapterSteps, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourRoom, type TourStop } from '@/lib/project-tour';
 import type { SunAzimuths } from '@/lib/sun-position';
 import type { TourControl } from './VirtualTour';
 import TourBar, { type TourBarLayout } from './TourBar';
 import TourSheet from './TourSheet';
 import TourTopBar from './TourTopBar';
 import TourChatButton from './TourChatButton';
+import TourLoading from './TourLoading';
 import { MENU_ATTR, TOUR_GLASS, type TourNav, type TourNavChapter } from './tour-nav';
 
-const VirtualTour = dynamic(() => import('./VirtualTour'), { ssr: false });
+// Mientras llega el código del visor, la misma pantalla de carga que él.
+const VirtualTour = dynamic(() => import('./VirtualTour'), { ssr: false, loading: () => <TourLoading /> });
 
 export interface ProjectTourProps {
   projectSlug: string;
@@ -44,6 +46,19 @@ const CHAT_LIFT = 52 + 12;
 /** Una tipología de varias torres se nombra por la torre, con la tipología como etiqueta. */
 function chapterName(c: ChapterView): { name: string; tag?: string } {
   return c.typology?.tower ? { name: c.typology.tower, tag: c.typology.modelName } : { name: c.title };
+}
+
+/**
+ * Las vistas del capítulo solo tienen nombre de archivo (Panorama2): es un
+ * solo ambiente sin nombre. En pantalla se nombra por el capítulo y cada
+ * vista es "Vista n".
+ */
+const isUntitled = (rooms: TourRoom[]) => rooms.length === 1 && rooms[0].name === null;
+
+/** "3 ambientes · 5 vistas", o solo "2 vistas" si no hay ambientes con nombre. */
+function chapterMeta(t: ReturnType<typeof useT>, rooms: TourRoom[]): string {
+  const views = t('sitio.recorrido.vistas', { count: rooms.reduce((n, r) => n + r.nodeIds.length, 0) });
+  return isUntitled(rooms) ? views : `${t('sitio.recorrido.ambientes', { count: rooms.length })} · ${views}`;
 }
 
 function preload(url: string) {
@@ -149,26 +164,31 @@ export default function ProjectTour({
     const here = stops[at];
     const prev = stops[at - 1];
     const following = stops[at + 1];
-    const roomName = (s: TourStop) => rooms[s.chapterIndex][s.room]?.name ?? t('sitio.recorrido.otrasVistas');
+    const titles = tourChapters.map(chapterName);
+    // Para ‹ y ›: el ambiente de la vista, o "Vista n" si no tiene nombre.
+    const stopName = (s: TourStop) => rooms[s.chapterIndex][s.room]?.name ?? t('sitio.recorrido.vistaN', { n: s.view + 1 });
+    // Lo grande de la barra: el ambiente; sin nombre, "Otras vistas" o, si
+    // el capítulo entero es así, el capítulo.
+    const roomTitle = (s: TourStop) => rooms[s.chapterIndex][s.room]?.name
+      ?? (isUntitled(rooms[s.chapterIndex]) ? titles[s.chapterIndex].name : t('sitio.recorrido.otrasVistas'));
+    const stateOf = (xs: { i: number }[]) =>
+      xs.some(x => x.i === at) ? 'current' as const : xs.every(x => x.i < at) ? 'done' as const : 'todo' as const;
 
     const navChapters: TourNavChapter[] = tourChapters.map((c, ci) => {
       const own = stops.map((s, i) => ({ s, i })).filter(x => x.s.chapterIndex === ci);
-      return {
-        id: c.id,
-        ...chapterName(c),
-        views: own.length,
-        rooms: rooms[ci].flatMap((r, ri) => {
+      const navRooms = isUntitled(rooms[ci])
+        ? own.map(x => ({ name: stopName(x.s), floorShort: null, views: 1, state: stateOf([x]), first: x.s }))
+        : rooms[ci].flatMap((r, ri) => {
           const mine = own.filter(x => x.s.room === ri);
           if (mine.length === 0) return [];
-          const state = mine.some(x => x.i === at) ? 'current' as const : mine.every(x => x.i < at) ? 'done' as const : 'todo' as const;
-          return [{ name: r.name ?? t('sitio.recorrido.otrasVistas'), floorShort: r.floor?.short ?? null, views: mine.length, state, first: mine[0].s }];
-        }),
-      };
+          return [{ name: r.name ?? t('sitio.recorrido.otrasVistas'), floorShort: r.floor?.short ?? null, views: mine.length, state: stateOf(mine), first: mine[0].s }];
+        });
+      return { id: c.id, ...titles[ci], meta: chapterMeta(t, rooms[ci]), rooms: navRooms };
     });
 
     const room = here ? rooms[here.chapterIndex][here.room] : undefined;
     const subline = [
-      navChapters[tourIndex]?.name,
+      here && isUntitled(rooms[here.chapterIndex]) ? null : titles[tourIndex]?.name,
       room?.floor?.label,
       here && here.views > 1 ? t('sitio.recorrido.vistaDe', { n: here.view + 1, total: here.views }) : null,
     ].filter(Boolean).join(' · ');
@@ -179,12 +199,12 @@ export default function ProjectTour({
     return {
       chapters: navChapters,
       chapterIndex: tourIndex,
-      roomName: here ? roomName(here) : '',
+      roomName: here ? roomTitle(here) : '',
       subline,
       prev,
-      prevName: prev ? roomName(prev) : undefined,
+      prevName: prev ? stopName(prev) : undefined,
       next: following,
-      nextName: following ? (nextKind === 'chapter' ? navChapters[following.chapterIndex].name : roomName(following)) : undefined,
+      nextName: following ? (nextKind === 'chapter' ? titles[following.chapterIndex].name : stopName(following)) : undefined,
       nextKind,
       progress: stops.length ? (at + 1) / stops.length : 0,
     };
@@ -243,6 +263,25 @@ export default function ProjectTour({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [embed, resolvedBackHref, router, menuOpen, fullscreen]);
 
+  // ← y →: lo mismo que ‹ y ›, para presentar el recorrido desde una
+  // notebook. No mientras se escribe, con la lista abierta ni con un menú o
+  // un modal del sitio abierto (ahí las flechas son de ellos).
+  useEffect(() => {
+    if (embed || menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select'))) return;
+      const open = Array.from(document.querySelectorAll('[aria-expanded="true"], [aria-modal="true"]'));
+      if (open.some(el => !viewerRef.current?.contains(el))) return;
+      const stop = e.key === 'ArrowRight' ? tourNav.next : tourNav.prev;
+      if (!stop) return;
+      e.preventDefault();
+      go(stop);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [embed, menuOpen, tourNav, go]);
+
   const showBack = !embed && !inSite;
   const atEnd = tourNav.nextKind === 'end';
   const onContact = showLeads ? () => contact.open() : undefined;
@@ -286,18 +325,20 @@ export default function ProjectTour({
             fullscreen={{ active: fullscreen, onToggle: () => setFullscreen(f => !f) }}
           />
 
+          {/* En la fila de arriba solo si entra entre los costados (pantalla ancha);
+              si no, justo debajo, para no pisar la disponibilidad. */}
           {introChapter && (
             <div
               key={intro}
               role="status"
-              className={`absolute z-30 left-1/2 -translate-x-1/2 top-[72px] md:top-6 w-[280px] md:w-auto rounded-[18px] md:rounded-full px-3.5 py-2.5 md:px-[22px] md:py-[13px] flex flex-col md:flex-row items-center md:items-baseline gap-0.5 md:gap-2.5 text-center whitespace-nowrap pointer-events-none animate-[tour-intro_2.6s_ease_forwards] ${TOUR_GLASS}`}
+              className={`absolute z-30 left-1/2 -translate-x-1/2 top-[72px] md:top-[88px] min-[1360px]:top-6 w-[280px] md:w-auto rounded-[18px] md:rounded-full px-3.5 py-2.5 md:px-[22px] md:py-[13px] flex flex-col md:flex-row items-center md:items-baseline gap-0.5 md:gap-2.5 text-center whitespace-nowrap pointer-events-none animate-[tour-intro_2.6s_ease_forwards] ${TOUR_GLASS}`}
             >
               <span className="text-[11px] md:text-xs text-[#3A3B38]">
                 {t('sitio.recorrido.capituloDe', { n: intro! + 1, total: chapters.length })}
               </span>
               <span className="text-base md:text-[15px] font-bold">{chapterName(introChapter).name}</span>
               <span className="text-[11px] md:text-xs text-[#3A3B38]">
-                {`${t('sitio.recorrido.ambientes', { count: chapterRooms(introChapter).length })} · ${t('sitio.recorrido.vistas', { count: chapterSteps(introChapter).length })}`}
+                {chapterMeta(t, chapterRooms(introChapter))}
               </span>
             </div>
           )}

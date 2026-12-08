@@ -378,6 +378,7 @@ export const sitio = {
   'sitio.recorrido.todoElRecorrido': 'Todo el recorrido',
   'sitio.recorrido.verTodoElRecorrido': '{titulo}. Ver todo el recorrido',
   'sitio.recorrido.otrasVistas': 'Otras vistas',
+  'sitio.recorrido.vistaN': 'Vista {n}',
   'sitio.recorrido.vistaDe': 'Vista {n} de {total}',
   'sitio.recorrido.vistas_one': '{count} vista',
   'sitio.recorrido.vistas_other': '{count} vistas',

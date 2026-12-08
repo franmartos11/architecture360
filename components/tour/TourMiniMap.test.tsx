@@ -76,6 +76,13 @@ describe('TourMiniMap', () => {
     expect(screen.getByRole('region', { name: 'Plano de ubicación' })).toBeTruthy();
   });
 
+  it('en vidrio, si la vista actual no está en el plano, lo dice arriba del plano (no muestra otro lugar como si fuera acá)', () => {
+    const { rerender } = render(<TourMiniMap model={model} currentNodeId="suelta" variant="glass" onGo={() => {}} subscribeYaw={noYaw} />);
+    expect(screen.getByText('Esta vista todavía no está ubicada en el plano')).toBeTruthy();
+    rerender(<TourMiniMap model={model} currentNodeId="living" variant="glass" onGo={() => {}} subscribeYaw={noYaw} />);
+    expect(screen.queryByText('Esta vista todavía no está ubicada en el plano')).toBeNull();
+  });
+
   it('en el celular arranca minimizado', () => {
     window.matchMedia = ((q: string) => ({ matches: q.includes('max-width'), media: q })) as unknown as typeof window.matchMedia;
     render(<TourMiniMap model={model} currentNodeId="living" onGo={() => {}} subscribeYaw={noYaw} />);

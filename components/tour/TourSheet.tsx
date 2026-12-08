@@ -83,8 +83,7 @@ function ChapterRow({ chapter, n, current, expanded, onToggle, onPick }: {
   onToggle: () => void;
   onPick: (stop: TourStop) => void;
 }) {
-  const t = useT();
-  const meta = `${t('sitio.recorrido.ambientes', { count: chapter.rooms.length })} · ${t('sitio.recorrido.vistas', { count: chapter.views })}`;
+  const meta = chapter.meta;
   return (
     <div className={`rounded-2xl flex flex-col ${current ? 'bg-white/50' : ''}`}>
       <button

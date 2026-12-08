@@ -6,7 +6,10 @@ import type { TourStop } from '@/lib/project-tour';
 export type ViewState = 'done' | 'current' | 'todo';
 
 export interface TourNavRoom {
-  /** Ya resuelto: "Otras vistas" para las que solo tienen nombre de archivo. */
+  /**
+   * Ya resuelto: "Otras vistas" para las que solo tienen nombre de archivo
+   * (o "Vista 2", una por fila, si el capítulo entero es así).
+   */
   name: string;
   /** Sigla de la planta ("PB"), si el ambiente está en el plano. */
   floorShort: string | null;
@@ -22,8 +25,9 @@ export interface TourNavChapter {
   name: string;
   /** La tipología, cuando el nombre es la torre ("Studio"). */
   tag?: string;
+  /** "3 ambientes · 5 vistas" (solo "2 vistas" si no hay ambientes con nombre). */
+  meta: string;
   rooms: TourNavRoom[];
-  views: number;
 }
 
 export interface TourNav {

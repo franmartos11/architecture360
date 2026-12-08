@@ -29,7 +29,7 @@ export default function TourTopBar({
   const fsLabel = t(fullscreen.active ? 'unidad.tour.salirPantallaCompleta' : 'unidad.tour.pantallaCompleta');
   const status = typology && showStatus ? t('unidades.disponibles', { count: typology.available }) : null;
   const units = typology && (
-    <a href={typology.unitsHref} className={`text-xs md:text-[13px] font-semibold underline-offset-2 hover:underline whitespace-nowrap ${TOUR_FOCUS}`}>
+    <a href={typology.unitsHref} className={`text-xs md:text-[13px] font-semibold underline underline-offset-2 decoration-[rgba(30,31,29,.35)] hover:decoration-current whitespace-nowrap ${TOUR_FOCUS}`}>
       {t('sitio.recorrido.verUnidades')}
     </a>
   );

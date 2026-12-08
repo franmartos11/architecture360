@@ -157,6 +157,7 @@ export const resto: Record<keyof typeof es, string> = {
   'resto.tour.minimapa.zonas': 'Highlight rooms',
   'resto.tour.minimapa.ocultar': 'Hide plan',
   'resto.tour.minimapa.mostrar': 'Show plan',
+  'resto.tour.minimapa.sinUbicar': 'This view is not on the plan yet',
   'resto.tour.minimapa.irA': 'Go to {nombre}',
   'resto.tour.minimapa.vista': 'View {n} of {total}',
   'resto.tour.minimapa.recorrido': 'Tour',

@@ -150,6 +150,20 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       expect(pano.hotspots.map(h => h.querySelector('.hotspot-label')?.textContent)).toEqual(['Cocina', 'Volver al living']);
     });
 
+    it('a pill to a view that only has a file name (Panorama5) goes with the arrow alone', async () => {
+      const files = {
+        initialNodeId: 'a',
+        nodes: [
+          { id: 'a', name: 'Living', imageUrl: 'a.jpg', linkHotspots: [{ yaw: 0, pitch: 0, targetNodeId: 'b' }] },
+          { id: 'b', name: 'Panorama5', imageUrl: 'b.jpg' },
+        ],
+      };
+      render(<VirtualTour tourData={files} hotspotStyle="pill" />);
+      await waitFor(() => expect(pano.hotspots).toHaveLength(1));
+      expect(pano.hotspots[0].querySelector('.hotspot-label')).toBeNull();
+      expect(pano.hotspots[0].textContent).not.toContain('Panorama');
+    });
+
     it('classic hotspots stay as they were (label only when the admin wrote one)', async () => {
       render(<VirtualTour tourData={tour} />);
       await waitFor(() => expect(pano.hotspots).toHaveLength(2));

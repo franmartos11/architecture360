@@ -156,6 +156,7 @@ export const resto = {
   'resto.tour.minimapa.zonas': 'Resaltar ambientes',
   'resto.tour.minimapa.ocultar': 'Ocultar plano',
   'resto.tour.minimapa.mostrar': 'Mostrar plano',
+  'resto.tour.minimapa.sinUbicar': 'Esta vista todavía no está ubicada en el plano',
   'resto.tour.minimapa.irA': 'Ir a {nombre}',
   'resto.tour.minimapa.vista': 'Vista {n} de {total}',
   'resto.tour.minimapa.recorrido': 'Recorrido',
