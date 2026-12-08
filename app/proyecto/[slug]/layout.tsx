@@ -12,6 +12,7 @@ import { resolveTheme } from '@/lib/resolve-theme';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
 import { ALL_FONT_CLASSNAMES } from '@/lib/fonts';
 import { projectHasContent } from '@/lib/project-content';
+import { buildProjectTour, visibleChapters, chapterStartNode } from '@/lib/project-tour';
 import SiteTracker from '@/components/analytics/SiteTracker';
 import ChatWidgetLoader from '@/components/chat/ChatWidgetLoader';
 import HtmlLang from '@/components/i18n/HtmlLang';
@@ -70,6 +71,9 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
   const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode, locale);
   const theme = resolveTheme(project.themeConfig);
   const content = projectHasContent(project);
+  // Recorrido 360° del menú: imagen y bajada salen del primer capítulo visible.
+  const tourChapters = visibleChapters(buildProjectTour(project));
+  const firstTourStart = tourChapters[0]?.tour.nodes.find(n => n.id === chapterStartNode(tourChapters[0].tour));
   // Barra y menú: solo las secciones con contenido, salvo en la vista previa
   // del borrador — ahí van todas, para que el dueño entre a las que le faltan
   // cargar (esas páginas le muestran el mensaje de vacío en vez de un 404).
@@ -131,9 +135,10 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
                 ? t('sitio.layout.pisosElegi', { n: plansBuilding.floors.length })
                 : t('sitio.layout.elegiTuUnidad'),
             },
-            tourImage: project.commonAreasTour?.nodes.find(n => n.id === project.commonAreasTour?.initialNodeId)?.imageUrl
-              ?? project.commonAreasTour?.nodes[0]?.imageUrl,
-            tourDetail: project.commonAreasTour ? tourSpacesLabel(project.commonAreasTour.nodes.map(n => n.name), t, locale) : undefined,
+            tourImage: firstTourStart && (firstTourStart.previewUrl ?? firstTourStart.imageUrl),
+            tourDetail: tourChapters.length > 1
+              ? t('sitio.recorrido.nCapitulos', { n: tourChapters.length })
+              : tourChapters[0] && tourSpacesLabel(tourChapters[0].tour.nodes.map(n => n.name), t, locale),
           }}
         >
           {children}

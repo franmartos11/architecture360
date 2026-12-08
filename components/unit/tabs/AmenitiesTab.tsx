@@ -158,8 +158,8 @@ export default function AmenitiesTab({
                 <iframe
                   key={activeAmenity.tourNodeId}
                   src={activeAmenity.buildingId
-                    ? `${basePath}/edificio/${activeAmenity.buildingId}/recorrido?focus=${activeAmenity.tourNodeId}&embed=true`
-                    : `${basePath}/recorrido?focus=${activeAmenity.tourNodeId}&embed=true`
+                    ? `${basePath}/recorrido?capitulo=amenities-${activeAmenity.buildingId}&escena=${encodeURIComponent(activeAmenity.tourNodeId)}&embed=true`
+                    : `${basePath}/recorrido?escena=${encodeURIComponent(activeAmenity.tourNodeId)}&embed=true`
                   }
                   className="absolute inset-0 w-full h-full border-0"
                   allowFullScreen

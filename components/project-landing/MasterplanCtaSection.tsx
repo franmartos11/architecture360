@@ -29,7 +29,7 @@ export default function MasterplanCtaSection({ project, basePath, typeConfig, lo
       ? { title: t('sitio.explorar.vistaFrontal'), desc: t('sitio.explorar.vistaFrontalDesc'), href: `${basePath}/masterplan` }
       : { title: t('sitio.explorar.masterplan'), desc: t('sitio.explorar.masterplanDesc'), href: `${basePath}/masterplan` });
   }
-  if (project.commonAreasTour) {
+  if (projectHasContent(project).tour) {
     rows.push({ title: t('sitio.about.tour360'), desc: t('sitio.explorar.tourDesc'), href: `${basePath}/recorrido` });
   }
   if (typeConfig.hasUnitStep && project.units.length > 0) {

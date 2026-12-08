@@ -250,6 +250,7 @@ function mapProject(
     bimModels,
     commonAreasTour: project.common_areas_tour ?? undefined,
     tourOrientationDegrees: project.tour_orientation_degrees ?? undefined,
+    projectTourSettings: project.project_tour_settings ?? null,
     locales: parseLocales(project.locales),
   };
 }

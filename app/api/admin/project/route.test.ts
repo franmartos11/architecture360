@@ -468,6 +468,28 @@ describe('PATCH /api/admin/project', () => {
     });
   });
 
+  // La caché del sitio la tira requireProjectAccess (after → revalidateProjectById) en toda escritura.
+  it('projectTourSettings: guarda los ajustes del recorrido', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [{ data: { id: 'project-1', slug: 'torre' }, error: null }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { projectTourSettings: { hidden: ['studio'] } }));
+    expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[0].value.update.mock.calls[0][0].project_tour_settings).toEqual({ hidden: ['studio'] });
+  });
+
+  it('projectTourSettings con 201 capítulos ocultos: 400 sin tocar la base', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const hidden = Array.from({ length: 201 }, (_, i) => `c${i}`);
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { projectTourSettings: { hidden } }));
+    expect(res.status).toBe(400);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
   it('briefPdfUrl: guarda la url y null para quitarla', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     const supabase = mockSupabase({ results: [{ data: { id: 'project-1' }, error: null }, { data: { id: 'project-1' }, error: null }] });

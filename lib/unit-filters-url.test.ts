@@ -35,6 +35,14 @@ describe('filtersToQuery', () => {
     expect(filtersToQuery(make({ feats: [] }))).toBe('');
   });
 
+  it('parses and serializes modelo, omitting it when empty', () => {
+    expect(filtersToQuery(make({ modelo: '' }))).toBe('');
+    const q = filtersToQuery(make({ modelo: 'Studio Balcón A' }));
+    expect(new URLSearchParams(q).get('modelo')).toBe('Studio Balcón A');
+    expect(filtersFromQuery(new URLSearchParams(q)).modelo).toBe('Studio Balcón A');
+    expect(filtersFromQuery(new URLSearchParams('')).modelo).toBe('');
+  });
+
   it('no serializa los numéricos cuando son 0', () => {
     expect(filtersToQuery(make({ precioMax: 0, m2Min: 0 }))).toBe('');
   });

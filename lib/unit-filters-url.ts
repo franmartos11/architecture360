@@ -15,6 +15,8 @@ export interface UnitFilters {
   m2Min: number;
   feats: string[];
   orden: string;
+  /** Tipología comercial (Unit.modelName), ej. desde "Ver unidades" del recorrido 360°. '' = sin filtro. */
+  modelo: string;
 }
 
 export const DEFAULT_UNIT_FILTERS: UnitFilters = {
@@ -26,6 +28,7 @@ export const DEFAULT_UNIT_FILTERS: UnitFilters = {
   m2Min: 0,
   feats: [],
   orden: 'piso',
+  modelo: '',
 };
 
 export function filtersToQuery(filters: UnitFilters): string {
@@ -38,6 +41,7 @@ export function filtersToQuery(filters: UnitFilters): string {
   if (filters.m2Min > 0) params.set('m2Min', String(filters.m2Min));
   if (filters.feats.length > 0) params.set('feats', filters.feats.join(','));
   if (filters.orden !== DEFAULT_UNIT_FILTERS.orden) params.set('orden', filters.orden);
+  if (filters.modelo.trim()) params.set('modelo', filters.modelo.trim());
   return params.toString();
 }
 
@@ -59,5 +63,6 @@ export function filtersFromQuery(params: URLSearchParams): UnitFilters {
     m2Min: num('m2Min'),
     feats: feats ? feats.split(',').filter(Boolean) : [],
     orden: params.get('orden') || DEFAULT_UNIT_FILTERS.orden,
+    modelo: params.get('modelo')?.trim() || DEFAULT_UNIT_FILTERS.modelo,
   };
 }

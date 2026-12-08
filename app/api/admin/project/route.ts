@@ -60,6 +60,12 @@ const projectPatchSchema = z.object({
   contactoWhatsappManual: z.string().max(40).nullable().optional(),
   commonAreasTour: commonAreasTourSchema.optional(),
   tourOrientationDegrees: z.number().min(0).max(360).nullable().optional(),
+  // Recorrido completo del proyecto (Inmersivo → Recorrido): capítulos
+  // ocultos y la unidad que se muestra por tipología. null = todo automático.
+  projectTourSettings: z.object({
+    hidden: z.array(z.string().max(200)).max(200).optional(),
+    representatives: z.record(z.string().max(300), z.string().max(100)).optional(),
+  }).nullable().optional(),
   academicInstitution: z.string().max(200).nullable().optional(),
   academicCareer: z.string().max(200).nullable().optional(),
   academicTutor: z.string().max(200).nullable().optional(),
@@ -261,6 +267,7 @@ export async function PATCH(request: Request) {
   if (contactoManual !== undefined) updates.contacto_whatsapp_manual = contactoManual;
   if (body.commonAreasTour !== undefined) updates.common_areas_tour = body.commonAreasTour;
   if (body.tourOrientationDegrees !== undefined) updates.tour_orientation_degrees = body.tourOrientationDegrees;
+  if (body.projectTourSettings !== undefined) updates.project_tour_settings = body.projectTourSettings;
   if (body.academicInstitution !== undefined) updates.academic_institution = sanitizeText(body.academicInstitution, 200);
   if (body.academicCareer !== undefined) updates.academic_career = sanitizeText(body.academicCareer, 200);
   if (body.academicTutor !== undefined) updates.academic_tutor = sanitizeText(body.academicTutor, 200);

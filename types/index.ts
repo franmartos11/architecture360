@@ -82,6 +82,8 @@ export interface TourNode {
    * minimapa del visor para el punto y el cono de dirección.
    */
   planPoint?: TourPlanPoint;
+  /** Versión liviana (~1024 px) de la panorámica, generada al subirla. El visor la muestra primero. */
+  previewUrl?: string;
 }
 
 export interface TourPlanPoint {
@@ -699,7 +701,17 @@ export interface Project {
   commonAreasTour?: TourData;
   /** Grados (0-359, horario) desde el norte real hacia donde apunta yaw=0 de commonAreasTour — undefined = sin calibrar */
   tourOrientationDegrees?: number;
+  /** Ajustes del recorrido completo del proyecto (capítulos ocultos, unidad que se muestra por tipología). null = todo automático. */
+  projectTourSettings?: ProjectTourSettings | null;
   bimModels: BimModel[];
+}
+
+/** project.project_tour_settings */
+export interface ProjectTourSettings {
+  /** Ids de capítulo ocultos en el recorrido completo. */
+  hidden?: string[];
+  /** Clave de tipología (`<buildingId>:<modelName normalizado>`) → Unit.dbId de la unidad que se muestra. */
+  representatives?: Record<string, string>;
 }
 
 // ─── Filter state ──────────────────────────────────────────────────

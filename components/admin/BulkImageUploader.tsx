@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef } from 'react';
-import { preparePanorama } from '@/lib/panorama';
+import { uploadPanorama } from '@/lib/panorama-preview';
 import { uploadViaSignedUrl } from '@/lib/signed-upload';
 
 export interface BulkUploadResult {
@@ -37,17 +37,22 @@ export default function BulkImageUploader({ folder, onComplete, hint }: BulkImag
     const fileWarnings: string[] = [];
 
     for (const file of files) {
-      let toUpload = file;
       if (folder === 'tours') {
-        const prepared = await preparePanorama(file);
-        toUpload = prepared.file;
-        if (prepared.warning) fileWarnings.push(`${file.name}: ${prepared.warning}`);
-      }
-      const result = await uploadViaSignedUrl<{ url: string }>('/api/admin/upload', toUpload, { folder });
-      if (result.ok) {
-        results.push({ fileName: file.name, url: result.data.url });
+        // Panorámica + su versión liviana (queda anotada para el nodo nuevo).
+        const result = await uploadPanorama(file);
+        if (result.ok) {
+          if (result.warning) fileWarnings.push(`${file.name}: ${result.warning}`);
+          results.push({ fileName: file.name, url: result.url });
+        } else {
+          failures.push(`${file.name}: ${result.error}`);
+        }
       } else {
-        failures.push(`${file.name}: ${result.error}`);
+        const result = await uploadViaSignedUrl<{ url: string }>('/api/admin/upload', file, { folder });
+        if (result.ok) {
+          results.push({ fileName: file.name, url: result.data.url });
+        } else {
+          failures.push(`${file.name}: ${result.error}`);
+        }
       }
       setProgress(p => ({ ...p, done: p.done + 1 }));
     }

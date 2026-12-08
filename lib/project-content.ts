@@ -1,3 +1,4 @@
+import { buildProjectTour, visibleChapters } from '@/lib/project-tour';
 import type { Project } from '@/types';
 
 // Qué apartados del sitio público de un proyecto tienen algo para mostrar.
@@ -22,6 +23,7 @@ export type ProjectContentFlags = {
 type ContentSource = Pick<
   Project,
   'amenities' | 'latitude' | 'longitude' | 'pointsOfInterest' | 'units' | 'aerialSlides' | 'masterplanImage' | 'commonAreasTour'
+  | 'buildings' | 'projectType' | 'saleMode' | 'projectTourSettings'
 >;
 
 export function projectHasContent(project: ContentSource): ProjectContentFlags {
@@ -30,6 +32,7 @@ export function projectHasContent(project: ContentSource): ProjectContentFlags {
     location: (project.latitude != null && project.longitude != null) || project.pointsOfInterest.length > 0,
     units: project.units.length > 0,
     facade: project.aerialSlides.length > 0 || !!project.masterplanImage,
-    tour: !!project.commonAreasTour,
+    // "Recorrido 360°": hay al menos un capítulo visible del recorrido completo.
+    tour: visibleChapters(buildProjectTour({ ...project, buildings: project.buildings ?? [] })).length > 0,
   };
 }

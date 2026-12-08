@@ -8,6 +8,7 @@ import TourEditor from '@/components/admin/TourEditor';
 import TourOrientationControl from '@/components/admin/TourOrientationControl';
 import { ChapterFooter } from '@/components/admin/section-editors/FichaChrome';
 import { InmersivoHeader, InmersivoSummary } from '@/components/admin/inmersivo/InmersivoChrome';
+import ProjectTourSettingsSection from '@/components/admin/inmersivo/ProjectTourSettingsSection';
 import type { TourData } from '@/types';
 import { Skeleton, SkeletonCard } from '@/components/ui/Skeleton';
 import ErrorState from '@/components/ui/ErrorState';
@@ -20,6 +21,7 @@ export default function AdminCommonAreasTourPage() {
   const [savingOrientation, setSavingOrientation] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [slug, setSlug] = useState<string | null>(null);
 
   const load = useCallback(() => {
     startTransition(() => {
@@ -31,6 +33,7 @@ export default function AdminCommonAreasTourPage() {
       .then(data => {
         setTourData(data.project?.common_areas_tour ?? null);
         setOrientationDegrees(data.project?.tour_orientation_degrees ?? undefined);
+        setSlug(data.project?.slug ?? null);
         setLoading(false);
       })
       .catch((err) => {
@@ -88,6 +91,8 @@ export default function AdminCommonAreasTourPage() {
           disabled={savingOrientation}
         />
       </section>
+
+      {slug && <ProjectTourSettingsSection activeProjectId={activeProjectId} publicHref={`/proyecto/${slug}/recorrido`} />}
 
       <InmersivoSummary />
 

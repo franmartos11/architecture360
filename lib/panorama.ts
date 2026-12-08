@@ -114,3 +114,32 @@ export async function preparePanorama(file: File): Promise<{ file: File; warning
   const warning = classifyPanoramaAspect(finalWidth, finalHeight) === 'other' ? NOT_360_WARNING : null;
   return { file: current, warning };
 }
+
+// Versión liviana para el visor: se muestra al instante mientras baja la
+// completa, y es lo único que se precarga de las escenas que no se están
+// viendo. 1024 × 512 a calidad 0,6 queda en unos 100 KB.
+export const PREVIEW_WIDTH = 1024;
+export const PREVIEW_HEIGHT = 512;
+
+export async function makePanoramaPreview(file: File): Promise<File | null> {
+  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') return null;
+  try {
+    if (typeof createImageBitmap !== 'function') return null;
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = PREVIEW_WIDTH;
+    canvas.height = PREVIEW_HEIGHT;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close();
+      return null;
+    }
+    ctx.drawImage(bitmap, 0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    bitmap.close();
+    const blob: Blob | null = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.6));
+    if (!blob) return null;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '-preview.jpg', { type: 'image/jpeg' });
+  } catch {
+    return null;
+  }
+}

@@ -10,6 +10,10 @@ function project(over: Partial<Source> = {}): Source {
     units: [],
     aerialSlides: [],
     masterplanImage: '',
+    buildings: [],
+    projectType: 'edificio',
+    saleMode: 'venta',
+    projectTourSettings: null,
     ...over,
   } as Source;
 }
@@ -40,12 +44,42 @@ describe('projectHasContent', () => {
     expect(projectHasContent(project({ masterplanImage: 'https://x/m.jpg' })).facade).toBe(true);
   });
 
-  it('unidades y recorrido', () => {
+  it('unidades y recorrido (un recorrido sin escenas no cuenta: el link llevaría a una pantalla vacía)', () => {
     const p = projectHasContent(project({
       units: [{}] as unknown as Source['units'],
       commonAreasTour: { nodes: [] } as unknown as Source['commonAreasTour'],
     }));
     expect(p.units).toBe(true);
-    expect(p.tour).toBe(true);
+    expect(p.tour).toBe(false);
+    const conEscena = projectHasContent(project({
+      commonAreasTour: { initialNodeId: 'a', nodes: [{ id: 'a', name: 'A', imageUrl: 'a.jpg' }] },
+    }));
+    expect(conEscena.tour).toBe(true);
+  });
+
+  describe('recorrido 360° (capítulos del recorrido completo)', () => {
+    const tour = { initialNodeId: 'a', nodes: [{ id: 'a', name: 'A', imageUrl: 'a.jpg' }] };
+    const unitWithTour = { id: '1A', dbId: 'u1', modelName: 'Studio', buildingId: 'b1', floor: 1, totalArea: 40, status: 'available', tourData: tour };
+
+    it('tour is true with only a unit tour (no common areas)', () => {
+      expect(projectHasContent(project({ units: [unitWithTour] as unknown as Source['units'] })).tour).toBe(true);
+    });
+
+    it('tour is false when every chapter is hidden', () => {
+      const p = project({
+        commonAreasTour: tour,
+        units: [unitWithTour] as unknown as Source['units'],
+        projectTourSettings: { hidden: ['espacios-comunes', 'studio'] },
+      });
+      expect(projectHasContent(p).tour).toBe(false);
+    });
+
+    it('tour is false for land projects with only unit tours', () => {
+      expect(projectHasContent(project({ projectType: 'loteo', units: [unitWithTour] as unknown as Source['units'] })).tour).toBe(false);
+    });
+
+    it('common areas alone still count', () => {
+      expect(projectHasContent(project({ commonAreasTour: tour })).tour).toBe(true);
+    });
   });
 });

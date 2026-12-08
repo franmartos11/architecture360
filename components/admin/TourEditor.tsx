@@ -1,5 +1,7 @@
 'use client';
 
+import { previewFields } from '@/lib/panorama-preview';
+import { withImage } from '@/lib/unit-room-views';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { TourData, TourNode, TourView } from '@/types';
@@ -187,6 +189,7 @@ export default function TourEditor({ initialTourData, onPersist, unitExtrasOnly 
       id,
       name: newNodeName.trim(),
       imageUrl: newNodeImage.trim(),
+      ...previewFields(newNodeImage.trim()),
       initialView: { yaw: 0, pitch: 0, fov: Math.PI / 2 },
     };
     const next: TourData = { initialNodeId: tour.initialNodeId || id, nodes: [...tour.nodes, node] };
@@ -203,7 +206,7 @@ export default function TourEditor({ initialTourData, onPersist, unitExtrasOnly 
     const newNodes: TourNode[] = files.map(f => {
       const name = nameFromFileName(f.fileName);
       const id = uniqueId(slugify(name) || 'nodo', taken);
-      return { id, name, imageUrl: f.url, initialView: { yaw: 0, pitch: 0, fov: Math.PI / 2 } };
+      return { id, name, imageUrl: f.url, ...previewFields(f.url), initialView: { yaw: 0, pitch: 0, fov: Math.PI / 2 } };
     });
     const next: TourData = {
       initialNodeId: tour.initialNodeId || newNodes[0]?.id || '',
@@ -248,7 +251,7 @@ export default function TourEditor({ initialTourData, onPersist, unitExtrasOnly 
   };
 
   const handleReplaceImage = async (id: string, url: string) => {
-    const nextNodes = tour.nodes.map(n => (n.id === id ? { ...n, imageUrl: url } : n));
+    const nextNodes = tour.nodes.map(n => (n.id === id ? withImage(n, url) : n));
     const ok = await persist({ ...tour, nodes: nextNodes });
     if (ok) setReplacingImage(false);
   };

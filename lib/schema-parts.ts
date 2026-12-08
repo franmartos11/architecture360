@@ -25,6 +25,6 @@ export const idString = z.string().max(200);
 export const bounded = <T extends z.ZodType>(schema: T, maxBytes: number) =>
   schema.refine(v => JSON.stringify(v).length <= maxBytes, 'Es demasiado grande');
 
-const tourNode = z.looseObject({ id: z.string().max(100), name: z.string().max(200), imageUrl: safeUrl });
+const tourNode = z.looseObject({ id: z.string().max(100), name: z.string().max(200), imageUrl: safeUrl, previewUrl: safeUrl.optional() });
 /** Recorrido 360 (TourData). 500 KB de JSON como máximo. */
 export const tourData = bounded(z.looseObject({ initialNodeId: z.string().max(100), nodes: z.array(tourNode).max(200) }), 500_000);

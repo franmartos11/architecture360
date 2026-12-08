@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Room, TourData, TourNode } from '@/types';
-import { attachViewToRoom, detachViewFromRoom, deleteTourNode, incomingLinkCount, replaceViewImage, addLooseNode } from './unit-room-views';
+import { attachViewToRoom, detachViewFromRoom, deleteTourNode, incomingLinkCount, replaceViewImage, addLooseNode, withImage, roomTourNode } from './unit-room-views';
 import { looseTourNodes, BASE_LEVEL } from './tour-minimap';
+import { rememberPreview } from './panorama-preview';
 
 const node = (id: string, extra: Partial<TourNode> = {}): TourNode => ({ id, name: id, imageUrl: `${id}.jpg`, ...extra });
 const cocina: Room = { id: 'cocina', name: 'Cocina', polygon: [] };
@@ -156,5 +157,51 @@ describe('addLooseNode', () => {
     expect(addLooseNode(t, 'c.jpg').nodes[2].name).toBe('Panorámica 3');
     expect(t.initialNodeId).toBe('suelta');
     expect(looseTourNodes(t, [{ key: BASE_LEVEL, rooms: [] }])).toHaveLength(2);
+  });
+});
+
+describe('versión liviana de las panorámicas (previewUrl)', () => {
+  it('attachViewToRoom and addLooseNode set previewUrl from previewFor; replace drops a stale previewUrl when the new url has no preview', () => {
+    rememberPreview('https://s/full-a.jpg', 'https://s/full-a-preview.jpg');
+    rememberPreview('https://s/full-b.jpg', 'https://s/full-b-preview.jpg');
+
+    const { tour } = attachViewToRoom(null, [cocina], 'cocina', BASE_LEVEL, { url: 'https://s/full-a.jpg' });
+    expect(find(tour, 'cocina').previewUrl).toBe('https://s/full-a-preview.jpg');
+
+    const loose = addLooseNode(null, 'https://s/full-b.jpg');
+    expect(loose.nodes[0].previewUrl).toBe('https://s/full-b-preview.jpg');
+
+    const sinPreview = addLooseNode(null, 'https://s/escrita-a-mano.jpg');
+    expect(sinPreview.nodes[0]).not.toHaveProperty('previewUrl');
+
+    const replaced = replaceViewImage(tour, 'cocina', 'https://s/escrita-a-mano.jpg');
+    expect(find(replaced, 'cocina').imageUrl).toBe('https://s/escrita-a-mano.jpg');
+    expect(find(replaced, 'cocina').previewUrl).toBeUndefined();
+
+    const replacedWithPreview = replaceViewImage(replaced, 'cocina', 'https://s/full-b.jpg');
+    expect(find(replacedWithPreview, 'cocina').previewUrl).toBe('https://s/full-b-preview.jpg');
+  });
+});
+
+describe('withImage / roomTourNode (guardado del flujo guiado)', () => {
+  const prev: TourNode = { id: 'node-a', name: 'Cocina', imageUrl: 'https://s/old.jpg', previewUrl: 'https://s/old-preview.jpg', linkHotspots: [{ yaw: 0, pitch: 0, targetNodeId: 'x' }] };
+
+  it('withImage with the same url keeps the existing previewUrl (backfilled, not in memory)', () => {
+    expect(withImage(prev, 'https://s/old.jpg').previewUrl).toBe('https://s/old-preview.jpg');
+  });
+
+  it('roomTourNode: changed panorama drops the old preview and keeps the rest of the node', () => {
+    const n = roomTourNode(prev, 'node-a', 'Cocina', 'https://s/new.jpg');
+    expect(n.imageUrl).toBe('https://s/new.jpg');
+    expect(n).not.toHaveProperty('previewUrl');
+    expect(n.linkHotspots).toEqual(prev.linkHotspots);
+  });
+
+  it('roomTourNode: new node takes the preview of a fresh upload; unchanged node keeps its preview and gets the new name', () => {
+    rememberPreview('https://s/fresh.jpg', 'https://s/fresh-preview.jpg');
+    expect(roomTourNode(undefined, 'node-b', 'Baño', 'https://s/fresh.jpg')).toEqual({ id: 'node-b', name: 'Baño', imageUrl: 'https://s/fresh.jpg', previewUrl: 'https://s/fresh-preview.jpg' });
+    const same = roomTourNode(prev, 'node-a', 'Cocina grande', 'https://s/old.jpg');
+    expect(same.name).toBe('Cocina grande');
+    expect(same.previewUrl).toBe('https://s/old-preview.jpg');
   });
 });

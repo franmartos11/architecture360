@@ -43,7 +43,7 @@ declare module 'marzipano' {
   }
 
   export class EquirectGeometry {
-    constructor(levels: Array<{ width: number }>);
+    constructor(levels: Array<{ width: number; fallbackOnly?: boolean }>);
   }
 
   export class RectilinearView {
@@ -62,6 +62,7 @@ declare module 'marzipano' {
   }
 
   export class ImageUrlSource {
+    constructor(sourceFromTile: (tile: { z: number }) => { url: string; rect?: { x: number; y: number; width: number; height: number } }, opts?: Record<string, unknown>);
     static fromString(url: string, opts?: Record<string, unknown>): ImageUrlSource;
   }
 
@@ -69,6 +70,12 @@ declare module 'marzipano' {
     switchTo(opts?: { transitionDuration?: number }): void;
     hotspotContainer(): HotspotContainer;
     view(): RectilinearView;
+    layer(): Layer;
+  }
+
+  export class Layer {
+    pinFirstLevel(): void;
+    unpinFirstLevel(): void;
   }
 
   // opaque movement token passed to Viewer#setIdleMovement / #startMovement

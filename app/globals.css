@@ -1079,3 +1079,69 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
   .route-loading__bar { animation: route-loading-in 0s linear 150ms both; }
   .route-loading__label { animation-duration: 0s; }
 }
+
+/* ─── Recorrido del proyecto (components/tour/ProjectTour.tsx) ──────────
+   Aviso "Capítulo 2 de 3 · Amenities" al cambiar de capítulo: entra, queda
+   y se va solo. */
+@keyframes tour-intro {
+  0% { opacity: 0; transform: translate(-50%, -46%); }
+  12% { opacity: 1; transform: translate(-50%, -50%); }
+  80% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes tour-intro {
+    0%, 80% { opacity: 1; transform: translate(-50%, -50%); }
+    100% { opacity: 0; transform: translate(-50%, -50%); }
+  }
+}
+
+/* Flechas del recorrido: la flecha y el destino en una sola píldora blanca. */
+.link-hotspot--pill .hotspot-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px 0 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #1e1f1d;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  /* Mismo motivo que .hotspot-icon: el hover escala un hijo, no el elemento que Marzipano posiciona. */
+  transition: transform 0.2s;
+}
+.link-hotspot--pill:hover .hotspot-pill,
+.link-hotspot--pill:focus-visible .hotspot-pill {
+  transform: scale(1.06);
+}
+.link-hotspot--pill .hotspot-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background-color: #1e1f1d;
+  color: #fff;
+  box-shadow: none;
+}
+.link-hotspot--pill:hover .hotspot-icon,
+.link-hotspot--pill:focus-visible .hotspot-icon {
+  transform: none;
+}
+.link-hotspot--pill .hotspot-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.link-hotspot--pill .hotspot-label {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  backdrop-filter: none;
+}
+@media (max-width: 767px) {
+  .link-hotspot--pill .hotspot-pill { height: 44px; font-size: 14px; }
+  .link-hotspot--pill .hotspot-icon { width: 32px; height: 32px; }
+}

@@ -209,6 +209,7 @@ export const plano = {
   'plano.lista.sinResultados': 'Ninguna {unidad} entra en esos filtros',
   'plano.lista.sinResultadosAyuda': 'Probá ampliar el presupuesto o la superficie. También podemos avisarte cuando entre algo así.',
   'plano.lista.quitarFiltros': 'Quitar filtros',
+  'plano.lista.quitarModelo': 'Quitar filtro {modelo}',
   'plano.lista.avisame': 'Avisame cuando haya',
   'plano.lista.asesor.titulo': 'ASESORAMIENTO',
   'plano.lista.asesor.pregunta': '¿No encontrás lo que buscás?',

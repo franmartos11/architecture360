@@ -1,5 +1,6 @@
 import type { Room, TourData, TourNode } from '@/types';
 import { roomViewNodes } from './tour-minimap';
+import { previewFields } from './panorama-preview';
 
 // Vistas 360° de los ambientes de una unidad, para la carga en el admin
 // (página Ambientes). Funciones puras: devuelven objetos nuevos.
@@ -56,7 +57,7 @@ export function attachViewToRoom(
   let nodes = current.nodes;
   if ('url' in source) {
     const id = uniqueId(primary ? `${primary.id}-v${count + 1}` : room.id, taken);
-    base = { id, name: room.name, imageUrl: source.url, initialView: DEFAULT_VIEW };
+    base = { id, name: room.name, imageUrl: source.url, ...previewFields(source.url), initialView: DEFAULT_VIEW };
     nodes = [...nodes, base];
   } else {
     const existing = current.nodes.find(n => n.id === source.nodeId);
@@ -117,8 +118,23 @@ export function deleteTourNode(tour: TourData, nodeId: string): TourData | null 
   return { initialNodeId: tour.initialNodeId === nodeId ? nodes[0].id : tour.initialNodeId, nodes };
 }
 
+/** La liviana de la imagen vieja no sirve para la nueva: se reemplaza o se saca. */
+export function withImage(n: TourNode, url: string): TourNode {
+  // Misma panorámica: su liviana sigue valiendo (puede venir del backfill y no estar en memoria).
+  if (n.imageUrl === url) return { ...n };
+  const next: TourNode = { ...n, imageUrl: url, ...previewFields(url) };
+  if (!previewFields(url).previewUrl) delete next.previewUrl;
+  return next;
+}
+
+/** Nodo de un ambiente al guardar el flujo guiado: conserva lo que ya tenía y cambia solo la panorámica. */
+export function roomTourNode(prev: TourNode | undefined, id: string, name: string, url: string): TourNode {
+  if (!prev) return { id, name, imageUrl: url, ...previewFields(url) };
+  return withImage({ ...prev, id, name }, url);
+}
+
 export function replaceViewImage(tour: TourData, nodeId: string, url: string): TourData {
-  return { ...tour, nodes: tour.nodes.map(n => (n.id === nodeId ? { ...n, imageUrl: url } : n)) };
+  return { ...tour, nodes: tour.nodes.map(n => (n.id === nodeId ? withImage(n, url) : n)) };
 }
 
 export function addLooseNode(tour: TourData | null, url: string): TourData {
@@ -130,6 +146,6 @@ export function addLooseNode(tour: TourData | null, url: string): TourData {
   for (let k = 2; names.has(name); k++) name = `Panorámica ${k}`;
   return {
     initialNodeId: current.initialNodeId || id,
-    nodes: [...current.nodes, { id, name, imageUrl: url, initialView: DEFAULT_VIEW }],
+    nodes: [...current.nodes, { id, name, imageUrl: url, ...previewFields(url), initialView: DEFAULT_VIEW }],
   };
 }

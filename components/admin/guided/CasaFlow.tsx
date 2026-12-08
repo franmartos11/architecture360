@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { uploadViaSignedUrl } from '@/lib/signed-upload';
 import { compressImage } from '@/lib/image-compress';
 import { defaultRoomGroup, matchRoomByFilename, mergeTourNodes, type RoomGroup } from '@/lib/guided-structure';
+import { roomTourNode } from '@/lib/unit-room-views';
 import { roomsWithGroups, splitRoomsByGroup, plantaLabel } from '@/lib/unit-levels';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import ImageUploader from '@/components/admin/ImageUploader';
@@ -343,7 +344,7 @@ function AmbientesStep({ unit, reload, onBack, onNext }: { unit: GUnit; reload: 
       if (url) {
         const nodeId = r.tourNodeId ?? `node-${r.id}`;
         const prev = existingNodes.find(n => n.id === nodeId);
-        roomNodes.push({ ...(prev ?? {}), id: nodeId, name: r.name, imageUrl: url });
+        roomNodes.push(roomTourNode(prev, nodeId, r.name, url));
         nextRooms.push({ ...r, tourNodeId: nodeId });
       } else {
         nextRooms.push({ ...r, tourNodeId: undefined });

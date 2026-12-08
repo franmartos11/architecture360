@@ -1,11 +1,9 @@
 import { alternatesFor } from '@/lib/i18n/alternates';
 import { getLocale, getT } from '@/lib/i18n/server';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import CommonAreasTourWrapper from '@/components/tour/CommonAreasTourWrapper';
 import { getSiteProjectBySlug } from '@/data/project-repository';
 import { getProjectTypeConfig } from '@/lib/project-types';
-import { getSunAzimuths } from '@/lib/sun-position';
 import { getProjectBasePath } from '@/lib/project-base-path';
 
 interface PageProps {
@@ -31,31 +29,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+// El recorrido de amenities de cada torre ahora es un capítulo del recorrido
+// del proyecto: este link (botones viejos, iframes, Google) lleva ahí.
 export default async function BuildingTourPage({ params, searchParams }: PageProps) {
   const { slug, buildingId } = await params;
   const { focus, embed } = await searchParams;
-  const isEmbed = embed === 'true';
   const project = await getSiteProjectBySlug(slug);
   const building = project?.buildings.find(b => b.id === buildingId);
-  if (!building || !building.amenitiesTour) notFound();
+  if (!building || !building.amenitiesTour?.nodes.length) notFound();
 
-  // La ubicación (lat/lng) es del proyecto, no de la torre.
-  const sunAzimuths = project?.latitude != null ? getSunAzimuths(project.latitude) : null;
   const basePath = await getProjectBasePath(slug);
-  const t = await getT();
-
-  return (
-    <CommonAreasTourWrapper
-      projectName={building.name}
-      projectSlug={slug}
-      tourData={building.amenitiesTour}
-      focusNodeId={focus}
-      label={t('sitio.paginas.recorridoDe', { nombre: building.name })}
-      backHref={`${basePath}/edificio/${buildingId}`}
-      backLabel={t('sitio.paginas.volverA', { nombre: building.name })}
-      embed={isEmbed}
-      orientationDegrees={building.tourOrientationDegrees}
-      sunAzimuths={sunAzimuths}
-    />
-  );
+  const query = new URLSearchParams({ capitulo: `amenities-${buildingId}` });
+  if (focus) query.set('escena', focus);
+  if (embed === 'true') query.set('embed', 'true');
+  redirect(`${basePath}/recorrido?${query.toString()}`);
 }

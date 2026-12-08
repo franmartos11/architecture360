@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef } from 'react';
-import { preparePanorama } from '@/lib/panorama';
+import { uploadPanorama } from '@/lib/panorama-preview';
 import { uploadViaSignedUrl } from '@/lib/signed-upload';
 import { compressImage } from '@/lib/image-compress';
 
@@ -77,16 +77,24 @@ export default function ImageUploader({
     setWarning('');
     setUploadPct(0);
     setUploadingState(true);
-    let toUpload = file;
     if (folder === 'tours') {
-      // El aviso no bloquea: una panorámica parcial se sube igual.
-      const prepared = await preparePanorama(file);
-      toUpload = prepared.file;
-      if (prepared.warning) setWarning(prepared.warning);
-    } else if (compress) {
+      // Panorámica + su versión liviana para el visor. El aviso no bloquea:
+      // una panorámica parcial se sube igual.
+      const result = await uploadPanorama(file, { onProgress: pct => setUploadPct(pct) });
+      if (result.ok) {
+        if (result.warning) setWarning(result.warning);
+        onChange(result.url);
+      } else {
+        setError(result.error);
+      }
+      setUploadingState(false);
+      return;
+    }
+    let toUpload = file;
+    if (compress) {
       toUpload = await compressImage(file);
     }
-    if (minWidth && folder !== 'tours') {
+    if (minWidth) {
       const ancho = await anchoDe(file);
       if (ancho && ancho < minWidth) {
         setWarning(`La imagen mide ${ancho} px de ancho: en celulares se va a ver borrosa. Conviene una de ${minWidth} px o más.`);

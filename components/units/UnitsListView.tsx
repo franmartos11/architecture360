@@ -112,6 +112,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
   const [minArea, setMinArea] = useState(initialFilters.m2Min);
   const [advOpen, setAdvOpen] = useState(false);
   const [orden, setOrden] = useState<Orden>(initialFilters.orden as Orden);
+  const [modelFilter, setModelFilter] = useState(initialFilters.modelo);
   const [vista, setVista] = useState<Vista>('grid');
   const [cmp, setCmp] = useState<string[]>([]);
   const [cmpOpen, setCmpOpen] = useState(false);
@@ -133,7 +134,8 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
     m2Min: minArea,
     feats: selectedFeats,
     orden,
-  }), [buildingFilter, typeFilter, categoryFilter, statusFilter, maxPrice, minArea, selectedFeats, orden]);
+    modelo: modelFilter,
+  }), [buildingFilter, typeFilter, categoryFilter, statusFilter, maxPrice, minArea, selectedFeats, orden, modelFilter]);
 
   const filtersQuery = filtersToQuery(currentFilters);
 
@@ -220,6 +222,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
   const filtered = useMemo(() => {
     return project.units.filter(u => {
       if (buildingFilter !== 'all' && u.buildingId !== buildingFilter) return false;
+      if (modelFilter && normalizeModel(u.modelName) !== normalizeModel(modelFilter)) return false;
       if (typeFilter !== 'all' && u.type !== typeFilter) return false;
       if (categoryFilter !== 'all' && unitCategory(u) !== categoryFilter) return false;
       if (statusFilter !== 'all' && u.status !== statusFilter) return false;
@@ -236,21 +239,21 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
       if (orden === 'dorm-desc') return dormRank(b) - dormRank(a) || b.totalArea - a.totalArea;
       return a.buildingId.localeCompare(b.buildingId) || a.floor - b.floor || a.name.localeCompare(b.name);
     });
-  }, [project.units, buildingFilter, typeFilter, categoryFilter, statusFilter, showPrice, effectiveMaxPrice, effectiveMinArea, selectedFeats, orden]);
+  }, [project.units, buildingFilter, modelFilter, typeFilter, categoryFilter, statusFilter, showPrice, effectiveMaxPrice, effectiveMinArea, selectedFeats, orden]);
 
   const availableCount = useMemo(() => project.units.filter(u => u.status === 'available').length, [project.units]);
   const minPrice = pricedUnits.length > 0 ? Math.min(...pricedUnits.map(u => u.price!)) : null;
   const minPriceCurrency = pricedUnits.find(u => u.price === minPrice)?.currency;
   const heroImage = project.aerialSlides[0]?.imageUrl;
 
-  const hasFilters = typeFilter !== 'all' || categoryFilter !== 'all' || statusFilter !== 'all' || buildingFilter !== 'all' ||
+  const hasFilters = !!modelFilter || typeFilter !== 'all' || categoryFilter !== 'all' || statusFilter !== 'all' || buildingFilter !== 'all' ||
     selectedFeats.length > 0 ||
     (!!priceBounds && maxPrice > 0 && maxPrice < priceBounds.max) ||
     (!!areaBounds && minArea > 0 && minArea > areaBounds.min);
 
   const clearAll = () => {
     setTypeFilter('all'); setCategoryFilter('all'); setStatusFilter('all'); setBuildingFilter('all');
-    setSelectedFeats([]); setMaxPrice(0); setMinArea(0);
+    setSelectedFeats([]); setMaxPrice(0); setMinArea(0); setModelFilter('');
   };
 
   const filterSummary = () => {
@@ -409,6 +412,11 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
 
           <div className="flex items-center gap-[14px] flex-wrap">
             <div className="flex items-center gap-[9px] flex-wrap">
+              {modelFilter && (
+                <Chip active onClick={() => setModelFilter('')} ariaLabel={t('plano.lista.quitarModelo', { modelo: modelFilter })}>
+                  {modelFilter} <span aria-hidden="true">✕</span>
+                </Chip>
+              )}
               <Chip active={typeFilter === 'all' && categoryFilter === 'all' && statusFilter === 'all'} onClick={() => { setTypeFilter('all'); setCategoryFilter('all'); setStatusFilter('all'); }}>
                 {t('plano.lista.todas', { n: project.units.length })}
               </Chip>
@@ -805,10 +813,14 @@ function Stat({ value, label }: { value: string | number; label: string }) {
   );
 }
 
-function Chip({ active, onClick, size = 'md', children }: { active: boolean; onClick: () => void; size?: 'md' | 'sm'; children: React.ReactNode }) {
+/** Igual que typologyKey de lib/project-tour: sin espacios de los costados y en minúsculas. */
+const normalizeModel = (m: string | undefined) => (m ?? '').trim().toLowerCase();
+
+function Chip({ active, onClick, size = 'md', ariaLabel, children }: { active: boolean; onClick: () => void; size?: 'md' | 'sm'; ariaLabel?: string; children: React.ReactNode }) {
   return (
     <button
       onClick={onClick}
+      aria-label={ariaLabel}
       className={
         (size === 'sm' ? 'h-[30px] px-[14px] ' : 'h-[34px] px-[14px] ') +
         'flex items-center gap-[7px] rounded-full whitespace-nowrap text-[12px] transition-colors ' +

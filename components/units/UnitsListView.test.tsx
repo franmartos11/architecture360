@@ -96,3 +96,41 @@ describe('UnitsListView en inglés: filtro por tipología', () => {
     expect(within(chip).getByText(/2 dormitorios/)).toBeTruthy();
   });
 });
+
+describe('UnitsListView: filtro por modelo (desde el recorrido 360°)', () => {
+  const conModelos = {
+    ...project,
+    buildings: [{ id: 'b1', name: 'Torre A', floors: [] }, { id: 'b2', name: 'Torre B', floors: [] }],
+    units: [
+      unit({ id: '1A', dbId: 'u1', name: '1A', modelName: 'Studio' }),
+      unit({ id: '1B', dbId: 'u2', name: '1B', modelName: 'Dos Amb' }),
+      unit({ id: '2A', dbId: 'u3', name: '2A', modelName: ' studio ', buildingId: 'b2' }),
+      unit({ id: '2B', dbId: 'u4', name: '2B', modelName: 'Dos Amb', buildingId: 'b2' }),
+    ],
+  } as unknown as Project;
+  const montarCon = (query: string) => {
+    window.history.replaceState(null, '', `/proyecto/torre/unidades?${query}`);
+    return render(
+      <MotionProvider>
+        <LocaleProvider locale="es" disponibles={['es']}>
+          <UnitsListView project={conModelos} initialQuery={query} typeConfig={getProjectTypeConfig('edificio', 'venta')} />
+        </LocaleProvider>
+      </MotionProvider>,
+    );
+  };
+
+  it('modelo=Studio shows only Studio units and a removable chip', () => {
+    montarCon('modelo=Studio');
+    expect(fichas()).toEqual(['1A', '2A']);
+    const quitar = screen.getByRole('button', { name: 'Quitar filtro Studio' });
+    fireEvent.click(quitar);
+    expect(fichas()).toHaveLength(4);
+    expect(window.location.search).toBe('');
+  });
+
+  it('modelo + edificio combine', () => {
+    montarCon('modelo=Studio&edificio=b2');
+    expect(fichas()).toEqual(['2A']);
+    expect(new URLSearchParams(window.location.search).get('modelo')).toBe('Studio');
+  });
+});

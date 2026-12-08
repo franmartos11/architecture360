@@ -210,6 +210,7 @@ export const plano: Record<keyof typeof es, string> = {
   'plano.lista.sinResultados': 'No {unidades} match these filters',
   'plano.lista.sinResultadosAyuda': 'Try a higher budget or a smaller area. We can also let you know when something like this comes up.',
   'plano.lista.quitarFiltros': 'Remove filters',
+  'plano.lista.quitarModelo': 'Remove filter {modelo}',
   'plano.lista.avisame': 'Notify me',
   'plano.lista.asesor.titulo': 'PERSONAL ADVICE',
   'plano.lista.asesor.pregunta': 'Can’t find what you’re looking for?',

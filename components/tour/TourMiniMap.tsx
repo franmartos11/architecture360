@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { MiniMapModel } from '@/lib/tour-minimap';
 import { useT } from '@/lib/i18n/client';
 
@@ -40,9 +40,11 @@ interface TourMiniMapProps {
   subscribeYaw: (listener: (yaw: number) => void) => () => void;
   /** Posición dentro del visor (clases absolute/left/bottom). */
   className?: string;
+  /** Posición calculada (ej. arriba de la barra del recorrido). */
+  style?: CSSProperties;
 }
 
-export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, className = '' }: TourMiniMapProps) {
+export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, className = '', style }: TourMiniMapProps) {
   const t = useT();
   const here = currentNodeId ? model.nodes[currentNodeId] : undefined;
   // En escritorio arranca siempre abierto y en el celular siempre minimizado
@@ -94,6 +96,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
         onClick={toggleOpen}
         aria-label={t('resto.tour.minimapa.mostrar')}
         aria-expanded={false}
+        style={style}
         className={`${className} z-20 min-h-[44px] max-w-[calc(100%-1.25rem)] rounded-full bg-white/95 shadow-[0_8px_24px_rgba(0,0,0,.2)] px-4 py-2.5 flex items-center gap-2.5 text-[13px] md:text-sm font-semibold text-gray-800 hover:bg-white transition-colors`}
       >
         <MapIcon className="w-[18px] h-[18px] shrink-0" />
@@ -111,7 +114,7 @@ export default function TourMiniMap({ model, currentNodeId, onGo, subscribeYaw, 
     <div
       role="region"
       aria-label={t('resto.tour.minimapa.plano')}
-      style={{ width: cardW }}
+      style={{ ...style, width: cardW }}
       className={`${className} z-20 rounded-[14px] bg-white/[.97] shadow-[0_10px_28px_rgba(0,0,0,.22)] p-2.5 flex flex-col gap-2 text-gray-800`}
     >
       <div className="flex items-center gap-1.5">

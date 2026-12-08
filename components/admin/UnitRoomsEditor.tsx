@@ -15,7 +15,7 @@ import { slugify } from '@/lib/slug';
 import { useProjectTypeConfig } from '@/lib/project-type-context';
 import { unitAgreement } from '@/lib/project-types';
 import { matchRoomByFilename } from '@/lib/guided-structure';
-import { preparePanorama } from '@/lib/panorama';
+import { uploadPanorama } from '@/lib/panorama-preview';
 import { compressImage } from '@/lib/image-compress';
 import { uploadViaSignedUrl } from '@/lib/signed-upload';
 import type { TourData, TourNode, TourPlanPoint, Room, UnitLevel } from '@/types';
@@ -540,27 +540,22 @@ export default function UnitRoomsEditor({
       while (cursor < files.length) {
         const idx = cursor++;
         const file = files[idx];
-        const toUpload = uploadMode === 'tours'
-          ? (await preparePanorama(file)).file
-          : await compressImage(file);
-        const res = await uploadViaSignedUrl<{ url: string }>(
-          '/api/admin/upload',
-          toUpload,
-          { folder },
-          {
-            onProgress: pct => {
-              pcts[idx] = pct;
-              const avg = Math.round(pcts.reduce((a, b) => a + b, 0) / files.length);
-              setBatchUpload(prev => (prev ? { ...prev, pct: avg } : prev));
-            },
-          }
-        );
+        const onProgress = (pct: number) => {
+          pcts[idx] = pct;
+          const avg = Math.round(pcts.reduce((a, b) => a + b, 0) / files.length);
+          setBatchUpload(prev => (prev ? { ...prev, pct: avg } : prev));
+        };
+        // Las 360° suben con su versión liviana (queda anotada para el nodo nuevo).
+        const res = uploadMode === 'tours'
+          ? await uploadPanorama(file, { onProgress })
+          : await uploadViaSignedUrl<{ url: string }>('/api/admin/upload', await compressImage(file), { folder }, { onProgress })
+              .then(r => (r.ok ? { ok: true as const, url: r.data.url } : r));
         pcts[idx] = 100;
         done += 1;
         if (res.ok) {
           const roomId = matchRoomByFilename(file.name, rooms);
-          if (roomId) hits.push({ roomId, url: res.data.url });
-          else loose.push({ url: res.data.url, name: file.name, mode: uploadMode });
+          if (roomId) hits.push({ roomId, url: res.url });
+          else loose.push({ url: res.url, name: file.name, mode: uploadMode });
         } else {
           failed += 1;
         }

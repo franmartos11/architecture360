@@ -28,7 +28,9 @@ export default function AboutSection({ project, basePath, typeConfig, locale = '
   const [lead, ...rest] = project.description.trim().split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const leadIsShort = lead.length <= LEAD_MAX_CHARS;
   const isHouse = !typeConfig.hasUnitStep;
-  const hasFacade = projectHasContent(project).facade;
+  const content = projectHasContent(project);
+  const hasFacade = content.facade;
+  const hasTour = content.tour;
   const template = resolveWebTemplateKey(project.themeConfig?.webTemplate);
   const sideImage = project.aerialSlides[1]?.imageUrl || project.masterplanImage;
 
@@ -46,10 +48,10 @@ export default function AboutSection({ project, basePath, typeConfig, locale = '
             {rest.map((p, i) => (
               <p key={i} className="m-0 text-base leading-relaxed text-[var(--theme-text-muted)] whitespace-pre-line">{p}</p>
             ))}
-            {(hasFacade || project.commonAreasTour) && (
+            {(hasFacade || hasTour) && (
               <div className="flex gap-2.5 flex-wrap pt-2">
                 {hasFacade && <Pill href={`${basePath}/masterplan`} arrow>{isHouse ? t('sitio.about.verVistaFrontal') : t('sitio.about.explorarMasterplan')}</Pill>}
-                {project.commonAreasTour && <Pill href={`${basePath}/recorrido`} variant="ghost">{t('sitio.about.tour360')}</Pill>}
+                {hasTour && <Pill href={`${basePath}/recorrido`} variant="ghost">{t('sitio.about.tour360')}</Pill>}
               </div>
             )}
           </div>
@@ -100,10 +102,10 @@ export default function AboutSection({ project, basePath, typeConfig, locale = '
             {rest.map((p, i) => (
               <p key={i} className="m-0 text-base leading-relaxed text-[var(--theme-text-muted)] whitespace-pre-line">{p}</p>
             ))}
-            {(hasFacade || project.commonAreasTour) && (
+            {(hasFacade || hasTour) && (
               <div className="flex gap-2.5 flex-wrap pt-2">
                 {hasFacade && <Pill href={`${basePath}/masterplan`} variant="ghost" arrow>{isHouse ? t('sitio.about.verVistaFrontal') : t('sitio.about.verMasterplan')}</Pill>}
-                {project.commonAreasTour && <Pill href={`${basePath}/recorrido`} variant="ghost">{t('sitio.about.tour360')}</Pill>}
+                {hasTour && <Pill href={`${basePath}/recorrido`} variant="ghost">{t('sitio.about.tour360')}</Pill>}
               </div>
             )}
           </div>
@@ -149,11 +151,11 @@ export default function AboutSection({ project, basePath, typeConfig, locale = '
                 ))}
               </Reveal>
             )}
-            {(hasFacade || project.commonAreasTour) && (
+            {(hasFacade || hasTour) && (
               <div className="flex gap-2.5 flex-wrap">
                 {/* Sin fachada cargada /masterplan da 404: no se ofrece. */}
                 {hasFacade && <Pill href={`${basePath}/masterplan`} arrow>{isHouse ? t('sitio.about.verVistaFrontal') : t('sitio.about.verMasterplan')}</Pill>}
-                {project.commonAreasTour && <Pill href={`${basePath}/recorrido`} variant="ghost">{t('sitio.about.tour360')}</Pill>}
+                {hasTour && <Pill href={`${basePath}/recorrido`} variant="ghost">{t('sitio.about.tour360')}</Pill>}
               </div>
             )}
           </div>

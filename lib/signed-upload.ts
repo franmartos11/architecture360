@@ -10,19 +10,23 @@ export type SignedUploadResult<T> = { ok: true; data: T } | { ok: false; error: 
 
 export interface SignedUploadOptions {
   onProgress?: (pct: number) => void;
+  /** Header cache-control que guarda Supabase con el objeto, ej. 'max-age=31536000'. Sin esto, no-cache. */
+  cacheControl?: string;
 }
 
 function putWithProgress(
   url: string,
   file: File,
   contentType: string,
-  onProgress: (pct: number) => void
+  onProgress: (pct: number) => void,
+  cacheControl?: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
     xhr.setRequestHeader('content-type', contentType);
     xhr.setRequestHeader('x-upsert', 'false');
+    if (cacheControl) xhr.setRequestHeader('cache-control', cacheControl);
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && ev.total > 0) {
         onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
@@ -71,14 +75,19 @@ export async function uploadViaSignedUrl<T>(
       ticket.signedUrl,
       file,
       ticket.contentType ?? file.type,
-      options.onProgress
+      options.onProgress,
+      options.cacheControl
     );
     if (!put.ok) return { ok: false, error: put.error };
   } else {
     try {
       const put = await fetch(ticket.signedUrl, {
         method: 'PUT',
-        headers: { 'content-type': ticket.contentType ?? file.type, 'x-upsert': 'false' },
+        headers: {
+          'content-type': ticket.contentType ?? file.type,
+          'x-upsert': 'false',
+          ...(options?.cacheControl ? { 'cache-control': options.cacheControl } : {}),
+        },
         body: file,
       });
       if (!put.ok) {
