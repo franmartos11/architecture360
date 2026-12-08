@@ -292,7 +292,7 @@ export default function ProjectTour({
 
   return (
     <div
-      className={`w-full bg-black overflow-hidden ${
+      className={`w-full bg-black overflow-hidden ${embed ? '' : 'tour-ui'} ${
         fullscreen ? 'fixed inset-0 z-[100] h-[100dvh]' : `relative ${embed ? 'h-[100dvh]' : 'h-[calc(100dvh-4rem)]'}`
       }`}
     >

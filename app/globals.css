@@ -1081,7 +1081,29 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
 }
 
 /* ─── Recorrido del proyecto (components/tour/ProjectTour.tsx) ──────────
-   "Liquid glass": las piezas sobre la foto son vidrio translúcido con
+   El recorrido se diseñó en px sobre la base de 16 px del navegador, pero el
+   sitio sube la base a 18 px (html, arriba). Así las utilidades en rem
+   (w-14, p-2.5, text-lg, rounded-xl) crecían un 12,5 % dentro de cajas fijas
+   en px —la barra de 76 px con columnas de 56— y se salían: los botones de la
+   barra quedaban corridos para abajo y cortados. Dentro del recorrido la
+   escala de Tailwind vuelve a la del diseño y px y rem dan lo mismo. No llega
+   a la consulta ni al chat: se abren en el body. */
+.tour-ui {
+  --spacing: 4px;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+}
+/* "Liquid glass": las piezas sobre la foto son vidrio translúcido con
    desenfoque y un brillo fino en el borde. El texto va oscuro. */
 .tour-glass {
   background: rgba(255, 255, 255, 0.5);

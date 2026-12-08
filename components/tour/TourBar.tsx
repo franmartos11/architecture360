@@ -150,12 +150,16 @@ export default function TourBar({
         </button>
       )}
 
-      <span
-        aria-hidden="true"
-        data-testid="tour-progress"
-        className="absolute left-0 bottom-0 h-[3px] transition-[width] duration-300"
-        style={{ width: `${Math.round(nav.progress * 1000) / 10}%`, background: TOUR_ACCENT }}
-      />
+      {/* La línea va entre las puntas redondas de la barra (su radio: 36 y
+          38 px): de punta a punta, la curva la tapaba al principio del
+          recorrido y debajo de ‹ quedaba una raya cortada. */}
+      <span aria-hidden="true" className="absolute bottom-0 inset-x-[36px] md:inset-x-[38px] h-[3px] rounded-full bg-[rgba(30,31,29,.1)]">
+        <span
+          data-testid="tour-progress"
+          className="block h-full rounded-full transition-[width] duration-300"
+          style={{ width: `${Math.round(nav.progress * 1000) / 10}%`, background: TOUR_ACCENT }}
+        />
+      </span>
     </nav>
   );
 }

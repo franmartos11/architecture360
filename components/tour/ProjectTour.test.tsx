@@ -129,6 +129,13 @@ describe('ProjectTour', () => {
     expect(vt.dataset.minimap).toBe('glass');
   });
 
+  it('the tour goes at the scale of its design (16 px), not the site one, from the bar to the minimap in the viewer', async () => {
+    mount();
+    await flush();
+    expect(bar().closest('.tour-ui')).toBeTruthy();
+    expect(screen.getByTestId('vt').closest('.tour-ui')).toBeTruthy();
+  });
+
   it('a line on the edge of the bar shows how much of the whole tour was seen', async () => {
     mount({ initialChapterId: 'amenities-torre-a' });
     await flush();
@@ -352,6 +359,7 @@ describe('ProjectTour', () => {
     expect(screen.queryByRole('navigation', { name: 'Recorrido' })).toBeNull();
     expect(screen.getByTestId('vt').dataset.hide).toBe('false');
     expect(screen.getByTestId('vt').dataset.minimap).toBe('');
+    expect(screen.getByTestId('vt').closest('.tour-ui')).toBeNull();
   });
 
   it('node change writes escena to the URL and keeps embed', async () => {
