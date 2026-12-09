@@ -26,6 +26,16 @@ const nextConfig: NextConfig = {
   },
   images: {
     formats: ['image/avif', 'image/webp'],
+    // 75 para lo chico (miniaturas, tarjetas) y 85 para las fotos que se
+    // ven grandes (hero, vista aérea, galería, lightbox): ver
+    // lib/optimized-image.ts. Next 16 rechaza cualquier calidad que no
+    // esté en esta lista.
+    qualities: [75, 85],
+    // Cada subida guarda la foto con un nombre nuevo (api/admin/upload), así
+    // que una URL nunca cambia de contenido: la versión optimizada puede
+    // vivir en caché 30 días. Con el valor por defecto Vercel volvía a bajar
+    // el original de Supabase cada pocas horas, y eso gasta egress.
+    minimumCacheTTL: 60 * 60 * 24 * 30,
     remotePatterns: [
       {
         protocol: 'https',

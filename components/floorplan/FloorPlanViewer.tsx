@@ -25,6 +25,7 @@ import { PRIMARY_BTN, SECONDARY_BTN, FeatureGrid, statusInk, unitFeatures } from
 import { AmenityPanel, SpotPanel, IncludesBlock, NextAvailableCard, AmenityMarkerIcon, AMENITY_COLOR, AMENITY_TEXT } from './FloorPlanPanels';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
+import { optimizedImgProps } from '@/lib/optimized-image';
 import { useContactModal } from '@/hooks/useContactModal';
 import { useShareLink } from '@/hooks/useShareLink';
 import { useUnitViewTracking } from '@/hooks/useUnitViewTracking';
@@ -1324,7 +1325,7 @@ export default function FloorPlanViewer({
                             style={{ left: `${a.pin.x}%`, top: `${a.pin.y}%`, boxShadow: cur ? `0 0 0 2px ${AMENITY_COLOR}, 0 12px 30px rgba(27,30,28,.24)` : '0 12px 30px rgba(27,30,28,.24)' }}
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={a.images[0]} alt="" className="block w-full h-[68px] object-cover" />
+                            <img {...optimizedImgProps(a.images[0], '126px')} alt="" className="block w-full h-[68px] object-cover" />
                             <span className="block px-2 pt-1.5 pb-[7px]">
                               <span className="block text-[10.5px] font-semibold text-gray-900 truncate">{a.name}</span>
                               <span className="block text-[9.5px] text-[#83978c] mt-0.5 truncate">{t('plano.amenity')}{a.specs?.[0] ? ` · ${a.specs[0].value}` : ''}</span>
@@ -1394,7 +1395,7 @@ export default function FloorPlanViewer({
                           style={{ left: `${cx}%`, top: `${cy}%`, width: 52, height: 52, opacity: passesFilter(unit) ? 1 : 0.3 }}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={unit.interiorImageUrl} alt="" className="w-full h-full object-cover" />
+                          <img {...optimizedImgProps(unit.interiorImageUrl, '52px')} alt="" className="w-full h-full object-cover" />
                         </button>
                       );
                     })}

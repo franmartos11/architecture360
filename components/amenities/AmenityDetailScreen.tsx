@@ -10,6 +10,7 @@ import EyeIcon from '@/components/ui/icons/EyeIcon';
 import ModalPortal from '@/components/ui/ModalPortal';
 import type { Amenity, Building } from '@/types';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 interface AmenityDetailScreenProps {
   amenity: Amenity | null;
@@ -150,7 +151,7 @@ export default function AmenityDetailScreen({ amenity, building, position, prev,
                         src={images[i]}
                         alt={images.length > 1 ? `${amenity.name} ${i + 1}` : amenity.name}
                         fill
-                        sizes="(min-width: 1240px) 1184px, 100vw"
+                        sizes="(min-width: 1240px) 1184px, 100vw" quality={HIGH_QUALITY}
                         placeholder={BLUR}
                         blurDataURL={shimmerDataUrl(1240, 600)}
                         className="object-cover"

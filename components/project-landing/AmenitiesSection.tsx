@@ -6,6 +6,7 @@ import { resolveWebTemplateKey } from '@/lib/web-templates';
 import type { SectionProps } from './types';
 import { ArrowIcon, Container, SectionHeading } from './ui';
 import { crearT } from '@/lib/i18n/t';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -85,7 +86,7 @@ export default function AmenitiesSection({ project, basePath, locale = 'es' }: S
                       src={a.images[0]}
                       alt={a.name}
                       fill
-                      sizes={i === 0 ? '100vw' : '(min-width: 768px) 33vw, 100vw'}
+                      sizes={i === 0 ? '100vw' : '(min-width: 768px) 33vw, 100vw'} quality={i === 0 ? HIGH_QUALITY : undefined}
                       placeholder={BLUR}
                       blurDataURL={shimmerDataUrl()}
                       className="object-cover transition-transform duration-700 group-hover:scale-[1.03]"

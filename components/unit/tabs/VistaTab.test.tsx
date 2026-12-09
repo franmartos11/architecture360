@@ -18,13 +18,15 @@ const view = (over: Partial<UnitView> = {}): UnitView => ({
 });
 
 const mainImage = () => screen.getByRole('img', { name: /^Vista hacia el/ });
+/** La foto pasa por next/image (/_next/image?url=…): la original que se pide. */
+const shownOriginal = () => new URL(mainImage().getAttribute('src')!, 'http://local').searchParams.get('url');
 
 describe('VistaTab', () => {
   afterEach(cleanup);
 
   it('arranca por la orientación de la unidad y dice desde qué piso', () => {
     render(<VistaTab view={view()} />);
-    expect(mainImage().getAttribute('src')).toBe('https://x.supabase.co/e.jpg');
+    expect(shownOriginal()).toBe('https://x.supabase.co/e.jpg');
     expect(mainImage().getAttribute('alt')).toBe('Vista hacia el Este desde Piso 5');
     expect(screen.getByText('Vista al Este desde Piso 5')).toBeTruthy();
     expect(screen.getByText(/La vista real puede variar/)).toBeTruthy();
@@ -33,7 +35,7 @@ describe('VistaTab', () => {
   it('cambia de orientación', () => {
     render(<VistaTab view={view()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Norte' }));
-    expect(mainImage().getAttribute('src')).toBe('https://x.supabase.co/n.jpg');
+    expect(shownOriginal()).toBe('https://x.supabase.co/n.jpg');
     expect(screen.getByRole('button', { name: 'Norte' }).getAttribute('aria-pressed')).toBe('true');
   });
 

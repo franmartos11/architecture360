@@ -9,6 +9,7 @@ import { Container, Pill } from './ui';
 import { useT } from '@/lib/i18n/client';
 
 import type { WebTemplateKey } from '@/types';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -205,7 +206,7 @@ function ComercialHero({ name, image, badge, tagline, meta, primary, secondary, 
             src={image}
             alt={t('sitio.hero.render', { nombre: name })}
             fill
-            sizes="(min-width: 1024px) 52vw, 100vw"
+            sizes="(min-width: 1024px) 52vw, 100vw" quality={HIGH_QUALITY}
             placeholder={BLUR}
             blurDataURL={shimmerDataUrl(1920, 1080)}
             className="object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-[1.03]"
@@ -289,7 +290,7 @@ function EditorialHero({ name, image, badge, tagline, meta, primary, secondary, 
               src={image}
               alt={t('sitio.hero.render', { nombre: name })}
               fill
-              sizes="100vw"
+              sizes="100vw" quality={HIGH_QUALITY}
               placeholder={BLUR}
               blurDataURL={shimmerDataUrl(1920, 1080)}
               className="object-cover"
@@ -522,7 +523,7 @@ function HeroFoto({ image, imageMobile, alt }: { image: string; imageMobile?: st
         src={image}
         alt={alt}
         fill
-        sizes="100vw"
+        sizes="100vw" quality={HIGH_QUALITY}
         placeholder={BLUR}
         blurDataURL={shimmerDataUrl(1920, 1080)}
         className="object-cover object-[50%_45%]"
@@ -530,7 +531,7 @@ function HeroFoto({ image, imageMobile, alt }: { image: string; imageMobile?: st
       />
     );
   }
-  const comun = { alt, fill: true, sizes: '100vw', priority: true } as const;
+  const comun = { alt, fill: true, sizes: '100vw', quality: HIGH_QUALITY, priority: true } as const;
   const { props: { srcSet: srcSetPc } } = getImageProps({ ...comun, src: image });
   const { props: { srcSet: srcSetCelu, ...resto } } = getImageProps({ ...comun, src: imageMobile });
   return (

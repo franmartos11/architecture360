@@ -18,6 +18,7 @@ import MobileUnitsList from './MobileUnitsList';
 import { filtersFromQuery, filtersToQuery, DEFAULT_UNIT_FILTERS, type UnitFilters } from '@/lib/unit-filters-url';
 import { findSimilarUnits } from '@/lib/similar-units';
 import type { Project, Unit, UnitCategory, UnitStatus, UnitType } from '@/types';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 interface UnitsListViewProps {
   project: Project;
@@ -368,7 +369,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
               src={heroImage}
               alt={project.name}
               fill
-              sizes="100vw"
+              sizes="100vw" quality={HIGH_QUALITY}
               priority
               placeholder={BLUR}
               blurDataURL={shimmerDataUrl(1920, 1080)}

@@ -9,6 +9,7 @@ import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import EyeIcon from '@/components/ui/icons/EyeIcon';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 type AmenityViewMode = 'fotos' | '360';
 const BLUR = 'blur' as const;
@@ -174,7 +175,7 @@ export default function AmenitiesTab({
                     <Image
                       src={activeAmenity.images[imageIndex]}
                       alt={`${activeAmenity.name} ${imageIndex + 1}`}
-                      fill sizes="(max-width: 1024px) 100vw, 1200px"
+                      fill sizes="(max-width: 1024px) 100vw, 1200px" quality={HIGH_QUALITY}
                       placeholder={BLUR} blurDataURL={shimmerDataUrl()}
                       className="object-cover"
                     />

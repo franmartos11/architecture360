@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import type { BeforeAfterPair } from '@/types';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -21,9 +22,11 @@ interface BeforeAfterSliderProps extends BeforeAfterPair {
   beforeLabel?: string;
   afterLabel?: string;
   sizes?: string;
+  /** Las dos fotos se ven grandes y se comparan detalle a detalle: calidad alta. */
+  quality?: number;
 }
 
-export default function BeforeAfterSlider({ label, beforeImage, afterImage, beforeLabel, afterLabel, sizes = '(min-width: 768px) 800px, 100vw' }: BeforeAfterSliderProps) {
+export default function BeforeAfterSlider({ label, beforeImage, afterImage, beforeLabel, afterLabel, sizes = '(min-width: 768px) 800px, 100vw', quality = HIGH_QUALITY }: BeforeAfterSliderProps) {
   const [percent, setPercent] = useState(50);
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -84,6 +87,7 @@ export default function BeforeAfterSlider({ label, beforeImage, afterImage, befo
           alt={afterLabel ?? t('sitio.antesDespues.despues')}
           fill
           sizes={sizes}
+          quality={quality}
           placeholder={BLUR}
           blurDataURL={shimmerDataUrl()}
           className="object-cover pointer-events-none"
@@ -99,6 +103,7 @@ export default function BeforeAfterSlider({ label, beforeImage, afterImage, befo
             alt={beforeLabel ?? t('sitio.antesDespues.antes')}
             fill
             sizes={sizes}
+            quality={quality}
             placeholder={BLUR}
             blurDataURL={shimmerDataUrl()}
             className="object-cover pointer-events-none"

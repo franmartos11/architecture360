@@ -1,8 +1,14 @@
 // Achica fotos en el navegador antes de subirlas. Pensado para la carga
 // desde la obra: una foto de celular pesa entre 5 y 15 MB y, con datos
 // móviles, subir doce así es eterno (y el tope de la subida es 15 MB). Con
-// 2560 px de lado y calidad 0.82 queda en ~0,5–1,5 MB y se sigue viendo
-// bien a pantalla completa en el sitio.
+// 3200 px de lado y calidad 0.92 queda en ~1,5–3 MB.
+//
+// Lo que se sube es el ORIGINAL del que next/image saca las versiones que
+// ve el visitante (AVIF/WebP, al ancho de su pantalla): el visitante nunca
+// baja este archivo, así que la calidad acá no cuesta rendimiento. Lo que
+// sí cuesta es comprimir de más: next/image vuelve a comprimir, y los
+// artefactos de las dos pasadas se suman (bandas en cielos y degradés de
+// los renders). Por eso calidad alta y no tocar lo que ya viene liviano.
 //
 // Está partido en dos: la DECISIÓN (qué se comprime, a qué tamaño y en qué
 // formato) es pura y se prueba en Node; el DIBUJADO (decodificar y pasar
@@ -23,9 +29,11 @@ export interface CompressOptions {
 }
 
 export const COMPRESS_DEFAULTS: Required<CompressOptions> = {
-  maxSide: 2560,
-  quality: 0.82,
-  skipBelowBytes: 1.5 * 1024 * 1024,
+  maxSide: 3200,
+  quality: 0.92,
+  // Un jpeg de menos de 3 MB que ya entra en 3200 px se sube tal cual:
+  // recomprimirlo sería otra pasada con pérdida para ahorrar casi nada.
+  skipBelowBytes: 3 * 1024 * 1024,
 };
 
 /**

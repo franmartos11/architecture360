@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Image from 'next/image';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 /** next/image: shimmer mientras carga la foto. */
 const BLUR = 'blur' as const;
@@ -20,7 +21,7 @@ export default function BimGallery({ images, title }: { images: string[]; title:
           src={images[active]}
           alt={t('resto.bim.imagenAlt', { titulo: title, n: active + 1 })}
           fill
-          sizes="(min-width: 1024px) 900px, 100vw"
+          sizes="(min-width: 1024px) 900px, 100vw" quality={HIGH_QUALITY}
           placeholder={BLUR}
           blurDataURL={shimmerDataUrl()}
           className="object-contain"

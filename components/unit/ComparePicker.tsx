@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Unit } from '@/types';
 import { similarityScore, unitIsDwelling, unitCategory, unitCategoryLabel } from '@/lib/units';
 import { useLocale, useT } from '@/lib/i18n/client';
+import { optimizedImgProps } from '@/lib/optimized-image';
 
 interface ComparePickerProps {
   baseUnit: Unit;
@@ -100,7 +101,7 @@ export default function ComparePicker({ baseUnit, candidates, onSelect, onClose 
               <div className="w-12 h-12 rounded-lg border border-gray-200 bg-gray-50 overflow-hidden shrink-0 flex items-center justify-center">
                 {thumb ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={thumb} alt="" className="w-full h-full object-cover" />
+                  <img {...optimizedImgProps(thumb, '48px')} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <svg className="w-5 h-5 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h12A2.25 2.25 0 0120.25 6v12a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18V6z" />

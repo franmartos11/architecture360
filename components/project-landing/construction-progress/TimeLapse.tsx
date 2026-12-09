@@ -8,6 +8,7 @@ import { useLocale, useT } from '@/lib/i18n/client';
 import { frameHasAngle, lapseAngles, type LapseFrame } from '@/lib/construction-progress-view';
 import { focusQuiet, getFocusables } from '@/lib/focus';
 import type { ConstructionProgress } from '@/types';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 const FRAME_MS = 1400;
 /** Tope de un clip como cuadro: avanza al terminar o a los 6 s, lo que pase primero. */
@@ -276,7 +277,7 @@ function FrameMedia({ fallbackAlt, frame, current, playsClip, priority, videoRef
       />
     );
   }
-  if (frame.image) return <Image src={frame.image} alt={alt} fill sizes="100vw" className="object-cover" priority={priority} />;
+  if (frame.image) return <Image src={frame.image} alt={alt} fill sizes="100vw" quality={HIGH_QUALITY} className="object-cover" priority={priority} />;
   if (frame.video) return <video src={frame.video} muted playsInline preload="auto" aria-label={alt || undefined} className="absolute inset-0 w-full h-full object-cover" />;
   return null;
 }

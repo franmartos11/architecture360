@@ -10,6 +10,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import { Pill } from '@/components/project-landing/ui';
 import type { Unit } from '@/types';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -117,7 +118,7 @@ export function TabsSection({ units, showPrice, unitIsLand = false, kindLabel }:
               src={activeData.image}
               alt={t('sitio.tipologias.imagenReferencia', { modelo: activeData.label })}
               fill
-              sizes="(min-width: 1024px) 60vw, 100vw"
+              sizes="(min-width: 1024px) 60vw, 100vw" quality={HIGH_QUALITY}
               placeholder={BLUR}
               blurDataURL={shimmerDataUrl()}
               className="object-cover"

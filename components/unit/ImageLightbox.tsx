@@ -5,6 +5,7 @@ import { m as motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import ModalPortal from '@/components/ui/ModalPortal';
 import { BACKDROP, DIALOG_OUT, EASE_OUT, REDUCED_FADE, SWAP } from '@/lib/motion';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY, optimizedImgProps } from '@/lib/optimized-image';
 
 // Lightbox de imagen a pantalla completa con prev/next/contador — usado
 // por la Galería de la unidad, las fotos de amenities y de ambientes, y la
@@ -31,6 +32,10 @@ const FLIP_OUT = { duration: 0.24, ease: EASE_OUT } as const;
 const FLIP_WAIT_MS = 250;
 /** Radio de la foto grande (rounded-2xl). */
 const RADIUS = 16;
+/** La foto ocupa hasta 90vw: se pide la versión de next/image para ese
+ *  ancho, no el original subido (varios MB). */
+const LIGHTBOX_SIZES = '90vw';
+const pictureFor = (url: string) => optimizedImgProps(url, LIGHTBOX_SIZES, HIGH_QUALITY);
 
 type Natural = { w: number; h: number } | 'fallback' | null;
 
@@ -136,11 +141,15 @@ function LightboxBody({
   const [wantsFlip] = useState(() => !reduced && rectUsable(originRect));
   const [natural, setNatural] = useState<Natural>(wantsFlip ? null : 'fallback');
 
-  // El tamaño real de la foto define dónde termina. Casi siempre ya está en
-  // caché (es la que se veía en la miniatura) y responde enseguida.
+  // El tamaño de la foto define dónde termina. Se mide con el mismo
+  // srcset/sizes que usa el <img> de abajo: el navegador elige la misma
+  // versión, así que lo que se baja para medir es lo que después se muestra
+  // (y de esa versión importa la proporción: con srcset el tamaño natural
+  // viene ya corregido al ancho de `sizes`).
   useEffect(() => {
     if (!wantsFlip) return;
     let done = false;
+    const pic = pictureFor(images[openedAt]);
     const img = new window.Image();
     img.onload = () => {
       if (done) return;
@@ -148,7 +157,11 @@ function LightboxBody({
       setNatural(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : 'fallback');
     };
     img.onerror = () => { if (!done) { done = true; setNatural('fallback'); } };
-    img.src = images[openedAt];
+    if (pic.srcSet) {
+      img.sizes = pic.sizes ?? LIGHTBOX_SIZES;
+      img.srcset = pic.srcSet;
+    }
+    img.src = pic.src;
     const t = window.setTimeout(() => { if (!done) { done = true; setNatural('fallback'); } }, FLIP_WAIT_MS);
     return () => { done = true; window.clearTimeout(t); };
   }, [wantsFlip, images, openedAt]);
@@ -194,7 +207,7 @@ function LightboxBody({
       {!waiting && (
         <motion.img
           key={index}
-          src={images[index]}
+          {...pictureFor(images[index])}
           alt={`${altPrefix} ${index + 1}`}
           initial={
             flyIn && flip ? { ...flip.frame, opacity: 1 }

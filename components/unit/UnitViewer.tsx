@@ -40,6 +40,7 @@ import { WIDE_QUERY } from '@/components/floorplan/UnitSheet';
 import { useCurrentUrl } from '@/hooks/useCurrentUrl';
 import UnitMobileView, { type MobileMediaTab } from './UnitMobileView';
 import { useUnitViewTracking } from '@/hooks/useUnitViewTracking';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Pantalla ancha (escritorio/tablet) — el mismo corte que el visor de
 // plantas. Debajo, la ficha es UnitMobileView en vez del visor completo.
@@ -650,7 +651,7 @@ export default function UnitViewer({
                           onClick={e => openRoomPhoto(room, e.currentTarget.getBoundingClientRect())}
                           className="relative block w-full aspect-[4/3] rounded-xl overflow-hidden bg-gray-100"
                         >
-                          <Image src={room.imageUrl} alt={roomName} fill sizes="100vw" placeholder={BLUR} blurDataURL={shimmerDataUrl(400, 300)} className="object-cover" />
+                          <Image src={room.imageUrl} alt={roomName} fill sizes="100vw" quality={HIGH_QUALITY} placeholder={BLUR} blurDataURL={shimmerDataUrl(400, 300)} className="object-cover" />
                           {!!room.images?.length && (
                             <span className="absolute bottom-2 right-2 bg-gray-900/80 text-white text-[11px] font-medium rounded-md px-2 py-0.5 backdrop-blur-sm">
                               {t('unidad.masFotos', { count: room.images.length })}

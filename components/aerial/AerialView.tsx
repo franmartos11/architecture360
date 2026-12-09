@@ -14,6 +14,7 @@ import { pluralize } from '@/lib/units';
 import { useProjectNav } from '@/lib/project-nav-context';
 import { placePopover, type PopoverSide } from '@/lib/popover-placement';
 import { useLocale, useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 /** next/image: shimmer mientras carga la foto. */
 const BLUR = 'blur' as const;
@@ -336,7 +337,7 @@ export default function AerialView({ project }: AerialViewProps) {
               src={slide.imageUrl}
               alt={slide.label}
               fill
-              sizes="100vw"
+              sizes="100vw" quality={HIGH_QUALITY}
               priority
               placeholder={BLUR}
               blurDataURL={shimmerDataUrl(1920, 1080)}
@@ -630,7 +631,7 @@ function SlideFoto({ image, imageMobile, alt, onLoad }: {
   alt: string;
   onLoad: (e: React.SyntheticEvent<HTMLImageElement>) => void;
 }) {
-  const comun = { alt, fill: true, sizes: '100vw', priority: true } as const;
+  const comun = { alt, fill: true, sizes: '100vw', quality: HIGH_QUALITY, priority: true } as const;
   const { props: { srcSet: srcSetPc } } = getImageProps({ ...comun, src: image });
   const { props: { srcSet: srcSetCelu, ...resto } } = getImageProps({ ...comun, src: imageMobile });
   return (

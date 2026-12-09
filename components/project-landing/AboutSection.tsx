@@ -7,6 +7,7 @@ import { pluralize } from '@/lib/units';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
 import { Container, Pill, SectionHeading } from './ui';
 import { crearT } from '@/lib/i18n/t';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -115,7 +116,7 @@ export default function AboutSection({ project, basePath, typeConfig, locale = '
                 src={sideImage}
                 alt={project.name}
                 fill
-                sizes="(min-width: 1024px) 45vw, 100vw"
+                sizes="(min-width: 1024px) 45vw, 100vw" quality={HIGH_QUALITY}
                 placeholder={BLUR}
                 blurDataURL={shimmerDataUrl()}
                 className="object-cover"

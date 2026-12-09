@@ -5,6 +5,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { directionCode, directionLabel, type UnitView } from '@/lib/floor-views';
 import { useLocale, useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY, optimizedImgProps } from '@/lib/optimized-image';
 
 // Pestaña "Vista": lo que se ve desde el piso de la unidad (fotos por
 // orientación y/o panorámica 360°). Arranca por la orientación de la unidad.
@@ -44,7 +45,7 @@ export default function VistaTab({ view }: { view: UnitView }) {
           // eslint-disable-next-line @next/next/no-img-element -- mismas imágenes que la galería, que también usa <img>
           <img
             key={current.url}
-            src={current.url}
+            {...optimizedImgProps(current.url, '100vw', HIGH_QUALITY)}
             alt={t('unidad.vista.alt', { direccion: nombre(current), piso })}
             className="absolute inset-0 w-full h-full object-cover"
           />

@@ -13,6 +13,7 @@ import { useT } from '@/lib/i18n/client';
 import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -49,7 +50,7 @@ export function PointsOfInterestCarousel({ pointsOfInterest }: PointsOfInterestC
                 src={item.image!}
                 alt={item.name}
                 fill
-                sizes="(min-width: 1152px) 1152px, 100vw"
+                sizes="(min-width: 1152px) 1152px, 100vw" quality={HIGH_QUALITY}
                 placeholder={BLUR}
                 blurDataURL={shimmerDataUrl()}
                 className="object-cover transition-transform duration-700 group-hover:scale-105"

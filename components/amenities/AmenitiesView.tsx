@@ -15,6 +15,7 @@ import { intlLocale } from '@/lib/i18n/locales';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import type { T } from '@/lib/i18n/t';
 import type { Project, Amenity, Building } from '@/types';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 interface AmenitiesViewProps {
   project: Project;
@@ -156,7 +157,7 @@ function AmenitiesViewInner({ project, initialBuildingFilter, typeConfig }: Amen
                 alt={featured.name}
                 fill
                 /* el contenedor tope es max-w-[1240px] menos el padding, no el viewport */
-                sizes="(min-width: 1240px) 1184px, 100vw"
+                sizes="(min-width: 1240px) 1184px, 100vw" quality={HIGH_QUALITY}
                 placeholder={BLUR}
                 blurDataURL={shimmerDataUrl(1240, 340)}
                 className="object-cover"

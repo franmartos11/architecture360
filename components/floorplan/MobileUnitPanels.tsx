@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { m as motion, useReducedMotion } from 'framer-motion';
 import { SWAP } from '@/lib/motion';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Piezas de la vista de plantas en mobile: la tarjeta fija de abajo con lo
 // elegido en el plano y el detalle que se abre desde ella (dentro de
@@ -225,7 +226,7 @@ function PhotoCarousel({ photos }: { photos: string[] }) {
       >
         {photos.map((src, i) => (
           <div key={src + i} className="relative w-full h-full shrink-0 snap-start">
-            <Image src={src} alt={i === 0 ? t('plano.interiorUnidad') : ''} fill sizes="100vw" priority={i === 0} className="object-cover" />
+            <Image src={src} alt={i === 0 ? t('plano.interiorUnidad') : ''} fill sizes="100vw" quality={HIGH_QUALITY} priority={i === 0} className="object-cover" />
           </div>
         ))}
       </div>

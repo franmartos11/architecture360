@@ -6,6 +6,7 @@ import type { SectionProps } from './types';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
 import { Container } from './ui';
 import { crearT } from '@/lib/i18n/t';
+import { HIGH_QUALITY } from '@/lib/optimized-image';
 
 // Valor de la prop de next/image, no texto (el guardián de i18n mira los placeholder escritos a mano).
 const BLUR = 'blur' as const;
@@ -68,7 +69,7 @@ export default function GallerySection({ project, typeConfig, locale = 'es' }: S
                   src={img.src}
                   alt={img.alt}
                   fill
-                  sizes={i === 0 ? '(min-width: 768px) 60vw, 100vw' : '(min-width: 768px) 45vw, 100vw'}
+                  sizes={i === 0 ? '(min-width: 768px) 60vw, 100vw' : '(min-width: 768px) 45vw, 100vw'} quality={i === 0 ? HIGH_QUALITY : undefined}
                   placeholder={BLUR}
                   blurDataURL={shimmerDataUrl()}
                   className="object-cover transition-transform duration-1000 ease-out motion-safe:group-hover:scale-[1.03]"

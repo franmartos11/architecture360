@@ -37,13 +37,16 @@ describe('shouldCompress', () => {
     expect(shouldCompress({ type: 'image/gif', size: 12 * MB }, big)).toBe(false);
     expect(shouldCompress({ type: 'image/svg+xml', size: 12 * MB }, null)).toBe(false);
   });
-  it('salta lo liviano que ya entra en 2560 px', () => {
+  it('salta lo liviano que ya entra en 3200 px', () => {
     expect(shouldCompress({ type: 'image/jpeg', size: 1 * MB }, small)).toBe(false);
   });
-  it('comprime lo pesado aunque entre en 2560 px', () => {
+  it('no recomprime un jpeg de menos de 3 MB que ya entra (sería otra pasada con pérdida)', () => {
+    expect(shouldCompress({ type: 'image/jpeg', size: 2.5 * MB }, { width: 3000, height: 2000 })).toBe(false);
+  });
+  it('comprime lo pesado aunque entre en 3200 px', () => {
     expect(shouldCompress({ type: 'image/jpeg', size: 4 * MB }, small)).toBe(true);
   });
-  it('comprime lo liviano que no entra en 2560 px', () => {
+  it('comprime lo liviano que no entra en 3200 px', () => {
     expect(shouldCompress({ type: 'image/png', size: 900 * 1024 }, big)).toBe(true);
   });
   it('sin medidas todavía, decide por tipo (hay que decodificar para saber)', () => {

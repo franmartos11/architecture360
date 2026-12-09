@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import type { Unit } from '@/types';
 import { unitGalleryImages } from '@/lib/units';
 import { useT } from '@/lib/i18n/client';
+import { HIGH_QUALITY, optimizedImgProps } from '@/lib/optimized-image';
 
 const VirtualTour = dynamic(() => import('@/components/tour/VirtualTour'), { ssr: false });
 
@@ -51,7 +52,7 @@ function GalleryPane({ images, bare }: { images: string[]; bare?: boolean }) {
     <div className="relative w-full h-full flex flex-col bg-gray-100 overflow-hidden">
       <div className="relative flex-1 flex items-center justify-center overflow-hidden p-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={images[safeIndex]} alt="" className="max-w-full max-h-full object-contain" />
+        <img {...optimizedImgProps(images[safeIndex], '(min-width: 768px) 50vw, 100vw', HIGH_QUALITY)} alt="" className="max-w-full max-h-full object-contain" />
         {images.length > 1 && (
           <>
             <button
@@ -96,7 +97,7 @@ function GalleryPane({ images, bare }: { images: string[]; bare?: boolean }) {
                 }`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={img} alt="" className="w-full h-full object-cover" />
+                <img {...optimizedImgProps(img, '96px')} alt="" className="w-full h-full object-cover" />
               </button>
             ))}
           </div>
