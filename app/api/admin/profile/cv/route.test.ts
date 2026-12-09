@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { mockSupabase } from '@/lib/test-helpers/supabase-mock';
 import { GET } from './route';
 
@@ -28,6 +30,9 @@ const FULL_PROFILE = {
 describe('GET /api/admin/profile/cv', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
+    vi.mocked(createAdminClient).mockReset();
+    // Empresa actual de la persona (company_members, service role).
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: { company_id: 'c1' } }] }) as never);
   });
 
   it('sin sesión: 401', async () => {
@@ -78,5 +83,15 @@ describe('GET /api/admin/profile/cv', () => {
 
     const res = await GET();
     expect(res.status).toBe(200);
+  }, 15000);
+
+  it('sin empresa actual: el CV no lista proyectos (no consulta projects)', async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: null }] }) as never);
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ data: FULL_PROFILE }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(supabase.from).toHaveBeenCalledTimes(1);
   }, 15000);
 });

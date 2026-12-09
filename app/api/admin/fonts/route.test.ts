@@ -4,10 +4,12 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/require-admin', () => ({ requireAdminUser: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+vi.mock('@/lib/company/server', () => ({ getMyCompany: vi.fn() }));
 
 import { requireAdminUser } from '@/lib/supabase/require-admin';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { getMyCompany } from '@/lib/company/server';
 import { mockSupabase } from '@/lib/test-helpers/supabase-mock';
 import { GET, POST } from './route';
 
@@ -21,6 +23,30 @@ describe('GET /api/admin/fonts', () => {
   beforeEach(() => {
     vi.mocked(requireAdminUser).mockReset();
     vi.mocked(createClient).mockReset();
+    vi.mocked(getMyCompany).mockReset();
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+  });
+
+  it('con empresa: lo de la empresa y lo propio sin company_id (legacy)', async () => {
+    vi.mocked(requireAdminUser).mockResolvedValue({ id: 'user-1' } as never);
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: { id: 'c1' } } as never);
+    const supabase = mockSupabase({ results: [{ data: [] }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    await GET();
+    const query = supabase.from.mock.results[0].value;
+    // Lo de la empresa, más lo propio de antes de migrar (sin company_id).
+    expect(query.or).toHaveBeenCalledWith('company_id.eq.c1,and(company_id.is.null,owner_id.eq.user-1)');
+    expect(query.eq).not.toHaveBeenCalledWith('owner_id', 'user-1');
+  });
+
+  it('sin empresa: filtra por owner_id', async () => {
+    vi.mocked(requireAdminUser).mockResolvedValue({ id: 'user-1' } as never);
+    const supabase = mockSupabase({ results: [{ data: [] }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    await GET();
+    expect(supabase.from.mock.results[0].value.eq).toHaveBeenCalledWith('owner_id', 'user-1');
   });
 
   it('sin sesión: 401', async () => {
@@ -64,6 +90,8 @@ describe('POST /api/admin/fonts', () => {
     vi.mocked(requireAdminUser).mockReset();
     vi.mocked(createClient).mockReset();
     vi.mocked(createAdminClient).mockReset();
+    vi.mocked(getMyCompany).mockReset();
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: { id: 'c1' } } as never);
   });
 
   it('sin sesión: 401', async () => {
@@ -147,5 +175,17 @@ describe('POST /api/admin/fonts', () => {
     const res = await POST(postRequest({ file, name: 'Mi Fuente' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ font: { id: 'font-1', name: 'Mi Fuente', file_url: 'https://cdn.test/fonts/font.woff2', format: 'woff2' } });
+  });
+
+  it('alta con empresa: guarda company_id y owner_id', async () => {
+    vi.mocked(requireAdminUser).mockResolvedValue({ id: 'user-1' } as never);
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase() as never);
+    const supabase = mockSupabase({ results: [{ data: { id: 'font-1' } }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const file = new File(['abc'], 'font.woff2', { type: 'font/woff2' });
+    await POST(postRequest({ file, name: 'Mi Fuente' }));
+    const insert = supabase.from.mock.results[0].value.insert;
+    expect(insert.mock.calls[0][0]).toMatchObject({ owner_id: 'user-1', company_id: 'c1' });
   });
 });

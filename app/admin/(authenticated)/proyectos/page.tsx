@@ -14,6 +14,8 @@ import { getProjectHref, getProjectPreviewHref } from '@/lib/project-url';
 import { slugify } from '@/lib/slug';
 import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_SALE_MODE } from '@/lib/project-types';
 import { pluralize } from '@/lib/units';
+import { FEATURES } from '@/lib/features';
+import { newProjectBlocker, quotaReachedMessage, type CompanyRole } from '@/lib/company-roles';
 import type { ProjectType, ProjectSaleMode } from '@/types';
 
 interface ProjectRow {
@@ -40,6 +42,14 @@ interface ProjectRow {
   missing?: string[];
 }
 
+/** Datos de la empresa para el cupo — ver GET /api/admin/projects. */
+interface CompanyInfo {
+  name: string;
+  maxProjects: number;
+  projectCount: number;
+  role: CompanyRole;
+}
+
 type Filter = 'all' | 'published' | 'draft';
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'Todos' },
@@ -53,6 +63,7 @@ const STRIPES = 'repeating-linear-gradient(135deg, #EFECE6 0 12px, #F5F3EE 12px 
 export default function MisProyectosPage() {
   const contentIn = useContentIn();
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [company, setCompany] = useState<CompanyInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -78,8 +89,9 @@ export default function MisProyectosPage() {
         if (!res.ok) throw new Error(String(res.status));
         return res.json();
       })
-      .then((data: { projects: ProjectRow[]; activeProjectId: string | null }) => {
+      .then((data: { projects: ProjectRow[]; activeProjectId: string | null; company: CompanyInfo | null }) => {
         setProjects(data.projects);
+        setCompany(data.company);
         setActiveProjectId(data.activeProjectId);
         setLoadError('');
         setLoading(false);
@@ -177,6 +189,8 @@ export default function MisProyectosPage() {
 
   const total = projects?.length ?? 0;
   const publishedCount = (projects ?? []).filter(p => p.published).length;
+  // Con el panel de "Nuevo proyecto" reemplazado por un aviso, el "+ Nuevo" del celular no tendría a dónde ir.
+  const blocker = newProjectBlocker(company);
 
   return (
     <m.div {...contentIn} className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE] flex flex-wrap items-stretch">
@@ -185,8 +199,11 @@ export default function MisProyectosPage() {
           <div className="min-w-0">
             <h1 className="m-0 text-[36px] sm:text-[44px] leading-none font-semibold text-gray-900">Mis proyectos</h1>
             <p className="m-0 mt-2 text-sm text-gray-600">
-              {total > 0 ? `${total} proyecto${total === 1 ? '' : 's'} · ${publishedCount} publicado${publishedCount === 1 ? '' : 's'}` : 'Todavía no tenés proyectos. Creá el primero con el panel.'}
+              {total > 0 ? `${total} proyecto${total === 1 ? '' : 's'} · ${publishedCount} publicado${publishedCount === 1 ? '' : 's'}` : 'Todavía no hay proyectos en tu empresa.'}
             </p>
+            {company && (
+              <p className="m-0 mt-1 text-xs text-gray-500">{company.projectCount} de {company.maxProjects} proyectos</p>
+            )}
           </div>
           <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
             <label className="flex-1 sm:flex-none sm:w-[264px] flex items-center gap-2.5 min-h-[44px] px-3.5 rounded-[10px] border border-gray-200 bg-white focus-within:border-brand-700">
@@ -202,14 +219,16 @@ export default function MisProyectosPage() {
                 </button>
               ))}
             </div>
-            <button type="button" onClick={focusNewProject}
-              className="lg:hidden ml-auto sm:ml-0 min-h-[44px] px-4 rounded-[10px] bg-gray-900 text-white text-sm font-semibold">
-              + Nuevo
-            </button>
+            {!blocker && (
+              <button type="button" onClick={focusNewProject}
+                className="lg:hidden ml-auto sm:ml-0 min-h-[44px] px-4 rounded-[10px] bg-gray-900 text-white text-sm font-semibold">
+                + Nuevo
+              </button>
+            )}
           </div>
         </div>
 
-        <PendingInvitations onChange={load} />
+        {FEATURES.perProjectMembers && <PendingInvitations onChange={load} />}
 
         {loadError && (
           <div role="alert" className="rounded-2xl border border-red-200 bg-white px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
@@ -285,7 +304,7 @@ export default function MisProyectosPage() {
                         <div className="h-px bg-gray-200 my-1 mx-1.5" />
                         <button type="button" onClick={() => { setMenuOpenId(null); setDeleteTarget(p); }} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-red-700 hover:bg-red-50">Eliminar proyecto</button>
                       </>
-                    ) : p.membershipId ? (
+                    ) : FEATURES.perProjectMembers && p.membershipId ? (
                       <>
                         <div className="h-px bg-gray-200 my-1 mx-1.5" />
                         <button type="button" onClick={() => handleLeave(p)} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-red-700 hover:bg-red-50">Salir del proyecto</button>
@@ -324,14 +343,24 @@ export default function MisProyectosPage() {
         )}
       </main>
 
-      <NewProjectPanel
-        inputRef={newPanelRef}
-        onCreated={async (id) => {
-          const ok = await setActiveProject(id);
-          if (!ok) { toast('No se pudo activar el proyecto nuevo.', 'error'); return; }
-          window.location.href = '/admin/carga'; // fuerza reload para que las rutas API lean la cookie nueva
-        }}
-      />
+      {blocker === 'role' ? (
+        <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] lg:max-w-[380px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 px-4 py-8 sm:p-7">
+          <p className="m-0 text-sm text-gray-600">Solo un administrador de tu empresa puede crear proyectos.</p>
+        </aside>
+      ) : blocker === 'quota' && company ? (
+        <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] lg:max-w-[380px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 px-4 py-8 sm:p-7">
+          <p className="m-0 text-sm text-gray-600">{quotaReachedMessage(company.maxProjects)}</p>
+        </aside>
+      ) : (
+        <NewProjectPanel
+          inputRef={newPanelRef}
+          onCreated={async (id) => {
+            const ok = await setActiveProject(id);
+            if (!ok) { toast('No se pudo activar el proyecto nuevo.', 'error'); return; }
+            window.location.href = '/admin/carga'; // fuerza reload para que las rutas API lean la cookie nueva
+          }}
+        />
+      )}
 
       <DeleteProjectModal
         project={deleteTarget}

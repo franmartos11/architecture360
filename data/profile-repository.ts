@@ -1,5 +1,7 @@
 import { cache } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import type { DirectoryProfile, Profile, PortfolioProjectSummary } from '@/types';
 import type { ProfileRow, ProjectRow } from '@/types/database';
 
@@ -40,6 +42,22 @@ interface TeamJoinRow {
   profile: { handle: string; display_name: string; avatar_image: string | null } | null;
 }
 
+/**
+ * Empresa actual de una persona (null = sin empresa). Un proyecto solo cuenta
+ * en el portfolio de quien lo creó mientras siga en la empresa del proyecto.
+ * `sb` se mantiene por la firma del plan, pero la lectura va con service role:
+ * la RLS de company_members solo deja leer a miembros de la misma empresa y el
+ * portfolio público lo ve gente anónima. Solo devuelve el company_id.
+ */
+export async function currentCompanyIdOf(_sb: SupabaseClient, userId: string): Promise<string | null> {
+  const { data } = await createAdminClient()
+    .from('company_members')
+    .select('company_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+  return (data as { company_id: string } | null)?.company_id ?? null;
+}
+
 // Página pública de portfolio (/portfolio/[handle]) — perfil + los
 // proyectos que su dueño marcó explícitamente como "mostrar en mi
 // portfolio" (ver show_in_portfolio en supabase/schema.sql). Sin mock
@@ -54,13 +72,19 @@ export const getPortfolioByHandle = cache(async (handle: string): Promise<Portfo
   if (!profile) return undefined;
   const row = profile as ProfileRow;
 
-  const { data: projectRows } = await supabase
-    .from('projects')
-    .select('id, slug, name, description, masterplan_image, project_type, academic_year, created_at')
-    .eq('owner_id', row.id)
-    .eq('show_in_portfolio', true)
-    .eq('published', true)
-    .order('created_at', { ascending: false });
+  // Sin empresa actual no hay proyectos para mostrar.
+  const companyId = await currentCompanyIdOf(supabase, row.id);
+
+  const { data: projectRows } = companyId
+    ? await supabase
+        .from('projects')
+        .select('id, slug, name, description, masterplan_image, project_type, academic_year, created_at')
+        .eq('owner_id', row.id)
+        .eq('company_id', companyId)
+        .eq('show_in_portfolio', true)
+        .eq('published', true)
+        .order('created_at', { ascending: false })
+    : { data: [] };
 
   const projects: PortfolioProjectSummary[] = ((projectRows ?? []) as Pick<ProjectRow,
     'id' | 'slug' | 'name' | 'description' | 'masterplan_image' | 'project_type' | 'academic_year'
@@ -100,11 +124,14 @@ export const getPortfolioByHandle = cache(async (handle: string): Promise<Portfo
   // crédito confirmado en ALGUNO de sus proyectos, deduplicada acá.
   let team: PortfolioTeamMember[] | undefined;
   if (row.account_type === 'company') {
-    const { data: teamRows } = await supabase
-      .from('project_collaborators')
-      .select('profile:profiles(handle, display_name, avatar_image), project:projects!inner(owner_id)')
-      .eq('project.owner_id', row.id)
-      .eq('status', 'accepted');
+    const { data: teamRows } = companyId
+      ? await supabase
+          .from('project_collaborators')
+          .select('profile:profiles(handle, display_name, avatar_image), project:projects!inner(owner_id, company_id)')
+          .eq('project.owner_id', row.id)
+          .eq('project.company_id', companyId)
+          .eq('status', 'accepted')
+      : { data: [] };
 
     const countByHandle = new Map<string, PortfolioTeamMember>();
     for (const r of ((teamRows ?? []) as unknown as TeamJoinRow[])) {

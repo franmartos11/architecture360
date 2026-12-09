@@ -6,6 +6,7 @@ import { parseJsonBody, optionalUrlSchema } from '@/lib/api-validate';
 import { sanitizeText, sanitizeMultiline } from '@/lib/sanitize';
 import { serverError } from '@/lib/api-errors';
 import { getClaimsUser } from '@/lib/supabase/claims';
+import { currentCompanyIdOf } from '@/data/profile-repository';
 
 // skills/experiences/education/certifications/awards son listas de objetos
 // con forma propia (ej. { role, company, from, to }) — se cachea su longitud
@@ -72,13 +73,18 @@ export async function PATCH(request: Request) {
     table: 'profiles', column: 'handle', base: slugify(sanitizeText(body.displayName, 150)),
   });
 
-  // El proyecto destacado tiene que ser propio — sin esto, cualquiera
-  // podría "destacar" el proyecto de otra cuenta en su propio portfolio.
-  let featuredProjectId: string | null = null;
-  if (body.featuredProjectId) {
-    const { data: project } = await supabase.from('projects').select('id').eq('id', body.featuredProjectId).eq('owner_id', user.id).maybeSingle();
-    if (!project) return NextResponse.json({ error: 'Ese proyecto no te pertenece.' }, { status: 403 });
-    featuredProjectId = project.id;
+  // El proyecto destacado tiene que ser propio y de la empresa actual. Si ya no
+  // lo es (salió de la empresa, o no tiene), se limpia en vez de rechazar: si no,
+  // el formulario reenvía el id viejo y se traba todo el guardado del perfil.
+  // Sin la clave en el body no se toca el destacado.
+  let featuredProjectId: string | null | undefined;
+  if (body.featuredProjectId === null) featuredProjectId = null;
+  else if (body.featuredProjectId) {
+    const companyId = await currentCompanyIdOf(supabase, user.id);
+    const { data: project } = companyId
+      ? await supabase.from('projects').select('id').eq('id', body.featuredProjectId).eq('owner_id', user.id).eq('company_id', companyId).maybeSingle()
+      : { data: null };
+    featuredProjectId = project?.id ?? null;
   }
 
   const { data, error } = await supabase
@@ -110,7 +116,7 @@ export async function PATCH(request: Request) {
       is_public: body.isPublic ?? true,
       show_contact: body.showContact ?? true,
       is_indexed: body.isIndexed ?? true,
-      featured_project_id: featuredProjectId,
+      ...(featuredProjectId !== undefined && { featured_project_id: featuredProjectId }),
       updated_at: new Date().toISOString(),
     })
     .select()

@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { GET, PATCH } from './route';
 
@@ -54,6 +56,8 @@ describe('GET /api/admin/profile', () => {
 describe('PATCH /api/admin/profile', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
+    vi.mocked(createAdminClient).mockReset();
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: { company_id: 'c1' } }] }) as never);
   });
 
   it('sin sesión: 401', async () => {
@@ -133,19 +137,59 @@ describe('PATCH /api/admin/profile', () => {
     expect(res.status).toBe(500);
   });
 
-  it('featuredProjectId ajeno: 403, no llega a guardar', async () => {
+  const OLD_ID = '11111111-1111-4111-8111-111111111111';
+  const upsertPayload = (supabase: ReturnType<typeof mockSupabase>, call: number) =>
+    supabase.from.mock.results[call].value.upsert.mock.calls[0][0];
+
+  it('featuredProjectId que ya no es tuyo (con empresa, otro dueño): 200 y guarda featured_project_id null', async () => {
     const supabase = mockSupabase({
       user: { id: 'user-1' },
-      results: [
-        { data: { handle: 'ana-perez' } },
-        { data: null }, // .from('projects')...maybeSingle() -> no es dueña
-      ],
+      results: [{ data: { handle: 'ana-perez' } }, { data: null }, { data: { id: 'user-1' }, error: null }],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
 
-    const res = await PATCH(jsonRequest('http://localhost/api/admin/profile', { bio: 'x', featuredProjectId: '11111111-1111-4111-8111-111111111111' }));
-    expect(res.status).toBe(403);
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/profile', { bio: 'x', featuredProjectId: OLD_ID }));
+    expect(res.status).toBe(200);
+    expect(upsertPayload(supabase, 2)).toMatchObject({ bio: 'x', featured_project_id: null });
+  });
+
+  it('sin empresa con un id viejo: 200, guarda featured_project_id null junto con el resto, sin consultar projects', async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: null }] }) as never);
+    const supabase = mockSupabase({
+      user: { id: 'user-1' },
+      results: [{ data: { handle: 'ana-perez' } }, { data: { id: 'user-1' }, error: null }],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/profile', { bio: 'x', displayName: 'Ana', featuredProjectId: OLD_ID }));
+    expect(res.status).toBe(200);
     expect(supabase.from).toHaveBeenCalledTimes(2);
+    expect(upsertPayload(supabase, 1)).toMatchObject({ display_name: 'Ana', bio: 'x', featured_project_id: null });
+  });
+
+  it('sin empresa con featuredProjectId null: 200', async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: null }] }) as never);
+    const supabase = mockSupabase({
+      user: { id: 'user-1' },
+      results: [{ data: { handle: 'ana-perez' } }, { data: { id: 'user-1' }, error: null }],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/profile', { bio: 'x', featuredProjectId: null }));
+    expect(res.status).toBe(200);
+    expect(upsertPayload(supabase, 1)).toMatchObject({ featured_project_id: null });
+  });
+
+  it('sin featuredProjectId en el body: 200 y no toca el destacado', async () => {
+    const supabase = mockSupabase({
+      user: { id: 'user-1' },
+      results: [{ data: { handle: 'ana-perez' } }, { data: { id: 'user-1' }, error: null }],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/profile', { bio: 'x' }));
+    expect(res.status).toBe(200);
+    expect(upsertPayload(supabase, 1)).not.toHaveProperty('featured_project_id');
   });
 
   it('featuredProjectId propio: lo guarda', async () => {
@@ -162,6 +206,7 @@ describe('PATCH /api/admin/profile', () => {
 
     const res = await PATCH(jsonRequest('http://localhost/api/admin/profile', { bio: 'x', featuredProjectId: PROJECT_ID }));
     expect(res.status).toBe(200);
+    expect(upsertPayload(supabase, 2)).toMatchObject({ featured_project_id: PROJECT_ID });
   });
 
   it('nuevos campos del editor (headline, disponibilidad, especialidades, aptitudes con nivel, premios, visibilidad): no rompen la validación ni el guardado', async () => {

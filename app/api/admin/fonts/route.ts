@@ -4,8 +4,10 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sanitizeText } from '@/lib/sanitize';
 import { serverError } from '@/lib/api-errors';
+import { getMyCompany } from '@/lib/company/server';
+import { companyOrLegacyOwnerFilter } from '@/lib/company-roles';
 
-// Fuentes propias — cuenta-scoped (owner_id), no project-scoped: se suben
+// Fuentes propias — de la empresa (company_id; owner_id si no tiene), no project-scoped: se suben
 // una vez y quedan disponibles para elegir en cualquier proyecto del mismo
 // dueño (ver lib/resolve-theme.ts). Mismo bucket/patrón de subida que
 // /api/admin/upload, pero con su propia tabla porque acá además del
@@ -26,8 +28,11 @@ export async function GET() {
   const user = await requireAdminUser();
   if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
+  // Las fuentes son de la empresa (si tiene; más las propias sin company_id, de antes de migrar); sin empresa, quedan por dueño.
+  const company = (await getMyCompany())?.company ?? null;
   const supabase = await createClient();
-  const { data, error } = await supabase.from('fonts').select('*').eq('owner_id', user.id).order('created_at');
+  const list = supabase.from('fonts').select('*');
+  const { data, error } = await (company ? list.or(companyOrLegacyOwnerFilter(company.id, user.id)) : list.eq('owner_id', user.id)).order('created_at');
   if (error) return serverError(error);
   return NextResponse.json({ fonts: data ?? [] });
 }
@@ -56,10 +61,11 @@ export async function POST(request: Request) {
 
   const { data: publicUrl } = admin.storage.from(BUCKET).getPublicUrl(path);
 
+  const company = (await getMyCompany())?.company ?? null;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('fonts')
-    .insert({ owner_id: user.id, name, file_url: publicUrl.publicUrl, format })
+    .insert({ owner_id: user.id, company_id: company?.id ?? null, name, file_url: publicUrl.publicUrl, format })
     .select()
     .single();
   if (error) return serverError(error);

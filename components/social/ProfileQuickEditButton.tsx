@@ -118,8 +118,8 @@ export default function ProfileQuickEditButton({ portfolio, variant = 'default' 
             </div>
 
             <div className="p-5 space-y-4">
-              <ImageUploader label="Foto de banner" value={form.bannerImage} onChange={v => setForm(f => ({ ...f, bannerImage: v }))} folder="profiles" />
-              <ImageUploader label={portfolio.accountType === 'company' ? 'Logo' : 'Foto de perfil'} value={form.avatarImage} onChange={v => setForm(f => ({ ...f, avatarImage: v }))} folder="profiles" />
+              <ImageUploader label="Foto de banner" value={form.bannerImage} onChange={v => setForm(f => ({ ...f, bannerImage: v }))} folder="profiles" endpoint="/api/admin/profile/upload" />
+              <ImageUploader label={portfolio.accountType === 'company' ? 'Logo' : 'Foto de perfil'} value={form.avatarImage} onChange={v => setForm(f => ({ ...f, avatarImage: v }))} folder="profiles" endpoint="/api/admin/profile/upload" />
 
               <div>
                 <label className="block text-sm font-medium text-stone-700 mb-1">{portfolio.accountType === 'company' ? 'Nombre del estudio' : 'Nombre'}</label>

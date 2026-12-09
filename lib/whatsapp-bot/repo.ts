@@ -15,6 +15,7 @@ import type {
 } from '@/types/whatsapp-bot';
 import { escapeHtml } from '@/lib/sanitize';
 import { leadRecipientIds } from '@/lib/lead-recipients';
+import { companyLeadRecipientIds, type CompanyRole } from '@/lib/company-roles';
 import { LEAD_COLUMNS, phoneTail } from '@/lib/lead-columns';
 import type { RegistroUsoIa } from './ia/uso';
 import type { MemberRole } from '@/lib/project-roles';
@@ -74,6 +75,31 @@ export async function tomarBots(sb: SupabaseClient, host: string, segundos = 90)
     .select('*');
   revisar('tomarBots: update wa_bots', error);
   return (data ?? []) as WaBot[];
+}
+
+/**
+ * Deja solo los bots de proyectos sin empresa o de una empresa aprobada: con la
+ * empresa pendiente o bloqueada el bot se apaga (gasta IA). Un bot cuyo proyecto
+ * ya no existe se descarta. Si la consulta falla devuelve los mismos bots: un
+ * error de red no apaga a nadie.
+ */
+export async function botsDeEmpresasActivas(sb: SupabaseClient, bots: WaBot[]): Promise<WaBot[]> {
+  if (bots.length === 0) return bots;
+  const { data, error } = await sb
+    .from('projects')
+    .select('id, company_id, companies(status)')
+    .in('id', bots.map((b) => b.project_id));
+  if (error) {
+    console.error('[wa repo] botsDeEmpresasActivas: no pude leer las empresas:', error.message);
+    return bots;
+  }
+  type Fila = { id: string; company_id: string | null; companies: { status: string } | { status: string }[] | null };
+  const activos = new Set<string>();
+  for (const f of (data ?? []) as Fila[]) {
+    const emp = Array.isArray(f.companies) ? f.companies[0] : f.companies;
+    if (!f.company_id || emp?.status === 'approved') activos.add(f.id);
+  }
+  return bots.filter((b) => activos.has(b.project_id));
 }
 
 export async function latir(sb: SupabaseClient, botId: string): Promise<void> {
@@ -958,28 +984,40 @@ async function emailAlEquipo(sb: SupabaseClient, projectId: string, asunto: stri
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return;
   try {
-    const { data: p, error } = await sb.from('projects').select('owner_id').eq('id', projectId).maybeSingle();
+    const { data: p, error } = await sb.from('projects').select('owner_id, company_id').eq('id', projectId).maybeSingle();
     revisar('emailAlEquipo: select projects', error);
-    const ownerId = (p as { owner_id: string | null } | null)?.owner_id;
-    if (!ownerId) return;
+    const proy = p as { owner_id: string | null; company_id?: string | null } | null;
 
-    let miembros: { user_id: string; role: MemberRole; status: string }[] = [];
-    try {
-      const { data, error: eM } = await sb
-        .from('project_members')
-        .select('user_id, role, status')
-        .eq('project_id', projectId);
-      revisar('emailAlEquipo: select project_members', eM);
-      miembros = (data ?? []) as typeof miembros;
-    } catch (err) {
-      console.error(
-        '[wa repo] no se pudieron leer los miembros del proyecto:',
-        err instanceof Error ? err.message : 'error desconocido',
-      );
+    let destinatarios: string[];
+    if (proy?.company_id) {
+      // Proyecto de una empresa: administradores y gestores. Si falla la lectura
+      // del equipo, revisar() tira y el catch de abajo loguea sin mandar nada
+      // (no se cae al dueño: puede que ya no esté en la empresa).
+      const { data, error: eC } = await sb.from('company_members').select('user_id, role').eq('company_id', proy.company_id);
+      revisar('emailAlEquipo: select company_members', eC);
+      destinatarios = companyLeadRecipientIds((data ?? []) as { user_id: string; role: CompanyRole }[]);
+    } else {
+      const ownerId = proy?.owner_id;
+      if (!ownerId) return;
+      let miembros: { user_id: string; role: MemberRole; status: string }[] = [];
+      try {
+        const { data, error: eM } = await sb
+          .from('project_members')
+          .select('user_id, role, status')
+          .eq('project_id', projectId);
+        revisar('emailAlEquipo: select project_members', eM);
+        miembros = (data ?? []) as typeof miembros;
+      } catch (err) {
+        console.error(
+          '[wa repo] no se pudieron leer los miembros del proyecto:',
+          err instanceof Error ? err.message : 'error desconocido',
+        );
+      }
+      destinatarios = leadRecipientIds(ownerId, miembros);
     }
 
     const resend = new Resend(apiKey);
-    for (const userId of leadRecipientIds(ownerId, miembros)) {
+    for (const userId of destinatarios) {
       try {
         const { data: u, error: e2 } = await sb.auth.admin.getUserById(userId);
         if (e2) throw new Error(`auth.admin.getUserById: ${e2.message}`);

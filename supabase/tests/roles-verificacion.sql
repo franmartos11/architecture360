@@ -1,4 +1,10 @@
 -- ═══════════════════════════════════════════════════════════════════
+-- ⚠ OBSOLETO desde 2026-12-09: los miembros por proyecto y las
+-- transferencias quedaron apagados (FEATURES.perProjectMembers = false) y
+-- project_role_rank() ahora lee el rol de empresa, no project_members.
+-- Sus chequeos ya no describen el schema actual: no correrlo. Ver
+-- supabase/tests/empresas-verificacion.sql.
+--
 -- Verificación de roles de proyecto y transferencia de propiedad
 --
 -- Cómo correrlo: después de aplicar supabase/schema.sql entero (con el

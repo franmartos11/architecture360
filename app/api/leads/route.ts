@@ -8,6 +8,7 @@ import { sanitizeText, sanitizeMultiline, escapeHtml } from '@/lib/sanitize';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/request-ip';
 import { leadRecipientIds } from '@/lib/lead-recipients';
+import { companyLeadRecipientIds, type CompanyRole } from '@/lib/company-roles';
 import { unitOfProject, isUuid } from '@/lib/analytics/project-unit';
 import { normalizeRef } from '@/lib/analytics/ref';
 import type { MemberRole } from '@/lib/project-roles';
@@ -16,6 +17,8 @@ import { DEFAULT_PROJECT_SLUG as PROJECT_SLUG } from '@/lib/constants';
 
 const RATE_LIMIT_WINDOW_SECONDS = 10 * 60;
 const RATE_LIMIT_MAX_LEADS = 5;
+// Postgres: undefined_column.
+const UNDEFINED_COLUMN = '42703';
 
 // Límites de longitud generosos para un form de contacto real, pero que
 // cortan un intento de mandar un payload de varios MB como "nombre".
@@ -67,11 +70,22 @@ export async function POST(request: Request) {
     if (limited) return limited;
   }
 
-  const { data: project } = await supabase
+  const slug = body.projectSlug || PROJECT_SLUG;
+  let { data: project, error: projectError } = await supabase
     .from('projects')
-    .select('id, name, owner_id')
-    .eq('slug', body.projectSlug || PROJECT_SLUG)
+    .select('id, name, owner_id, company_id')
+    .eq('slug', slug)
     .maybeSingle();
+  if (projectError?.code === UNDEFINED_COLUMN) {
+    // La app salió antes que el SQL de empresas (projects.company_id no
+    // existe): se lee como antes para no guardar el lead sin proyecto.
+    console.error('[leads] projects.company_id no existe: el SQL de empresas NO está aplicado.');
+    ({ data: project, error: projectError } = await supabase
+      .from('projects')
+      .select('id, name, owner_id')
+      .eq('slug', slug)
+      .maybeSingle());
+  }
 
   const name = sanitizeText(body.name, 200);
   const unitId = await unitOfProject(body.unitId, project?.id);
@@ -113,28 +127,46 @@ export async function POST(request: Request) {
   // Los emails salen después de responder (after): el lead ya está guardado y
   // quien completó el formulario no tiene por qué esperar a Resend, un correo
   // por destinatario. La función sigue viva hasta que terminan.
-  const owner = project?.owner_id ? project : null;
+  const owner = project?.owner_id || project?.company_id ? project : null;
   if (owner) after(async () => {
     const project = owner;
     // Con el cliente admin porque este endpoint es público (anon) y RLS no
-    // le deja leer project_members. Si algo falla, igual se avisa al dueño:
-    // perder el aviso de un lead es peor que no avisar al equipo.
+    // le deja leer project_members ni company_members. Sin empresa, si falla la
+    // lectura del equipo igual se avisa al dueño: perder el aviso de un lead es
+    // peor que no avisar al equipo.
     try {
       const admin = createAdminClient();
-      let members: { user_id: string; role: MemberRole; status: string }[] = [];
-      try {
+      let recipientIds: string[];
+      if (project.company_id) {
+        // Proyecto de una empresa: avisan sus administradores y gestores. Si no
+        // se puede leer el equipo no se manda nada (no se cae al dueño: puede
+        // que ya no esté en la empresa).
         const { data, error: membersError } = await admin
-          .from('project_members')
-          .select('user_id, role, status')
-          .eq('project_id', project.id);
-        if (membersError) throw membersError;
-        members = (data ?? []) as typeof members;
-      } catch (err) {
-        console.error('[leads] no se pudieron leer los miembros del proyecto', err);
+          .from('company_members')
+          .select('user_id, role')
+          .eq('company_id', project.company_id);
+        if (membersError) {
+          console.error('[leads] no se pudieron leer los miembros de la empresa', membersError);
+          return;
+        }
+        recipientIds = companyLeadRecipientIds((data ?? []) as { user_id: string; role: CompanyRole }[]);
+      } else {
+        let members: { user_id: string; role: MemberRole; status: string }[] = [];
+        try {
+          const { data, error: membersError } = await admin
+            .from('project_members')
+            .select('user_id, role, status')
+            .eq('project_id', project.id);
+          if (membersError) throw membersError;
+          members = (data ?? []) as typeof members;
+        } catch (err) {
+          console.error('[leads] no se pudieron leer los miembros del proyecto', err);
+        }
+        recipientIds = leadRecipientIds(project.owner_id, members);
       }
 
       // Un try/catch por destinatario: que falle un email no corta a los demás.
-      for (const userId of leadRecipientIds(project.owner_id, members)) {
+      for (const userId of recipientIds) {
         try {
           const { data: { user: recipient } } = await admin.auth.admin.getUserById(userId);
           if (recipient?.email) {

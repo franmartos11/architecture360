@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { slugify } from '@/lib/slug';
+import { FEATURES } from '@/lib/features';
 import { PageHeader, SegmentedTabs, btnSecondary } from '@/components/admin/panel-ui';
 import { getProjectDisplayUrl } from '@/lib/project-url';
 import CalculatorEditor from '@/components/admin/section-editors/CalculatorEditor';
@@ -251,9 +252,9 @@ export default function SettingsPage() {
         </section>
       )}
 
-      {canPublish && <TeamMembersCard />}
+      {FEATURES.perProjectMembers && canPublish && <TeamMembersCard />}
 
-      {isOwner && project && <TransferOwnershipCard projectId={project.id} />}
+      {FEATURES.perProjectMembers && isOwner && project && <TransferOwnershipCard projectId={project.id} />}
 
       {isOwner && (
       <section className="rounded-2xl border border-red-200 bg-white px-5 sm:px-6 py-5 flex items-center gap-4 flex-wrap">

@@ -63,6 +63,25 @@ describe('POST /api/chat/[slug]', () => {
     expect(turnoChatWeb).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['empresa no aprobada', { data: false }],
+    ['la RPC falla (fail-closed)', { data: null, error: { message: 'caído' } }],
+  ])('proyecto de empresa: %s → 404', async (_n, rpc) => {
+    const sb = mockSupabase({ results: [{ data: { id: 'p1', slug: 'torre-sol', published: true, company_id: 'e1' } }, { data: BOT }], rpc: [rpc] });
+    vi.mocked(createAdminClient).mockReturnValue(sb as never);
+    const res = await POST(post({ mensaje: 'Hola' }), ctx);
+    expect(res.status).toBe(404);
+    expect(sb.rpc).toHaveBeenCalledWith('company_is_active', { p_company_id: 'e1' });
+    expect(turnoChatWeb).not.toHaveBeenCalled();
+  });
+
+  it('proyecto de empresa aprobada: el chat anda', async () => {
+    const sb = mockSupabase({ results: [{ data: { id: 'p1', slug: 'torre-sol', published: true, company_id: 'e1' } }, { data: BOT }], rpc: [{ data: true }] });
+    vi.mocked(createAdminClient).mockReturnValue(sb as never);
+    const res = await POST(post({ mensaje: 'Hola' }), ctx);
+    expect(res.status).toBe(200);
+  });
+
   it('límite por IP: 20 cada 10 minutos', async () => {
     conChat();
     vi.mocked(rateLimitOrRespond).mockResolvedValueOnce(NextResponse.json({ error: 'x' }, { status: 429 }));

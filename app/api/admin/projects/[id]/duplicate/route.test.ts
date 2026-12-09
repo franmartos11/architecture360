@@ -3,6 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/require-project-access', () => ({ requireProjectAccess: vi.fn() }));
 
+vi.mock('@/lib/company/server', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/company/server')>('@/lib/company/server');
+  return { ...actual, getMyCompany: vi.fn() };
+});
+
+import { getMyCompany } from '@/lib/company/server';
 import { requireProjectAccess } from '@/lib/supabase/require-project-access';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { POST } from './route';
@@ -18,6 +24,48 @@ function req(id: string) {
 describe('POST /api/admin/projects/[id]/duplicate', () => {
   beforeEach(() => {
     vi.mocked(requireProjectAccess).mockReset();
+    vi.mocked(getMyCompany).mockReset().mockResolvedValue({
+      user: { id: 'user-1' },
+      company: { id: 'c1', name: 'Acme', status: 'approved', maxProjects: 5, role: 'administrador' },
+    } as never);
+  });
+
+  it('sin empresa: 403', async () => {
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+    const supabase = mockSupabase({ results: [{ data: { id: 'project-1', name: 'P' } }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+    const res = await POST(req('project-1'), params('project-1'));
+    expect(res.status).toBe(403);
+  });
+
+  it('CUPO_AGOTADO al insertar la copia: 403 con el texto de cupo', async () => {
+    const supabase = mockSupabase({
+      results: [
+        { data: { id: 'project-1', name: 'P' } },
+        { data: [] }, // ensureUniqueSlug
+        { error: { code: 'P0001', message: 'CUPO_AGOTADO' } },
+      ],
+    });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+    const res = await POST(req('project-1'), params('project-1'));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe('Llegaste al límite de 5 proyectos de tu empresa. Escribinos para ampliarlo.');
+  });
+
+  it('la copia se inserta con company_id de la empresa', async () => {
+    const supabase = mockSupabase({
+      results: [
+        { data: { id: 'project-1', name: 'P' } },
+        { data: [] },
+        { data: { id: 'project-new', slug: 'p-copia', name: 'P (copia)' }, error: null },
+        { data: [] }, { data: [] }, { data: [] }, { data: [] },
+      ],
+    });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+    const res = await POST(req('project-1'), params('project-1'));
+    expect(res.status).toBe(201);
+    const inserted = supabase.from.mock.results[2].value.insert.mock.calls[0][0];
+    expect(inserted).toMatchObject({ company_id: 'c1', owner_id: 'user-1' });
   });
 
   it('pide el rol mínimo dueño', async () => {

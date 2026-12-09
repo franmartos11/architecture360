@@ -35,6 +35,7 @@ interface ProjectRow {
   masterplan_image: string | null; project_type: string;
   sale_mode: string; show_in_portfolio: boolean;
 }
+interface CompanyProjectRow extends ProjectRow { owner_id: string }
 interface CollaborationRow {
   id: string; contribution: string; status: 'pending' | 'accepted' | 'declined';
   project: { slug: string; name: string; masterplan_image: string | null } | null;
@@ -125,6 +126,8 @@ export default function AdminPortfolioPage() {
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
+  // Rol de empresa: solo un administrador decide qué va al portfolio.
+  const [canToggle, setCanToggle] = useState(false);
   const [collaborations, setCollaborations] = useState<CollaborationRow[]>([]);
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
@@ -170,8 +173,10 @@ export default function AdminPortfolioPage() {
           featuredProjectId: p.featured_project_id ?? null,
         });
       }
-      // Solo los propios: el toggle de portfolio es del dueño (la API rechaza al resto).
-      setProjects((projectsData.projects ?? []).filter((p: { role?: string }) => p.role === 'dueño'));
+      // Los que creé yo en mi empresa actual (el listado trae todos los de la empresa).
+      // Sin perfil todavía no hay id propio: la lista queda vacía hasta crearlo.
+      setProjects(((projectsData.projects ?? []) as CompanyProjectRow[]).filter(pr => !!p && pr.owner_id === p.id));
+      setCanToggle(projectsData.company?.role === 'administrador');
       setCollaborations(colsData.collaborations ?? []);
       setLoading(false);
     }).catch(() => setLoading(false));
@@ -336,8 +341,8 @@ export default function AdminPortfolioPage() {
 
             {(bannerEditorOpen || avatarEditorOpen) && (
               <div className="px-[22px] pt-4 grid grid-cols-2 gap-4 bg-[#faf9f6] border-b border-[rgba(28,25,23,0.06)] pb-4">
-                {bannerEditorOpen && <ImageUploader label="Imagen de portada" value={form.bannerImage} onChange={v => set('bannerImage', v)} folder="profiles" />}
-                {avatarEditorOpen && <ImageUploader label={isCompany ? 'Logo' : 'Foto de perfil'} value={form.avatarImage} onChange={v => set('avatarImage', v)} folder="profiles" />}
+                {bannerEditorOpen && <ImageUploader label="Imagen de portada" value={form.bannerImage} onChange={v => set('bannerImage', v)} folder="profiles" endpoint="/api/admin/profile/upload" />}
+                {avatarEditorOpen && <ImageUploader label={isCompany ? 'Logo' : 'Foto de perfil'} value={form.avatarImage} onChange={v => set('avatarImage', v)} folder="profiles" endpoint="/api/admin/profile/upload" />}
               </div>
             )}
 
@@ -531,7 +536,9 @@ export default function AdminPortfolioPage() {
                 <div key={p.id} className="px-[20px] py-[13px] flex items-center gap-[13px] border-b border-[rgba(28,25,23,0.05)] last:border-b-0">
                   <button
                     type="button" onClick={() => toggleInPortfolio(p)} aria-pressed={p.show_in_portfolio}
-                    className="w-[38px] h-[22px] rounded-[12px] shrink-0 flex p-[2px] transition-colors"
+                    disabled={!canToggle}
+                    title={canToggle ? undefined : 'Lo decide un administrador de tu empresa'}
+                    className="w-[38px] h-[22px] rounded-[12px] shrink-0 flex p-[2px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ background: p.show_in_portfolio ? '#5c7a58' : 'rgba(28,25,23,0.16)', justifyContent: p.show_in_portfolio ? 'flex-end' : 'flex-start' }}
                   >
                     <span className="w-[18px] h-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(28,26,23,0.25)]" />
@@ -540,6 +547,7 @@ export default function AdminPortfolioPage() {
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-[13px] text-[#1c1a17]">{p.name}</p>
                     <p className="text-[11.5px] text-[rgba(28,25,23,0.45)] mt-px">{getProjectTypeConfig(p.project_type, p.sale_mode).label}</p>
+                    {!canToggle && <p className="text-[11px] text-[rgba(28,25,23,0.45)] mt-px">Lo decide un administrador de tu empresa</p>}
                   </div>
                   <button
                     type="button"

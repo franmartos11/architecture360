@@ -6,6 +6,7 @@ import { getAvailabilityInfo } from '@/lib/profile-availability';
 import type { ProfileRow } from '@/types/database';
 import { getClaimsUser } from '@/lib/supabase/claims';
 import { siteUrl as baseDelSitio } from '@/lib/site-url';
+import { currentCompanyIdOf } from '@/data/profile-repository';
 
 // GET /api/admin/profile/cv — arma un PDF con los datos del portfolio de la
 // cuenta logueada (nombre, titular, aptitudes, experiencia, educación,
@@ -164,13 +165,18 @@ export async function GET() {
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (!profile) return NextResponse.json({ error: 'Creá tu portfolio antes de generar un CV.' }, { status: 400 });
 
-  const { data: projectRows } = await supabase
-    .from('projects')
-    .select('name')
-    .eq('owner_id', user.id)
-    .eq('show_in_portfolio', true)
-    .eq('published', true)
-    .order('created_at', { ascending: false });
+  // Mismo criterio que el portfolio público: solo proyectos de la empresa actual.
+  const companyId = await currentCompanyIdOf(supabase, user.id);
+  const { data: projectRows } = companyId
+    ? await supabase
+        .from('projects')
+        .select('name')
+        .eq('owner_id', user.id)
+        .eq('company_id', companyId)
+        .eq('show_in_portfolio', true)
+        .eq('published', true)
+        .order('created_at', { ascending: false })
+    : { data: [] };
 
   const siteUrl = baseDelSitio();
   const buffer = await renderToBuffer(

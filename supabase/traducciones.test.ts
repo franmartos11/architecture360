@@ -8,8 +8,14 @@ import { join } from 'node:path';
 const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf8');
 
 type Policy = { name: string; table: string; command: string; roles: string; body: string };
-const policies: Policy[] = [...schema.matchAll(/create policy "([^"]+)" on (\w+) for (\w+) to ([\w, ]+?)\s*\n([\s\S]*?);/g)]
-  .map(m => ({ name: m[1], table: m[2], command: m[3], roles: m[4].trim(), body: m[5] }));
+// Una policy por (tabla, nombre), la última que crea el archivo: bloques
+// posteriores (ej. "Empresas y cupo") redefinen algunas con el mismo nombre.
+const policies: Policy[] = [
+  ...new Map(
+    [...schema.matchAll(/create policy "([^"]+)" on (\w+) for (\w+) to ([\w, ]+?)\s*\n([\s\S]*?);/g)]
+      .map(m => [`${m[2]}:${m[1]}`, { name: m[1], table: m[2], command: m[3], roles: m[4].trim(), body: m[5] }] as const),
+  ).values(),
+];
 const de = (tabla: string) => policies.filter(p => p.table === tabla);
 
 describe('schema.sql: content_translations', () => {

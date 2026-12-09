@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Home, Building2, Bell, MessageCircle, User, ChevronDown, Pencil, LogOut } from 'lucide-react';
+import { Home, Building2, Bell, MessageCircle, User, ChevronDown, Pencil, LogOut, Briefcase, Shield, LayoutDashboard } from 'lucide-react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { createClient } from '@/lib/supabase/client';
 import Popover, { MenuItem } from '@/components/ui/Popover';
@@ -15,6 +15,10 @@ interface AppShellProps {
   userEmail: string | null;
   profileHandle: string | null;
   avatarImage: string | null;
+  companyName: string | null;
+  isPlatformAdmin: boolean;
+  /** Administrador o gestor de una empresa aprobada: ve el Tablero. */
+  canSeeDashboard?: boolean;
 }
 
 // Fila de link del menú de cuenta (los botones usan MenuItem).
@@ -44,7 +48,7 @@ function AvatarCircle({ avatarImage, size = 'w-8 h-8' }: { avatarImage: string |
 // producto. Esta es la única barra, montada una vez por cada grupo de
 // rutas logueadas — ver app/(social)/layout.tsx y
 // app/admin/(authenticated)/layout.tsx.
-export default function AppShell({ userEmail, profileHandle, avatarImage }: AppShellProps) {
+export default function AppShell({ userEmail, profileHandle, avatarImage, companyName, isPlatformAdmin, canSeeDashboard = false }: AppShellProps) {
   const pathname = usePathname();
   const loggedIn = !!userEmail;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -59,6 +63,9 @@ export default function AppShell({ userEmail, profileHandle, avatarImage }: AppS
 
   const profileHref = profileHandle ? `/portfolio/${profileHandle}` : '/admin/portfolio';
   const isActive = (href: string) => pathname === href || (href !== '/feed' && pathname?.startsWith(href));
+  // El tablero vive bajo /admin pero no es "Mis proyectos".
+  const onDashboard = isActive('/admin/tablero');
+  const onProjects = !onDashboard && (isActive('/admin/proyectos') || isActive('/admin'));
 
   return (
     <>
@@ -81,10 +88,20 @@ export default function AppShell({ userEmail, profileHandle, avatarImage }: AppS
             >
               <Home className="w-5 h-5" />
             </Link>
+            {loggedIn && canSeeDashboard && (
+              <Link
+                href="/admin/tablero"
+                className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${onDashboard ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/5'}`}
+                title="Tablero"
+                aria-label="Tablero"
+              >
+                <LayoutDashboard className="w-5 h-5" />
+              </Link>
+            )}
             {loggedIn && (
               <Link
                 href="/admin/proyectos"
-                className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${isActive('/admin/proyectos') || isActive('/admin') ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/5'}`}
+                className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${onProjects ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/5'}`}
                 title="Mis proyectos"
                 aria-label="Mis proyectos"
               >
@@ -157,6 +174,24 @@ export default function AppShell({ userEmail, profileHandle, avatarImage }: AppS
                       <Building2 className="w-4 h-4 text-trevo-dark/40" />
                       Mis proyectos
                     </Link>
+                    {canSeeDashboard && (
+                      <Link href="/admin/tablero" role="menuitem" onClick={() => setMenuOpen(false)} className={ITEM_LINK}>
+                        <LayoutDashboard className="w-4 h-4 text-trevo-dark/40" />
+                        Tablero
+                      </Link>
+                    )}
+                    {companyName !== null && (
+                      <Link href="/admin/empresa" role="menuitem" onClick={() => setMenuOpen(false)} className={ITEM_LINK}>
+                        <Briefcase className="w-4 h-4 text-trevo-dark/40" />
+                        Mi empresa
+                      </Link>
+                    )}
+                    {isPlatformAdmin && (
+                      <Link href="/admin/plataforma" role="menuitem" onClick={() => setMenuOpen(false)} className={ITEM_LINK}>
+                        <Shield className="w-4 h-4 text-trevo-dark/40" />
+                        Plataforma
+                      </Link>
+                    )}
                   </div>
                   <div className="py-1 border-t border-trevo-dark/5">
                     <MenuItem danger icon={<LogOut />} onClick={handleSignOut}>Cerrar sesión</MenuItem>
@@ -187,7 +222,13 @@ export default function AppShell({ userEmail, profileHandle, avatarImage }: AppS
         </Link>
         {loggedIn ? (
           <>
-            <Link href="/admin/proyectos" className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${isActive('/admin/proyectos') || isActive('/admin') ? 'text-white' : 'text-white/50'}`}>
+            {canSeeDashboard && (
+              <Link href="/admin/tablero" className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${onDashboard ? 'text-white' : 'text-white/50'}`}>
+                <LayoutDashboard className="w-5 h-5" />
+                Tablero
+              </Link>
+            )}
+            <Link href="/admin/proyectos" className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${onProjects ? 'text-white' : 'text-white/50'}`}>
               <Building2 className="w-5 h-5" />
               Proyectos
             </Link>

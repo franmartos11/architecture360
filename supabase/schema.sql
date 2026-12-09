@@ -3414,3 +3414,483 @@ create trigger units_rename_floor_dots
   after update of code on units
   for each row when (old.code is distinct from new.code)
   execute function units_rename_floor_dots();
+
+-- ═══ Empresas y cupo (2026-12-09) ═══════════════════════════════════════
+-- Spec: docs/superpowers/specs/2026-12-09-empresas-y-panel-global-design.md
+-- Los proyectos pasan a ser de una empresa (companies), no de una persona.
+-- Quien entra pide acceso para su empresa; el admin global la aprueba y le
+-- fija un cupo de proyectos (max_projects). Cada persona está en una sola
+-- empresa (company_members.user_id es único) con un rol que vale para
+-- todos los proyectos de la empresa:
+--   administrador → 4 (lo que antes era "dueño"), gestor → 2, editor → 1.
+-- El rango 3 ya no lo da nadie. Con la empresa "pending" o "blocked" nadie
+-- de la empresa tiene rango: el bloqueo se cumple en la base, no solo en
+-- la app. Los sitios publicados, los leads y el dominio siguen andando
+-- (no dependen del rango); el chat del sitio se apaga (public_project_chat).
+--
+-- project_role_rank() se reescribe acá y todas las políticas por rango de
+-- los bloques anteriores pasan a leer el rol de empresa sin tocarlas una
+-- por una. Deja de leer project_members: los miembros por proyecto y las
+-- transferencias quedan en su lugar, apagados (FEATURES.perProjectMembers).
+-- owner_id queda como "quién lo creó" (portfolio) y deja de dar permisos,
+-- salvo en un proyecto sin company_id (base todavía sin migrar, ver
+-- supabase/empresas-migracion.sql): ahí el dueño vale 4 y nadie más.
+--
+-- Las tablas de empresa no tienen ninguna política de escritura: pedir
+-- acceso, aprobar, invitar, aceptar, cambiar roles y el cupo los escriben
+-- rutas del servidor con service role, después de validar.
+--
+-- Como el bloque corre último, las políticas y funciones que redefine
+-- (mismos nombres que más arriba) quedan con esta versión al volver a
+-- pegar el archivo entero.
+-- ═══════════════════════════════════════════════════════════════════
+
+-- ─── Empresas ────────────────────────────────────────────────────────
+create table if not exists companies (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'blocked')),
+  max_projects int not null default 0 check (max_projects >= 0),
+  requested_by uuid references auth.users(id),
+  request_note text,
+  approved_at timestamptz,
+  approved_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists companies_set_updated_at on companies;
+create trigger companies_set_updated_at before update on companies
+  for each row execute function set_updated_at();
+
+-- Una persona, una empresa: user_id es único en toda la tabla.
+create table if not exists company_members (
+  company_id uuid not null references companies(id) on delete cascade,
+  user_id uuid not null unique references auth.users(id) on delete cascade,
+  role text not null check (role in ('administrador', 'gestor', 'editor')),
+  created_at timestamptz not null default now(),
+  primary key (company_id, user_id)
+);
+
+-- Se invita por mail (el invitado puede no tener cuenta todavía), siempre
+-- guardado en minúsculas. Como mucho una invitación pendiente por mail y
+-- empresa (índice único parcial).
+create table if not exists company_invitations (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references companies(id) on delete cascade,
+  email text not null check (email = lower(email)),
+  role text not null check (role in ('administrador', 'gestor', 'editor')),
+  invited_by uuid not null references auth.users(id),
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'revoked')),
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists company_invitations_one_pending
+  on company_invitations(company_id, email) where status = 'pending';
+create index if not exists idx_company_invitations_email
+  on company_invitations(email, status);
+
+-- Personas que al migrar perdieron acceso a proyectos de otra empresa (una
+-- persona, una empresa). Solo lectura desde el panel global (service role).
+create table if not exists company_migration_conflicts (
+  user_id uuid not null,
+  project_id uuid not null,
+  company_id uuid,
+  previous_role text,
+  created_at timestamptz not null default now(),
+  primary key (user_id, project_id)
+);
+
+-- Nullable para poder migrar: el `not null` de projects.company_id lo pone
+-- supabase/empresas-migracion.sql cuando todos los proyectos tienen empresa.
+-- on delete restrict: una empresa con proyectos no se borra por accidente.
+alter table projects add column if not exists company_id uuid references companies(id) on delete restrict;
+create index if not exists idx_projects_company on projects(company_id);
+
+-- Fuentes y temas guardados pasan a ser de la empresa (los usa toda la
+-- empresa). Los viejos (sin company_id) siguen siendo de su owner_id.
+alter table fonts add column if not exists company_id uuid references companies(id) on delete restrict;
+create index if not exists idx_fonts_company on fonts(company_id);
+alter table saved_themes add column if not exists company_id uuid references companies(id) on delete restrict;
+create index if not exists idx_saved_themes_company on saved_themes(company_id);
+
+-- ─── Empresa de la cuenta logueada ───────────────────────────────────
+-- security definer: las usan políticas de las propias tablas de empresa
+-- (sin esto, leer company_members desde una política de company_members
+-- sería recursivo). auth.uid() lee el JWT de la sesión, no el rol de
+-- Postgres, así que adentro da lo mismo. Sin sesión devuelven null.
+create or replace function my_company_id() returns uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  select company_id from company_members where user_id = auth.uid()
+$$;
+
+create or replace function my_company_role() returns text
+language sql stable security definer set search_path = public, pg_temp as $$
+  select role from company_members where user_id = auth.uid()
+$$;
+
+revoke execute on function my_company_id() from public, anon;
+grant execute on function my_company_id() to authenticated;
+revoke execute on function my_company_role() from public, anon;
+grant execute on function my_company_role() to authenticated;
+
+-- "approved" y nada más. Una empresa inexistente (o null: proyecto sin
+-- migrar) no está activa. anon la puede ejecutar: solo dice si un uuid de
+-- empresa está aprobado.
+create or replace function company_is_active(p_company_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((select status = 'approved' from companies where id = p_company_id), false)
+$$;
+
+revoke execute on function company_is_active(uuid) from public, anon;
+grant execute on function company_is_active(uuid) to anon, authenticated;
+
+-- Lo que el proxy necesita para decidir qué pantalla mostrar:
+-- { "state": "approved"|"pending"|"blocked"|"none", "company_id", "role" }.
+-- "none" = sin fila en company_members (sin empresa todavía).
+create or replace function my_access_state() returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(
+    (select jsonb_build_object('state', c.status, 'company_id', c.id, 'role', m.role)
+       from company_members m
+       join companies c on c.id = m.company_id
+      where m.user_id = auth.uid()),
+    jsonb_build_object('state', 'none', 'company_id', null, 'role', null)
+  )
+$$;
+
+revoke execute on function my_access_state() from public, anon;
+grant execute on function my_access_state() to authenticated;
+
+-- ─── Rango en un proyecto (reescrita) ────────────────────────────────
+-- 4 administrador, 2 gestor, 1 editor, 0 nada; solo si la empresa del
+-- proyecto está aprobada. Proyecto sin company_id (base sin migrar): el
+-- dueño vale 4 y nadie más. Ya no lee project_members. Sigue siendo
+-- security definer por lo mismo que antes ("members read projects" la
+-- llama desde una política de projects y la función lee projects).
+create or replace function project_role_rank(p_project_id uuid) returns int
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select case
+      when p.company_id is null then
+        case when p.owner_id = auth.uid() then 4 else 0 end
+      when not company_is_active(p.company_id) then 0
+      else coalesce((
+        select case m.role when 'administrador' then 4 when 'gestor' then 2 when 'editor' then 1 end
+        from company_members m
+        where m.company_id = p.company_id and m.user_id = auth.uid()
+      ), 0)
+    end
+    from projects p
+    where p.id = p_project_id
+  ), 0)
+$$;
+
+revoke execute on function project_role_rank(uuid) from public, anon;
+grant execute on function project_role_rank(uuid) to authenticated;
+
+-- ─── Trigger: aprobación y cupo al crear un proyecto ─────────────────
+-- Vale para crear y para duplicar (los dos son un insert en projects), y
+-- también para inserts con service role: nadie crea proyectos en una
+-- empresa sin aprobar o sin cupo. El cupo cuenta todos los proyectos de
+-- la empresa, publicados y borradores; bajarlo no borra nada, solo no deja
+-- crear más.
+--
+-- Sin company_id, toma la empresa de quien inserta (la app no lo manda).
+-- Corre antes del WITH CHECK de RLS (los BEFORE triggers van primero), así
+-- que la política de insert ya ve el company_id completado. Si sigue sin
+-- empresa (cuenta sin empresa, o service role sin company_id), se rechaza.
+-- Con sesión, un company_id ajeno se rechaza acá mismo (RLS también lo
+-- haría): así no se puede usar el trigger para averiguar el estado o el
+-- cupo de otra empresa, ni bloquearle la fila.
+--
+-- Dos creaciones a la vez con una sola plaza libre: el select … for update
+-- bloquea la fila de la empresa, así que la segunda espera a que la
+-- primera termine y recién ahí cuenta (en read committed cada sentencia
+-- del trigger toma una foto nueva y ya ve el proyecto de la primera).
+--
+-- security definer: el for update y el count no pueden depender de RLS
+-- (authenticated no tiene política de update en companies, y el conteo
+-- tiene que ver todos los proyectos de la empresa).
+-- errcode P0001 (raise_exception, el de por defecto): las rutas mapean
+-- EMPRESA_NO_APROBADA y CUPO_AGOTADO a 403 con texto en castellano.
+create or replace function enforce_company_project_quota() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_status text;
+  v_max int;
+  v_count int;
+begin
+  if new.company_id is null then
+    new.company_id := my_company_id();
+  end if;
+
+  if new.company_id is null then
+    raise exception 'EMPRESA_NO_APROBADA';
+  end if;
+
+  if auth.uid() is not null and new.company_id is distinct from my_company_id() then
+    raise exception 'No podés crear proyectos para otra empresa'
+      using errcode = '42501';
+  end if;
+
+  select status, max_projects into v_status, v_max
+  from companies
+  where id = new.company_id
+  for update;
+
+  if not found or v_status <> 'approved' then
+    raise exception 'EMPRESA_NO_APROBADA';
+  end if;
+
+  select count(*) into v_count from projects where company_id = new.company_id;
+  if v_count >= v_max then
+    raise exception 'CUPO_AGOTADO';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists enforce_company_project_quota on projects;
+create trigger enforce_company_project_quota
+  before insert on projects
+  for each row execute function enforce_company_project_quota();
+
+-- ─── Trigger: campos protegidos de projects (reescrito) ─────────────
+-- Igual que antes, con dos cambios:
+--   - show_in_portfolio lo cambian los administradores de la empresa
+--     (rango 4), no solo quien lo creó;
+--   - company_id no cambia con una sesión de usuario: si un miembro
+--     pudiera mover el proyecto a otra empresa, se saltearía el cupo (la
+--     política de update por rango mira el proyecto antes del cambio). La
+--     migración y el service role (auth.uid() nulo) sí pueden.
+create or replace function guard_project_owner_fields() returns trigger
+language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_transfer boolean := coalesce(current_setting('app.ownership_transfer', true), '') = 'on';
+begin
+  if new.owner_id is distinct from old.owner_id and not v_transfer then
+    raise exception 'El dueño de un proyecto solo cambia aceptando una transferencia de propiedad'
+      using errcode = '42501';
+  end if;
+
+  if new.company_id is distinct from old.company_id and auth.uid() is not null then
+    raise exception 'Un proyecto no se puede pasar a otra empresa'
+      using errcode = '42501';
+  end if;
+
+  -- if anidado: project_role_rank solo se evalúa con un usuario logueado
+  -- (anon no tiene execute sobre ella).
+  if new.show_in_portfolio is distinct from old.show_in_portfolio
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 4 then
+      raise exception 'Solo un administrador de la empresa puede mostrar u ocultar el proyecto en el portfolio'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  if (new.published is distinct from old.published or new.slug is distinct from old.slug)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador puede publicar, despublicar o cambiar la dirección del proyecto'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  -- Botón de consulta (a dónde van las consultas del sitio): administrador.
+  -- Sin esto un editor podría mandarse los leads a su número escribiendo
+  -- directo con su sesión, salteando el chequeo de la API.
+  if (new.contacto_modo is distinct from old.contacto_modo
+      or new.contacto_whatsapp_origen is distinct from old.contacto_whatsapp_origen
+      or new.contacto_whatsapp_manual is distinct from old.contacto_whatsapp_manual)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador puede cambiar el botón de consulta'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_project_owner_fields on projects;
+create trigger guard_project_owner_fields
+  before update on projects
+  for each row execute function guard_project_owner_fields();
+
+-- ─── Chat del sitio: se apaga con la empresa pendiente o bloqueada ───
+-- Gasta IA: con la empresa sin aprobar el sitio lo esconde, como si el
+-- proyecto no lo tuviera. Un proyecto sin company_id (sin migrar) tampoco
+-- lo muestra hasta que la migración le asigne empresa.
+create or replace function public_project_chat(p_project_id uuid) returns jsonb
+language sql security definer stable
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object('nombre_bot', b.nombre_bot)
+  from wa_bots b
+  join projects p on p.id = b.project_id
+  where b.project_id = p_project_id
+    and b.chat_web
+    and p.published
+    and company_is_active(p.company_id)
+$$;
+revoke execute on function public_project_chat(uuid) from public;
+grant execute on function public_project_chat(uuid) to anon, authenticated;
+
+-- ─── RLS: tablas de empresa (solo lectura) ───────────────────────────
+alter table companies enable row level security;
+alter table company_members enable row level security;
+alter table company_invitations enable row level security;
+-- Sin políticas: solo service role (panel global).
+alter table company_migration_conflicts enable row level security;
+
+drop policy if exists "members read companies" on companies;
+create policy "members read companies" on companies for select to authenticated
+  using (id = (select my_company_id()));
+
+drop policy if exists "members read company_members" on company_members;
+create policy "members read company_members" on company_members for select to authenticated
+  using (company_id = (select my_company_id()));
+
+-- Los administradores ven las invitaciones de su empresa; cualquiera ve
+-- las que son para su propio mail (pantalla "Te invitaron a …"). El mail
+-- se compara en minúsculas: Google puede devolverlo con mayúsculas.
+drop policy if exists "read company_invitations" on company_invitations;
+create policy "read company_invitations" on company_invitations for select to authenticated
+  using (
+    (company_id = (select my_company_id()) and (select my_company_role()) = 'administrador')
+    or email = lower((select auth.jwt()) ->> 'email')
+  );
+
+-- ─── RLS: projects ───────────────────────────────────────────────────
+-- Crear: solo un administrador de su propia empresa y a su nombre. El
+-- company_id lo completa el trigger de cupo antes de este chequeo.
+drop policy if exists "owner insert projects" on projects;
+create policy "owner insert projects" on projects for insert to authenticated
+  with check (
+    company_id = (select my_company_id())
+    and (select my_company_role()) = 'administrador'
+    and owner_id = auth.uid()
+  );
+
+drop policy if exists "owner delete projects" on projects;
+create policy "owner delete projects" on projects for delete to authenticated
+  using ((select project_role_rank(projects.id)) >= 4);
+
+-- Leer el proyecto: lo mismo que rango >= 1 (todo rol de empresa vale al
+-- menos 1), pero la parte de empresa se compara contra las columnas de la
+-- fila. Hace falta para crear: un insert … returning (la app hace
+-- .insert().select()) tiene que pasar también las políticas de select con
+-- la fila nueva, y project_role_rank no la ve (busca el proyecto en la
+-- tabla, y la fila todavía no está). Antes lo cubría el "or owner_id =
+-- auth.uid()" de "public read projects", que ya no está.
+drop policy if exists "members read projects" on projects;
+create policy "members read projects" on projects for select to authenticated
+  using (
+    (company_id = (select my_company_id()) and company_is_active(company_id))
+    or (select project_role_rank(projects.id)) >= 1
+  );
+
+-- ─── RLS: lectura pública (solo lo publicado) ────────────────────────
+-- Pierden el "or owner_id = auth.uid()": los borradores los leen los
+-- miembros por las políticas por rango del bloque de roles ("members read
+-- projects", las "owner write …" for all, "members read
+-- content_translations"). Siguen sin nombrar funciones: anon no puede
+-- ejecutar project_role_rank.
+drop policy if exists "public read projects" on projects;
+create policy "public read projects" on projects for select to anon, authenticated
+  using (published);
+
+drop policy if exists "public read buildings" on buildings;
+create policy "public read buildings" on buildings for select to anon, authenticated
+  using (exists (
+    select 1 from projects p
+    where p.id = buildings.project_id and p.published
+  ));
+
+drop policy if exists "public read floors" on floors;
+create policy "public read floors" on floors for select to anon, authenticated
+  using (exists (
+    select 1 from buildings b join projects p on p.id = b.project_id
+    where b.id = floors.building_id and p.published
+  ));
+
+drop policy if exists "public read units" on units;
+create policy "public read units" on units for select to anon, authenticated
+  using (exists (
+    select 1 from floors f
+      join buildings b on b.id = f.building_id
+      join projects p on p.id = b.project_id
+    where f.id = units.floor_id and p.published
+  ));
+
+drop policy if exists "public read aerial_slides" on aerial_slides;
+create policy "public read aerial_slides" on aerial_slides for select to anon, authenticated
+  using (exists (
+    select 1 from projects p
+    where p.id = aerial_slides.project_id and p.published
+  ));
+
+drop policy if exists "public read aerial_hotspots" on aerial_hotspots;
+create policy "public read aerial_hotspots" on aerial_hotspots for select to anon, authenticated
+  using (exists (
+    select 1 from aerial_slides s join projects p on p.id = s.project_id
+    where s.id = aerial_hotspots.slide_id and p.published
+  ));
+
+drop policy if exists "public read amenities" on amenities;
+create policy "public read amenities" on amenities for select to anon, authenticated
+  using (exists (
+    select 1 from projects p
+    where p.id = amenities.project_id and p.published
+  ));
+
+drop policy if exists "public read points_of_interest" on points_of_interest;
+create policy "public read points_of_interest" on points_of_interest for select to anon, authenticated
+  using (exists (
+    select 1 from projects p
+    where p.id = points_of_interest.project_id and p.published
+  ));
+
+drop policy if exists "public read content_translations" on content_translations;
+create policy "public read content_translations" on content_translations for select to anon, authenticated
+  using (exists (
+    select 1 from projects p
+    where p.id = content_translations.project_id and p.published
+  ));
+
+-- ─── RLS: dominio propio (administrador) ─────────────────────────────
+drop policy if exists "owner read project_domains" on project_domains;
+create policy "owner read project_domains" on project_domains for select to authenticated
+  using ((select project_role_rank(project_domains.project_id)) >= 3);
+
+-- ─── RLS: transferencias de propiedad (apagadas) ─────────────────────
+-- Las transferencias quedan apagadas (FEATURES.perProjectMembers), pero la
+-- política vieja dejaba crearlas por REST con solo ser owner_id del
+-- proyecto. owner_id ya no da permisos: crear una exige rango 4
+-- (administrador de la empresa del proyecto).
+drop policy if exists "owner create ownership transfers" on project_ownership_transfers;
+create policy "owner create ownership transfers" on project_ownership_transfers for insert to authenticated
+  with check (
+    from_user = auth.uid()
+    and status = 'pending'
+    and (select project_role_rank(project_ownership_transfers.project_id)) >= 4
+  );
+
+-- ─── RLS: fuentes y temas guardados (de la empresa) ──────────────────
+-- Con company_id: toda la empresa. Sin company_id (de antes de migrar):
+-- solo su owner_id, como hasta ahora.
+drop policy if exists "owner manage fonts" on fonts;
+create policy "owner manage fonts" on fonts for all to authenticated
+  using ((company_id is not null and company_id = (select my_company_id())) or (company_id is null and owner_id = auth.uid()))
+  with check ((company_id is not null and company_id = (select my_company_id())) or (company_id is null and owner_id = auth.uid()));
+
+drop policy if exists "owner manage saved_themes" on saved_themes;
+create policy "owner manage saved_themes" on saved_themes for all to authenticated
+  using ((company_id is not null and company_id = (select my_company_id())) or (company_id is null and owner_id = auth.uid()))
+  with check ((company_id is not null and company_id = (select my_company_id())) or (company_id is null and owner_id = auth.uid()));

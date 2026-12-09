@@ -7,16 +7,17 @@ import { resolveActiveProjectId } from '@/lib/supabase/require-project-access';
 import { slugify, ensureUniqueSlug } from '@/lib/slug';
 import { sanitizeText } from '@/lib/sanitize';
 import { provisionSingleUnitStructure } from '@/lib/provision-structure';
-import { mergeProjectsWithRoles } from '@/lib/merge-projects';
-import { hasRole, type MemberRole } from '@/lib/project-roles';
+import { hasRole } from '@/lib/project-roles';
+import { companyRoleToProjectRole } from '@/lib/company-roles';
+import { getMyCompany, mapQuotaError } from '@/lib/company/server';
 import { serverError } from '@/lib/api-errors';
 import { getActiveDomains } from '@/lib/project-domains';
 import { readJsonObject, validateJson } from '@/lib/api-validate';
 import { projectCreateSchema } from '@/lib/content-schemas';
 import { getClaimsUser } from '@/lib/supabase/claims';
 
-// Columnas del listado, comunes a los proyectos propios y a los compartidos.
-const PROJECT_COLUMNS = 'id, slug, name, description, location, masterplan_image, project_type, sale_mode, show_in_portfolio, published, process_gallery, before_after, created_at, updated_at';
+// Columnas del listado. owner_id sirve para distinguir "los que creé".
+const PROJECT_COLUMNS = 'id, slug, name, description, location, masterplan_image, project_type, sale_mode, show_in_portfolio, published, process_gallery, before_after, created_at, updated_at, owner_id';
 
 // Secciones "de contenido" — las únicas que computeEmptySectionKeys sabe
 // evaluar (calculadora/contacto son toggles de configuración, no algo que
@@ -26,34 +27,32 @@ const CONTENT_SECTION_KEYS: SectionKey[] = ['about', 'before_after', 'process', 
 const PROJECT_TYPE_KEYS = Object.keys(PROJECT_STRUCTURES) as (keyof typeof PROJECT_STRUCTURES)[];
 const SALE_MODE_KEYS = Object.keys(PROJECT_SALE_MODES) as (keyof typeof PROJECT_SALE_MODES)[];
 
-// GET  → los proyectos de la cuenta logueada (propios + compartidos con
-//        membresía aceptada, cada uno con su rol) para "Mis proyectos", más
-//        cuál está activo — para poder marcarlo en la grilla y no hacer
-//        que el usuario adivine en cuál está parado.
-// POST → crea un proyecto nuevo con esa cuenta como dueña.
+// GET  → los proyectos de la empresa de la cuenta logueada, cada uno con el
+//        rol que le da su rol en la empresa, para "Mis proyectos", más cuál
+//        está activo — para poder marcarlo en la grilla y no hacer que el
+//        usuario adivine en cuál está parado. Suma los datos de cupo de la empresa.
+// POST → crea un proyecto nuevo en la empresa (solo un administrador).
 export async function GET() {
   const supabase = await createClient();
   const user = await getClaimsUser(supabase);
   if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
-  const [{ data: owned, error }, { data: memberships, error: membersError }] = await Promise.all([
-    supabase.from('projects').select(PROJECT_COLUMNS).eq('owner_id', user.id),
-    supabase
-      .from('project_members')
-      .select(`id, role, project:projects(${PROJECT_COLUMNS})`)
-      .eq('user_id', user.id)
-      .eq('status', 'accepted'),
-  ]);
+  const mine = await getMyCompany();
+  const company = mine?.company ?? null;
+  if (!company) return NextResponse.json({ projects: [], activeProjectId: null, company: null });
+  const companyInfo = (projectCount: number) => ({ name: company.name, maxProjects: company.maxProjects, projectCount, role: company.role });
+  // Defensivo: el proxy no deja llegar acá a una empresa sin aprobar.
+  if (company.status !== 'approved') {
+    return NextResponse.json({ projects: [], activeProjectId: null, company: companyInfo(0) });
+  }
 
+  const { data: companyProjects, error } = await supabase.from('projects').select(PROJECT_COLUMNS).eq('company_id', company.id);
   if (error) return serverError(error);
-  if (membersError) return serverError(membersError);
 
-  const data = mergeProjectsWithRoles(
-    owned ?? [],
-    // El cliente no está tipado con el schema: infiere el embed a-uno como
-    // array, pero projects(project_id → id) devuelve un objeto (o null).
-    (memberships ?? []) as unknown as { id: string; role: MemberRole; project: NonNullable<typeof owned>[number] | null }[],
-  );
+  const role = companyRoleToProjectRole(company.role);
+  const data = (companyProjects ?? [])
+    .map(p => ({ ...p, role }))
+    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
 
   const projectIds = data.map(p => p.id);
   // Los leads solo los ve el gestor o más (RLS); para el resto no se consultan.
@@ -171,13 +170,19 @@ export async function GET() {
   });
 
   const activeProjectId = await resolveActiveProjectId();
-  return NextResponse.json({ projects, activeProjectId });
+  return NextResponse.json({ projects, activeProjectId, company: companyInfo(projects.length) });
 }
 
 export async function POST(request: Request) {
   const supabase = await createClient();
   const user = await getClaimsUser(supabase);
   if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+
+  const mine = await getMyCompany();
+  const company = mine?.company ?? null;
+  if (!company || company.role !== 'administrador') {
+    return NextResponse.json({ error: 'Solo un administrador de tu empresa puede crear proyectos.' }, { status: 403 });
+  }
 
   const raw = await readJsonObject(request);
   if ('error' in raw) return raw.error;
@@ -210,6 +215,7 @@ export async function POST(request: Request) {
       slug,
       name,
       owner_id: user.id,
+      company_id: company.id,
       project_type: projectType,
       sale_mode: saleMode,
       // Un proyecto vacío no debe quedar visible hasta que el admin lo publique.
@@ -220,6 +226,8 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
+    const quota = mapQuotaError(error, company.maxProjects);
+    if (quota) return quota;
     if (error.code === '23505') return NextResponse.json({ error: 'Ese slug ya está en uso.' }, { status: 409 });
     return serverError(error);
   }

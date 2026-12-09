@@ -4,17 +4,28 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('@/lib/supabase/require-project-access', () => ({ resolveActiveProjectId: vi.fn() }));
 vi.mock('@/lib/provision-structure', () => ({ provisionSingleUnitStructure: vi.fn() }));
+vi.mock('@/lib/company/server', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/company/server')>('@/lib/company/server');
+  return { ...actual, getMyCompany: vi.fn() };
+});
 
 import { createClient } from '@/lib/supabase/server';
+import { getMyCompany } from '@/lib/company/server';
 import { resolveActiveProjectId } from '@/lib/supabase/require-project-access';
 import { provisionSingleUnitStructure } from '@/lib/provision-structure';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { GET, POST } from './route';
 
+const company = { id: 'c1', name: 'Acme', status: 'approved' as const, maxProjects: 5, role: 'administrador' as const };
+function asCompany(role: 'administrador' | 'gestor' | 'editor' = 'administrador', user = { id: 'user-1' }) {
+  vi.mocked(getMyCompany).mockResolvedValue({ user, company: { ...company, role } } as never);
+}
+
 describe('GET /api/admin/projects', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
     vi.mocked(resolveActiveProjectId).mockReset();
+    asCompany();
   });
 
   it('sin sesión: 401', async () => {
@@ -26,15 +37,7 @@ describe('GET /api/admin/projects', () => {
   });
 
   it('error al listar los proyectos: 500', async () => {
-    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ error: { message: 'db down' } }, { data: [] }] });
-    vi.mocked(createClient).mockResolvedValue(supabase as never);
-
-    const res = await GET();
-    expect(res.status).toBe(500);
-  });
-
-  it('error al listar membresías: 500', async () => {
-    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ data: [] }, { error: { message: 'db down' } }] });
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ error: { message: 'db down' } }] });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
 
     const res = await GET();
@@ -42,22 +45,21 @@ describe('GET /api/admin/projects', () => {
   });
 
   it('sin proyectos: no consulta leads/comentarios y devuelve lista vacía', async () => {
-    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ data: [] }, { data: [] }] });
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ data: [] }] });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
     vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
 
     const res = await GET();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ projects: [], activeProjectId: null });
-    expect(supabase.from).toHaveBeenCalledTimes(2);
+    expect(await res.json()).toEqual({ projects: [], activeProjectId: null, company: { name: 'Acme', maxProjects: 5, projectCount: 0, role: 'administrador' } });
+    expect(supabase.from).toHaveBeenCalledTimes(1);
   });
 
   it('con proyectos: enriquece cada uno con sus leads pendientes y comentarios, y marca el activo', async () => {
     const supabase = mockSupabase({
       user: { id: 'user-1' },
       results: [
-        { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }, { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01' }] }, // .from('projects') propios
-        { data: [] }, // .from('project_members')
+        { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }, { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01' }] }, // .from('projects') de la empresa
         { data: [{ project_id: 'project-1' }, { project_id: 'project-1' }] }, // .from('leads') status=nuevo
         { data: [{ project_id: 'project-2' }] }, // .from('project_comments')
         { data: [] }, // .from('buildings')
@@ -82,18 +84,18 @@ describe('GET /api/admin/projects', () => {
         { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01', role: 'dueño', customDomain: null, pendingLeadsCount: 0, commentsCount: 1, unitsCount: 0, progress: { done: 0, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Tipologías / unidades', 'Ubicación'] },
       ],
       activeProjectId: 'project-1',
+      company: { name: 'Acme', maxProjects: 5, projectCount: 2, role: 'administrador' },
     });
   });
 
   const emptyCounts = [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
 
-  it('incluye los proyectos compartidos con su rol', async () => {
+  it('administrador: lista solo los proyectos de la empresa, con rol dueño', async () => {
     const supabase = mockSupabase({
       user: { id: 'user-1' },
       results: [
-        { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }] }, // propios
-        { data: [{ id: 'mem-1', role: 'gestor', project: { id: 'project-2', name: 'Casa Roble', created_at: '2026-03-01' } }] }, // membresías
-        { data: [{ project_id: 'project-2' }] }, // leads (gestor: se consultan)
+        { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01', owner_id: 'user-2' }] },
+        { data: [{ project_id: 'project-1' }] }, // leads (gestor o más: se consultan)
         ...emptyCounts,
         { data: [] }, // project_domains
       ],
@@ -104,19 +106,19 @@ describe('GET /api/admin/projects', () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const { projects } = await res.json();
-    expect(projects.map((p: { id: string; role: string }) => [p.id, p.role])).toEqual([['project-2', 'gestor'], ['project-1', 'dueño']]);
-    expect(projects[0].membershipId).toBe('mem-1');
-    expect(projects[1].membershipId).toBeUndefined();
+    expect(projects.map((p: { id: string; role: string }) => [p.id, p.role])).toEqual([['project-1', 'dueño']]);
     expect(projects[0].pendingLeadsCount).toBe(1);
-    expect(projects[0].progress).toEqual({ done: 0, total: 6 });
+    const projectsQuery = supabase.from.mock.results[0].value as { eq: ReturnType<typeof vi.fn> };
+    expect(projectsQuery.eq).toHaveBeenCalledWith('company_id', 'c1');
+    expect(supabase.from.mock.calls.map((c: unknown[]) => c[0])).not.toContain('project_members');
   });
 
-  it('no consulta leads de proyectos donde el rol es editor', async () => {
+  it('editor: rol editor y no consulta leads', async () => {
+    asCompany('editor');
     const supabase = mockSupabase({
       user: { id: 'user-1' },
       results: [
-        { data: [] }, // propios
-        { data: [{ role: 'editor', project: { id: 'project-2', name: 'Casa Roble', created_at: '2026-03-01' } }] },
+        { data: [{ id: 'project-2', name: 'Casa Roble', created_at: '2026-03-01' }] },
         ...emptyCounts, // sin la consulta de leads
         { data: [] }, // project_domains
       ],
@@ -129,7 +131,34 @@ describe('GET /api/admin/projects', () => {
     const tables = supabase.from.mock.calls.map((c: unknown[]) => c[0]);
     expect(tables).not.toContain('leads');
     expect(tables).toContain('project_comments');
-    expect((await res.json()).projects[0].pendingLeadsCount).toBe(0);
+    const body = await res.json();
+    expect(body.projects[0].role).toBe('editor');
+    expect(body.projects[0].pendingLeadsCount).toBe(0);
+    expect(body.company.role).toBe('editor');
+  });
+
+  it('sin empresa: lista vacía y company null, sin consultar proyectos', async () => {
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ projects: [], activeProjectId: null, company: null });
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('empresa no aprobada: lista vacía con company completo, sin consultar proyectos', async () => {
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: { ...company, status: 'pending' } } as never);
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+
+    const body = await (await GET()).json();
+    expect(body.projects).toEqual([]);
+    expect(body.company).toEqual({ name: 'Acme', maxProjects: 5, projectCount: 0, role: 'administrador' });
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 });
 
@@ -137,6 +166,7 @@ describe('GET /api/admin/projects: dominio propio', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
     vi.mocked(resolveActiveProjectId).mockReset();
+    asCompany();
   });
 
   it('si la tabla project_domains no existe todavía (schema sin aplicar) o falla: la lista sigue andando, sin dominio', async () => {
@@ -144,7 +174,6 @@ describe('GET /api/admin/projects: dominio propio', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar' }] }, // .from('projects')
-        { data: [] }, // .from('project_members')
         { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, // leads…collaborators
         { data: null, error: { message: "Could not find the table 'public.project_domains'" } }, // project_domains
       ],
@@ -162,7 +191,6 @@ describe('GET /api/admin/projects: dominio propio', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar' }] },
-        { data: [] }, // .from('project_members')
         { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] },
         { data: [{ project_id: 'project-1', hostname: 'www.torre.com' }, { project_id: 'project-1', hostname: 'torre.com' }] }, // ya vienen por created_at asc
       ],
@@ -177,6 +205,7 @@ describe('GET /api/admin/projects: dominio propio', () => {
 describe('POST /api/admin/projects', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
+    asCompany();
     vi.mocked(provisionSingleUnitStructure).mockReset().mockResolvedValue({ buildingId: 'b-1', floorId: 'f-1', unitId: 'u-1' });
   });
 
@@ -186,6 +215,53 @@ describe('POST /api/admin/projects', () => {
 
     const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre del Mar' }));
     expect(res.status).toBe(401);
+  });
+
+  it('sin empresa: 403', async () => {
+    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre del Mar' }));
+    expect(res.status).toBe(403);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('un editor de la empresa: 403', async () => {
+    asCompany('editor');
+    const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre del Mar' }));
+    expect(res.status).toBe(403);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('CUPO_AGOTADO del trigger: 403 con el texto de cupo', async () => {
+    const supabase = mockSupabase({
+      user: { id: 'user-1' },
+      results: [{ data: [] }, { error: { code: 'P0001', message: 'CUPO_AGOTADO' } }],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre del Mar' }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe(
+      `Llegaste al límite de ${company.maxProjects} proyectos de tu empresa. Escribinos para ampliarlo.`
+    );
+  });
+
+  it('alta ok: inserta con company_id y owner_id', async () => {
+    const supabase = mockSupabase({
+      user: { id: 'user-1' },
+      results: [{ data: [] }, { data: { id: 'project-1', slug: 'torre', name: 'Torre', project_type: 'edificio', sale_mode: 'venta', published: false }, error: null }],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre' }));
+    expect(res.status).toBe(201);
+    const insertSpy = (supabase.from.mock.results[1].value as { insert: ReturnType<typeof vi.fn> }).insert;
+    expect(insertSpy.mock.calls[0][0]).toMatchObject({ company_id: 'c1', owner_id: 'user-1' });
   });
 
   it('sin name: 400 antes de tocar la base', async () => {
@@ -313,6 +389,7 @@ describe('POST /api/admin/projects', () => {
 describe('POST /api/admin/projects: forma del body', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
+    asCompany();
   });
 
   it.each([

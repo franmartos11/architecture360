@@ -369,6 +369,8 @@ async function tick(): Promise<void> {
   let tomados: WaBot[];
   try {
     tomados = await repo.tomarBots(sb, BOT_HOST, LEASE_S);
+    // Empresa pendiente o bloqueada: el bot se apaga (el lease queda tomado, no importa).
+    tomados = await repo.botsDeEmpresasActivas(sb, tomados);
   } catch (e) {
     // Sin base no se suelta nada: el lease dura 90 s y el próximo tick reintenta.
     logError(`[puente] no pude tomar los bots: ${mensajeDe(e)}`);

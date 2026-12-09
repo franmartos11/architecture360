@@ -5,6 +5,8 @@ import { sanitizeText } from '@/lib/sanitize';
 import { readJsonObject, validateJson } from '@/lib/api-validate';
 import { themeConfigSchema } from '@/lib/project-schemas';
 import { serverError } from '@/lib/api-errors';
+import { getMyCompany } from '@/lib/company/server';
+import { companyOrLegacyOwnerFilter } from '@/lib/company-roles';
 
 // Temas guardados — cuenta-scoped (owner_id): guardar la combinación
 // vigente de un proyecto (preset + tipografía) y poder aplicarla después
@@ -13,8 +15,11 @@ export async function GET() {
   const user = await requireAdminUser();
   if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
+  // Los temas son de la empresa (si tiene; más los propios sin company_id, de antes de migrar); sin empresa, quedan por dueño.
+  const company = (await getMyCompany())?.company ?? null;
   const supabase = await createClient();
-  const { data, error } = await supabase.from('saved_themes').select('*').eq('owner_id', user.id).order('created_at');
+  const list = supabase.from('saved_themes').select('*');
+  const { data, error } = await (company ? list.or(companyOrLegacyOwnerFilter(company.id, user.id)) : list.eq('owner_id', user.id)).order('created_at');
   if (error) return serverError(error);
   return NextResponse.json({ themes: data ?? [] });
 }
@@ -35,10 +40,11 @@ export async function POST(request: Request) {
   if ('error' in parsedConfig) return parsedConfig.error;
   const config = parsedConfig.data;
 
+  const company = (await getMyCompany())?.company ?? null;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('saved_themes')
-    .insert({ owner_id: user.id, name, config })
+    .insert({ owner_id: user.id, company_id: company?.id ?? null, name, config })
     .select()
     .single();
   if (error) return serverError(error);

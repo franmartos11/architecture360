@@ -29,7 +29,7 @@ export default async function SocialLayout({ children }: { children: React.React
   return (
     <PresenceProvider>
       <div className="min-h-screen bg-trevo-light">
-        <AppShell userEmail={user?.email ?? null} profileHandle={profileHandle} avatarImage={avatarImage} />
+        <AppShell userEmail={user?.email ?? null} profileHandle={profileHandle} avatarImage={avatarImage} companyName={null} isPlatformAdmin={false} />
         <div className="pb-14 sm:pb-0">{children}</div>
       </div>
     </PresenceProvider>

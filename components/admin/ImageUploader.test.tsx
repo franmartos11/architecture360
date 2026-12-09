@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+
+vi.mock('@/lib/signed-upload', () => ({
+  uploadViaSignedUrl: vi.fn().mockResolvedValue({ ok: true, data: { url: 'https://x/subida.png' } }),
+}));
+
+import { uploadViaSignedUrl } from '@/lib/signed-upload';
 import ImageUploader from './ImageUploader';
 
 describe('ImageUploader — pegar una URL', () => {
@@ -27,5 +33,35 @@ describe('ImageUploader — pegar una URL', () => {
     fireEvent.change(input, { target: { value: 'hola' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImageUploader — a dónde sube', () => {
+  afterEach(cleanup);
+  const subir = (container: HTMLElement) => {
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'yo.png', { type: 'image/png' })] } });
+  };
+
+  it('por defecto pide la URL firmada a /api/admin/upload', async () => {
+    const onChange = vi.fn();
+    const { container } = render(<ImageUploader value="" onChange={onChange} folder="units" compress={false} />);
+    subir(container);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('https://x/subida.png'));
+    expect(vi.mocked(uploadViaSignedUrl).mock.calls.at(-1)?.[0]).toBe('/api/admin/upload');
+  });
+
+  it('con endpoint usa esa ruta (Mi perfil: /api/admin/profile/upload)', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <ImageUploader value="" onChange={onChange} folder="profiles" compress={false} endpoint="/api/admin/profile/upload" />
+    );
+    subir(container);
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(vi.mocked(uploadViaSignedUrl).mock.calls.at(-1)?.slice(0, 3)).toEqual([
+      '/api/admin/profile/upload',
+      expect.any(File),
+      { folder: 'profiles' },
+    ]);
   });
 });

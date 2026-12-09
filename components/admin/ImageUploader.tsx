@@ -36,6 +36,11 @@ interface ImageUploaderProps {
    * (una vista 360° por cambio): avisar por tecla crearía una por letra.
    */
   commitUrlOnBlur?: boolean;
+  /**
+   * Ruta que da la URL firmada. Por defecto /api/admin/upload; "Mi perfil"
+   * usa /api/admin/profile/upload, que anda también sin empresa aprobada.
+   */
+  endpoint?: string;
 }
 
 // Subida de imagen a Supabase Storage con drag&drop, más un campo de
@@ -50,6 +55,7 @@ export default function ImageUploader({
   compress = folder !== 'tours' && folder !== 'floorplans',
   minWidth = folder === 'masterplan' ? 2400 : undefined,
   commitUrlOnBlur = false,
+  endpoint = '/api/admin/upload',
 }: ImageUploaderProps) {
   const [urlDraft, setUrlDraft] = useState('');
   const commitUrlDraft = () => {
@@ -101,7 +107,7 @@ export default function ImageUploader({
       }
     }
     const result = await uploadViaSignedUrl<{ url: string }>(
-      '/api/admin/upload',
+      endpoint,
       toUpload,
       { folder },
       { onProgress: pct => setUploadPct(pct) }

@@ -1,0 +1,539 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { useToast } from '@/components/ui/ToastProvider';
+import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole, type CompanyRole } from '@/lib/company-roles';
+
+type Status = 'pending' | 'approved' | 'blocked';
+
+interface CompanyRow {
+  id: string;
+  name: string;
+  status: Status;
+  maxProjects: number;
+  projectCount: number;
+  memberCount: number;
+  requestedBy: { email: string | null; displayName: string | null } | null;
+  requestNote: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+  invitations: { id: string; email: string; role: string; createdAt: string }[];
+}
+
+interface Person {
+  id: string;
+  email: string | null;
+  displayName: string | null;
+  createdAt: string;
+  lastSignInAt: string | null;
+  company: { id: string; name: string; role: string } | null;
+}
+
+interface Conflict {
+  userId: string;
+  email: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  companyId: string | null;
+  companyName: string | null;
+  previousRole: string | null;
+  createdAt: string;
+}
+
+const STATUS_LABELS: Record<Status, string> = { pending: 'Pendiente', approved: 'Aprobada', blocked: 'Bloqueada' };
+const STATUS_BADGE: Record<Status, string> = {
+  pending: 'bg-amber-100 text-amber-900',
+  approved: 'bg-emerald-100 text-emerald-900',
+  blocked: 'bg-red-100 text-red-800',
+};
+const roleLabel = (role: string | undefined) => (isCompanyRole(role) ? COMPANY_ROLE_LABELS[role] : role ?? '—');
+
+const CARD = 'rounded-[14px] border border-gray-200 bg-white p-5 sm:p-6 flex flex-col gap-3';
+const PRIMARY_BTN = 'min-h-[44px] px-5 rounded-[10px] bg-brand-700 text-white text-sm font-semibold disabled:opacity-60';
+const LINK_BTN = 'min-h-[40px] px-2 text-sm font-semibold text-brand-700 hover:underline disabled:opacity-60';
+const DANGER_BTN = 'min-h-[40px] px-2 text-sm font-semibold text-red-700 hover:underline disabled:opacity-60';
+const FIELD = 'min-h-[44px] px-3.5 rounded-[10px] border border-gray-200 bg-white text-sm text-gray-900 outline-none focus:border-brand-700 placeholder:text-gray-500';
+const TAB = 'min-h-[44px] px-4 rounded-[10px] text-sm font-semibold';
+const SECTION_TITLE = 'm-0 text-xs font-semibold uppercase tracking-wide text-gray-500';
+
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR') : '—');
+
+export default function PlataformaPage() {
+  const toast = useToast();
+  const [tab, setTab] = useState<'empresas' | 'personas' | 'conflictos'>('empresas');
+  // null = automático: Pendientes si hay alguna, si no Todas.
+  const [chosenFilter, setFilter] = useState<'pending' | 'all' | null>(null);
+  const [companies, setCompanies] = useState<CompanyRow[] | null>(null);
+  const [people, setPeople] = useState<Person[] | null>(null);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [openSettings, setOpenSettings] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newQuota, setNewQuota] = useState('1');
+  // Formulario "Agregar persona" por empresa.
+  const [addEmail, setAddEmail] = useState<Record<string, string>>({});
+  const [addRole, setAddRole] = useState<Record<string, CompanyRole>>({});
+  // Cupo a aprobar / editar y nombre por empresa; los valores solo existen mientras se editan.
+  const [quotas, setQuotas] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
+
+  const get = async <T,>(url: string): Promise<T> => {
+    const res = await fetch(url);
+    if (res.status === 401) { window.location.href = '/admin/login'; throw new Error('401'); }
+    if (res.status === 404) { window.location.href = '/admin/acceso'; throw new Error('404'); }
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  };
+
+  const load = () => {
+    Promise.all([
+      get<{ companies: CompanyRow[] }>('/api/admin/plataforma/empresas'),
+      get<{ people: Person[] }>('/api/admin/plataforma/personas'),
+      get<{ conflicts: Conflict[] }>('/api/admin/plataforma/conflictos'),
+    ])
+      .then(([c, p, k]) => {
+        setCompanies(c.companies);
+        setPeople(p.people);
+        setConflicts(k.conflicts);
+        setLoadError('');
+      })
+      .catch((err) => {
+        if (err?.message === '401' || err?.message === '404') return;
+        console.error(err);
+        setLoadError('No se pudo cargar el panel. Probá de nuevo en un rato.');
+      });
+  };
+
+  useEffect(load, []);
+
+  const patch = async (id: string, body: Record<string, unknown>, okMessage: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/plataforma/empresas/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        toast(okMessage);
+        load();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      toast(data.error ?? 'No se pudo guardar el cambio.', 'error');
+    } catch {
+      toast('No se pudo guardar el cambio.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Rescate: saca a una persona de su empresa sin chequear que quede un
+  // administrador (p. ej. la única de una empresa bloqueada), para que pueda
+  // volver a pedir acceso o aceptar otra invitación.
+  const removeMember = async (m: Person, companyName: string) => {
+    if (!window.confirm(`¿Sacar a ${m.email ?? m.displayName ?? 'esta persona'} de ${companyName}?`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/plataforma/miembros/${m.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        toast('Persona sacada de la empresa.');
+        load();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      toast(data.error ?? 'No se pudo sacar a la persona.', 'error');
+    } catch {
+      toast('No se pudo sacar a la persona.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Pedido genérico al panel: la respuesta si salió bien, null si no. onConflict maneja un 409.
+  const send = async (
+    url: string,
+    method: string,
+    body: unknown,
+    okMessage: string | null,
+    errorMessage: string,
+    onConflict?: (data: Record<string, unknown>) => Promise<void> | void,
+  ): Promise<Record<string, unknown> | null> => {
+    setBusy(true);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (okMessage) toast(okMessage);
+        load();
+        return data;
+      }
+      if (res.status === 409 && onConflict) {
+        await onConflict(data);
+        return null;
+      }
+      toast(data.error ?? errorMessage, 'error');
+      return null;
+    } catch {
+      toast(errorMessage, 'error');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createCompany = async () => {
+    const quota = Number(newQuota);
+    if (!newName.trim() || newQuota.trim() === '' || !Number.isInteger(quota) || quota < 0) return;
+    const created = await send('/api/admin/plataforma/empresas', 'POST', { name: newName, maxProjects: quota }, 'Empresa creada. Ahora sumale gente.', 'No se pudo crear la empresa.');
+    if (created) {
+      setCreating(false);
+      setNewName('');
+      setNewQuota('1');
+      setFilter('all');
+    }
+  };
+
+  const addPerson = async (c: CompanyRow, move = false): Promise<void> => {
+    const email = (addEmail[c.id] ?? '').trim();
+    const role = addRole[c.id] ?? 'editor';
+    if (!email) return;
+    const done = await send(
+      `/api/admin/plataforma/empresas/${c.id}/miembros`,
+      'POST',
+      { email, role, ...(move ? { move: true } : {}) },
+      null,
+      'No se pudo agregar a la persona.',
+      async (data) => {
+        if (data.needsMove) {
+          const from = String(data.fromCompany ?? 'otra empresa');
+          if (window.confirm(`${email} está en ${from}. ¿La movés a ${c.name}? Sus proyectos se quedan en ${from}.`)) {
+            await addPerson(c, true);
+          }
+          return;
+        }
+        toast(String(data.error ?? 'No se pudo agregar a la persona.'), 'error');
+      },
+    );
+    if (done) {
+      toast(
+        done.result === 'invited'
+          ? `${email} no tiene cuenta: le mandamos una invitación por mail.`
+          : done.result === 'moved'
+            ? `${email} pasó a ${c.name}.`
+            : `${email} ya está en ${c.name}.`,
+      );
+      setAddEmail((a) => ({ ...a, [c.id]: '' }));
+    }
+  };
+
+  const changeRole = (m: Person, role: CompanyRole) =>
+    send(`/api/admin/plataforma/miembros/${m.id}`, 'PATCH', { role }, 'Rol actualizado.', 'No se pudo cambiar el rol.');
+
+  const cancelInvitation = (id: string, email: string) => {
+    if (!window.confirm(`¿Cancelar la invitación a ${email}?`)) return;
+    send(`/api/admin/plataforma/invitaciones/${id}`, 'DELETE', undefined, 'Invitación cancelada.', 'No se pudo cancelar la invitación.');
+  };
+
+  // El input de cupo arranca en 1 al aprobar y en el valor actual al editar.
+  const quotaOf = (c: CompanyRow) => quotas[c.id] ?? String(c.status === 'pending' ? 1 : c.maxProjects);
+  const parsedQuota = (c: CompanyRow) => {
+    const n = Number(quotaOf(c));
+    return quotaOf(c).trim() !== '' && Number.isInteger(n) && n >= 0 ? n : null;
+  };
+
+  const pendingCount = (companies ?? []).filter((c) => c.status === 'pending').length;
+  const filter = chosenFilter ?? (pendingCount > 0 ? 'pending' : 'all');
+  const visible = useMemo(
+    () => (companies ?? []).filter((c) => filter === 'all' || c.status === 'pending'),
+    [companies, filter]
+  );
+
+  const filteredPeople = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (people ?? []).filter((p) => !q || (p.email ?? '').toLowerCase().includes(q));
+  }, [people, search]);
+
+  const tabs = [
+    { id: 'empresas' as const, label: `Empresas${pendingCount ? ` (${pendingCount})` : ''}` },
+    { id: 'personas' as const, label: 'Personas' },
+    ...(conflicts.length > 0 ? [{ id: 'conflictos' as const, label: `Conflictos (${conflicts.length})` }] : []),
+  ];
+
+  return (
+    <div className="min-h-[calc(100vh-64px)] bg-[#F5F3EE]">
+      <main className="max-w-[960px] mx-auto px-4 py-8 sm:px-10 sm:py-10 flex flex-col gap-6">
+        <h1 className="m-0 text-[36px] sm:text-[44px] leading-none font-semibold text-gray-900">Plataforma</h1>
+
+        {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}
+        {!companies && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
+
+        {companies && (
+          <>
+            <div role="tablist" className="flex gap-2 flex-wrap">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`${TAB} ${tab === t.id ? 'bg-brand-700 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'empresas' && (
+              <>
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setFilter('pending')} aria-pressed={filter === 'pending'} className={`${LINK_BTN} ${filter === 'pending' ? 'underline' : ''}`}>
+                      Pendientes{pendingCount ? ` (${pendingCount})` : ''}
+                    </button>
+                    <button type="button" onClick={() => setFilter('all')} aria-pressed={filter === 'all'} className={`${LINK_BTN} ${filter === 'all' ? 'underline' : ''}`}>
+                      Todas ({companies.length})
+                    </button>
+                  </div>
+                  {!creating && (
+                    <button type="button" onClick={() => setCreating(true)} className={PRIMARY_BTN}>+ Nueva empresa</button>
+                  )}
+                </div>
+
+                {creating && (
+                  <form
+                    className={CARD}
+                    aria-label="Nueva empresa"
+                    onSubmit={(e) => { e.preventDefault(); createCompany(); }}
+                  >
+                    <h2 className="m-0 text-lg font-semibold text-gray-900">Nueva empresa</h2>
+                    <p className="m-0 text-sm text-gray-600">Queda aprobada al instante. Después le sumás la gente por mail.</p>
+                    <div className="flex gap-2 flex-wrap items-end">
+                      <label className="flex flex-col gap-1 text-sm text-gray-900 flex-1 min-w-[220px]">
+                        Nombre
+                        <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} required autoFocus className={FIELD} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-sm text-gray-900">
+                        Cupo de proyectos
+                        <input type="number" min={0} step={1} inputMode="numeric" value={newQuota} onChange={(e) => setNewQuota(e.target.value)} required className={`${FIELD} w-32`} />
+                      </label>
+                      <button type="submit" disabled={busy || !newName.trim()} className={PRIMARY_BTN}>Crear</button>
+                      <button type="button" onClick={() => setCreating(false)} className={LINK_BTN}>Cancelar</button>
+                    </div>
+                  </form>
+                )}
+
+                {visible.length === 0 && <p className="m-0 text-sm text-gray-600">No hay empresas para mostrar.</p>}
+                {visible.map((c) => {
+                  const quota = parsedQuota(c);
+                  const members = (people ?? []).filter((p) => p.company?.id === c.id);
+                  const full = c.projectCount >= c.maxProjects;
+                  return (
+                    <section key={c.id} className={CARD} aria-label={c.name}>
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div className="min-w-0 flex flex-col gap-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h2 className="m-0 text-lg font-semibold text-gray-900">{c.name}</h2>
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_BADGE[c.status]}`}>{STATUS_LABELS[c.status]}</span>
+                          </div>
+                          <p className="m-0 text-sm text-gray-600">
+                            <span className={full ? 'font-semibold text-amber-800' : ''}>{c.projectCount} / {c.maxProjects} proyectos</span>
+                            {' · '}{c.memberCount} {c.memberCount === 1 ? 'persona' : 'personas'}
+                          </p>
+                          {c.requestedBy && (
+                            <p className="m-0 text-sm text-gray-600">
+                              Pedida por {c.requestedBy.displayName ?? c.requestedBy.email ?? 'alguien'}
+                              {c.requestedBy.displayName && c.requestedBy.email && ` (${c.requestedBy.email})`} el {fmtDate(c.createdAt)}
+                            </p>
+                          )}
+                          {c.requestNote && <p className="m-0 text-sm text-gray-900">“{c.requestNote}”</p>}
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {c.status === 'pending' && (
+                            <button type="button" disabled={busy || quota === null} onClick={() => quota !== null && patch(c.id, { action: 'approve', maxProjects: quota }, 'Empresa aprobada.')} className={PRIMARY_BTN}>
+                              Aprobar con cupo {quota ?? '—'}
+                            </button>
+                          )}
+                          <button type="button" onClick={() => setOpenSettings(openSettings === c.id ? null : c.id)} aria-expanded={openSettings === c.id} className={LINK_BTN}>
+                            {openSettings === c.id ? 'Cerrar ajustes' : 'Ajustes'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {openSettings === c.id && (
+                        <div className="flex flex-col gap-3 rounded-[10px] bg-gray-50 p-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <label className="flex items-center gap-2 text-sm text-gray-900">
+                              Cupo
+                              <input
+                                type="number" min={0} step={1} inputMode="numeric"
+                                value={quotaOf(c)}
+                                onChange={(e) => setQuotas((q) => ({ ...q, [c.id]: e.target.value }))}
+                                aria-label={`Cupo de ${c.name}`}
+                                className={`${FIELD} w-24`}
+                              />
+                            </label>
+                            {c.status !== 'pending' && (
+                              <button type="button" disabled={busy || quota === null || quota === c.maxProjects} onClick={() => quota !== null && patch(c.id, { action: 'setQuota', maxProjects: quota }, 'Cupo actualizado.')} className={LINK_BTN}>Guardar cupo</button>
+                            )}
+                          </div>
+                          <form
+                            className="flex gap-2 flex-wrap"
+                            onSubmit={(e) => { e.preventDefault(); patch(c.id, { action: 'rename', name: names[c.id] }, 'Nombre actualizado.'); }}
+                          >
+                            <input
+                              value={names[c.id] ?? c.name}
+                              onChange={(e) => setNames((n) => ({ ...n, [c.id]: e.target.value }))}
+                              maxLength={120} required aria-label={`Nombre de ${c.name}`}
+                              className={`${FIELD} flex-1 min-w-[200px]`}
+                            />
+                            <button type="submit" disabled={busy || !(names[c.id] ?? '').trim() || (names[c.id] ?? '').trim() === c.name} className={LINK_BTN}>Cambiar nombre</button>
+                          </form>
+                          <div>
+                            {c.status === 'blocked' ? (
+                              <button type="button" disabled={busy} onClick={() => patch(c.id, { action: 'unblock' }, 'Empresa desbloqueada.')} className={LINK_BTN}>Desbloquear empresa</button>
+                            ) : (
+                              <button
+                                type="button" disabled={busy}
+                                onClick={() => window.confirm(`¿Bloquear ${c.name}? Su gente no va a poder usar el panel y se apagan el bot y el chat. El sitio, los leads y el dominio siguen andando.`) && patch(c.id, { action: 'block' }, 'Empresa bloqueada.')}
+                                className={DANGER_BTN}
+                              >
+                                Bloquear empresa
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-2">
+                        <h3 className={SECTION_TITLE}>Personas</h3>
+                        {members.length === 0 && c.invitations.length === 0 && <p className="m-0 text-sm text-gray-600">Todavía no hay nadie. Sumá a alguien abajo.</p>}
+                        <ul className="m-0 p-0 list-none flex flex-col divide-y divide-gray-100">
+                          {members.map((m) => (
+                            <li key={m.id} className="flex items-center justify-between gap-2 flex-wrap py-2 text-sm text-gray-900">
+                              <span className="min-w-0">
+                                <span className="font-medium">{m.displayName ?? m.email ?? 'Sin nombre'}</span>
+                                {m.displayName && m.email && <span className="text-gray-600"> · {m.email}</span>}
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <select
+                                  value={m.company?.role ?? ''}
+                                  disabled={busy}
+                                  onChange={(e) => isCompanyRole(e.target.value) && changeRole(m, e.target.value)}
+                                  aria-label={`Rol de ${m.email ?? m.displayName ?? 'esta persona'}`}
+                                  className={`${FIELD} min-h-[40px] py-1`}
+                                >
+                                  {COMPANY_ROLES.map((r) => <option key={r} value={r}>{COMPANY_ROLE_LABELS[r]}</option>)}
+                                </select>
+                                <button type="button" disabled={busy} onClick={() => removeMember(m, c.name)} className={DANGER_BTN}>Sacar</button>
+                              </span>
+                            </li>
+                          ))}
+                          {c.invitations.map((i) => (
+                            <li key={i.id} className="flex items-center justify-between gap-2 flex-wrap py-2 text-sm text-gray-900">
+                              <span className="min-w-0">
+                                <span className="font-medium">{i.email}</span>
+                                <span className="text-gray-600"> · {roleLabel(i.role)} · invitación pendiente desde el {fmtDate(i.createdAt)}</span>
+                              </span>
+                              <button type="button" disabled={busy} onClick={() => cancelInvitation(i.id, i.email)} className={DANGER_BTN}>Cancelar invitación</button>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <form
+                          className="flex gap-2 flex-wrap items-center"
+                          aria-label={`Agregar persona a ${c.name}`}
+                          onSubmit={(e) => { e.preventDefault(); addPerson(c); }}
+                        >
+                          <input
+                            type="email" required placeholder="mail@ejemplo.com"
+                            value={addEmail[c.id] ?? ''}
+                            onChange={(e) => setAddEmail((a) => ({ ...a, [c.id]: e.target.value }))}
+                            aria-label={`Mail de la persona a agregar a ${c.name}`}
+                            className={`${FIELD} flex-1 min-w-[220px]`}
+                          />
+                          <select
+                            value={addRole[c.id] ?? 'editor'}
+                            onChange={(e) => isCompanyRole(e.target.value) && setAddRole((r) => ({ ...r, [c.id]: e.target.value as CompanyRole }))}
+                            aria-label={`Rol de la persona a agregar a ${c.name}`}
+                            className={FIELD}
+                          >
+                            {COMPANY_ROLES.map((r) => <option key={r} value={r}>{COMPANY_ROLE_LABELS[r]}</option>)}
+                          </select>
+                          <button type="submit" disabled={busy || !(addEmail[c.id] ?? '').trim()} className={PRIMARY_BTN}>Agregar</button>
+                        </form>
+                        <p className="m-0 text-xs text-gray-500">Si ya tiene cuenta entra directo; si no, le llega una invitación por mail.</p>
+                      </div>
+                    </section>
+                  );
+                })}
+              </>
+            )}
+
+            {tab === 'personas' && (
+              <section className={CARD} aria-label="Personas">
+                <input
+                  type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar por mail" aria-label="Buscar por mail" className={`${FIELD} w-full`}
+                />
+                {!people && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left text-gray-900">
+                    <thead>
+                      <tr className="text-gray-600">
+                        <th className="py-2 pr-3 font-semibold">Mail</th>
+                        <th className="py-2 pr-3 font-semibold">Nombre</th>
+                        <th className="py-2 pr-3 font-semibold">Empresa</th>
+                        <th className="py-2 pr-3 font-semibold">Alta</th>
+                        <th className="py-2 font-semibold">Último ingreso</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredPeople.map((p) => (
+                        <tr key={p.id} className="border-t border-gray-200">
+                          <td className="py-2 pr-3">{p.email ?? '—'}</td>
+                          <td className="py-2 pr-3">{p.displayName ?? '—'}</td>
+                          <td className="py-2 pr-3">
+                            {p.company ? `${p.company.name} · ${isCompanyRole(p.company.role) ? COMPANY_ROLE_LABELS[p.company.role] : p.company.role}` : '—'}
+                          </td>
+                          <td className="py-2 pr-3">{fmtDate(p.createdAt)}</td>
+                          <td className="py-2">{fmtDate(p.lastSignInAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {people && filteredPeople.length === 0 && <p className="m-0 text-sm text-gray-600">Nadie coincide con la búsqueda.</p>}
+              </section>
+            )}
+
+            {tab === 'conflictos' && conflicts.length > 0 && (
+              <section className={CARD} aria-label="Conflictos">
+                <h2 className="m-0 text-lg font-semibold text-gray-900">Conflictos de la migración</h2>
+                <p className="m-0 text-sm text-gray-600">Roles por proyecto que la migración no pudo pasar a la empresa.</p>
+                <ul className="m-0 p-0 list-none flex flex-col gap-2.5">
+                  {conflicts.map((k) => (
+                    <li key={`${k.userId}-${k.projectId}`} className="text-sm text-gray-900">
+                      <strong className="font-semibold">{k.email ?? k.userId}</strong>
+                      {' · '}proyecto {k.projectName ?? k.projectId ?? '—'}
+                      {' · '}empresa {k.companyName ?? '—'}
+                      {k.previousRole && <span className="text-gray-600"> · rol anterior: {k.previousRole}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

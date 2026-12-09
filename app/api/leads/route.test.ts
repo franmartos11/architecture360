@@ -63,6 +63,81 @@ describe('POST /api/leads', () => {
     expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'dueño@example.com', subject: expect.stringContaining('Torre del Mar') }));
   });
 
+  describe('avisos según la empresa', () => {
+    const conEmail = (admin: object) => ({
+      ...admin,
+      auth: { admin: { getUserById: vi.fn(async (id: string) => ({ data: { user: { email: `${id}@example.com` } } })) } },
+    });
+
+    it('proyecto de empresa: avisa a administradores y gestores, no a editores', async () => {
+      vi.mocked(createClient).mockResolvedValue(
+        mockSupabase({ results: [{ data: { id: 'project-1', name: 'Torre', owner_id: 'owner-1', company_id: 'emp-1' } }] }) as never,
+      );
+      const admin = conEmail(mockSupabase({
+        results: [
+          { error: null }, // insert leads
+          { data: [{ user_id: 'ed', role: 'editor' }, { user_id: 'ge', role: 'gestor' }, { user_id: 'ad', role: 'administrador' }] },
+        ],
+      }));
+      vi.mocked(createAdminClient).mockReturnValue(admin as never);
+
+      const res = await POST(req(VALID_BODY));
+      expect(res.status).toBe(200);
+      await enviados();
+      expect(vi.mocked(sendEmail).mock.calls.map((c) => c[0].to)).toEqual(['ad@example.com', 'ge@example.com']);
+    });
+
+    it('proyecto de empresa: si falla la lectura del equipo, no manda mails y el lead se guarda', async () => {
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(createClient).mockResolvedValue(
+        mockSupabase({ results: [{ data: { id: 'project-1', name: 'Torre', owner_id: 'owner-1', company_id: 'emp-1' } }] }) as never,
+      );
+      vi.mocked(createAdminClient).mockReturnValue(conEmail(mockSupabase({ results: [{ error: null }, { error: { message: 'caído' } }] })) as never);
+
+      const res = await POST(req(VALID_BODY));
+      expect(res.status).toBe(200);
+      await enviados();
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(errorLog).toHaveBeenCalled();
+      errorLog.mockRestore();
+    });
+
+    it('base sin el SQL de empresas (42703, columna inexistente): reintenta sin company_id y guarda con project_id', async () => {
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const supabase = mockSupabase({
+        results: [
+          { data: null, error: { code: '42703', message: 'column projects.company_id does not exist' } },
+          { data: { id: 'project-1', name: 'Torre', owner_id: 'owner-1' } },
+        ],
+      });
+      vi.mocked(createClient).mockResolvedValue(supabase as never);
+      const admin = mockSupabase({ results: [{ error: null }, { data: [] }] });
+      vi.mocked(createAdminClient).mockReturnValue(conEmail(admin) as never);
+
+      const res = await POST(req(VALID_BODY));
+      expect(res.status).toBe(200);
+      expect(supabase.from.mock.results[0].value.select).toHaveBeenCalledWith('id, name, owner_id, company_id');
+      expect(supabase.from.mock.results[1].value.select).toHaveBeenCalledWith('id, name, owner_id');
+      expect(admin.from.mock.results[0].value.insert.mock.calls[0][0]).toMatchObject({ project_id: 'project-1' });
+      await enviados();
+      expect(vi.mocked(sendEmail).mock.calls.map((c) => c[0].to)).toEqual(['owner-1@example.com']);
+      errorLog.mockRestore();
+    });
+
+    it('proyecto sin empresa: sigue avisando al dueño y a los miembros del proyecto', async () => {
+      vi.mocked(createClient).mockResolvedValue(
+        mockSupabase({ results: [{ data: { id: 'project-1', name: 'Torre', owner_id: 'owner-1', company_id: null } }] }) as never,
+      );
+      vi.mocked(createAdminClient).mockReturnValue(conEmail(mockSupabase({
+        results: [{ error: null }, { data: [{ user_id: 'ge', role: 'gestor', status: 'accepted' }, { user_id: 'ed', role: 'editor', status: 'accepted' }] }],
+      })) as never);
+
+      await POST(req(VALID_BODY));
+      await enviados();
+      expect(vi.mocked(sendEmail).mock.calls.map((c) => c[0].to)).toEqual(['owner-1@example.com', 'ge@example.com']);
+    });
+  });
+
   it('si el rate limit falla (base caída), el lead se guarda igual', async () => {
     vi.mocked(rateLimitOrRespond).mockRejectedValue(new Error('rate limit: timeout'));
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});

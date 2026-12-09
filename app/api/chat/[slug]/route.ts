@@ -46,9 +46,14 @@ function urlPanel(request: Request): string {
 /** Proyecto publicado con bot y chat web encendido; si no, null (la ruta responde 404). */
 async function chatDelProyecto(slug: string) {
   const sb = createAdminClient();
-  const { data: proyecto } = await sb.from('projects').select('id, slug, published').eq('slug', slug).maybeSingle();
-  const p = proyecto as { id: string; slug: string; published: boolean } | null;
+  const { data: proyecto } = await sb.from('projects').select('id, slug, published, company_id').eq('slug', slug).maybeSingle();
+  const p = proyecto as { id: string; slug: string; published: boolean; company_id?: string | null } | null;
   if (!p?.published) return null;
+  if (p.company_id) {
+    // Empresa sin aprobar: chat apagado. Si no se puede saber, también (es IA paga).
+    const { data: activa, error } = await sb.rpc('company_is_active', { p_company_id: p.company_id });
+    if (error || activa !== true) return null;
+  }
   const { data: bot } = await sb.from('wa_bots').select('*').eq('project_id', p.id).maybeSingle();
   const b = bot as WaBot | null;
   if (!b?.chat_web) return null;

@@ -36,6 +36,7 @@ import {
   subirMedio,
   sumarMensajeDelDia,
   tomarBots,
+  botsDeEmpresasActivas,
   tomarSiguienteSalida,
 } from './repo';
 
@@ -591,6 +592,48 @@ describe('registrarAviso', () => {
     expect(destinos).toEqual(['owner1@ejemplo.com', 'gestor1@ejemplo.com', 'admin1@ejemplo.com']);
   });
 
+  it('proyecto de empresa: el email va a administradores y gestores de la empresa, no a editores ni al dueño', async () => {
+    process.env.RESEND_API_KEY = 're_test';
+    const f = sbFalso(
+      responderAviso((q) => {
+        if (q.tabla === 'projects' && q.op === 'select') return { data: { owner_id: 'owner1', company_id: 'emp1' } };
+        if (q.tabla === 'company_members')
+          return {
+            data: [
+              { user_id: 'editor1', role: 'editor' },
+              { user_id: 'gestor1', role: 'gestor' },
+              { user_id: 'admin1', role: 'administrador' },
+            ],
+          };
+        return undefined;
+      }),
+    );
+    f.getUserById.mockImplementation(async (id: string) => ({ data: { user: { id, email: `${id}@ejemplo.com` } }, error: null }));
+    await registrarAviso(f.sb, conv(), datos, bot(), { name: 'Torre Sol' }, 'https://app.ejemplo.com');
+    await vi.waitFor(() => expect(enviarEmail).toHaveBeenCalledTimes(2));
+    const miembros = f.consultas.find((q) => q.tabla === 'company_members');
+    expect(miembros && tiene(miembros, 'eq', 'company_id', 'emp1')).toBe(true);
+    expect(f.consultas.some((q) => q.tabla === 'project_members')).toBe(false);
+    expect(enviarEmail.mock.calls.map((c) => (c[0] as { to: string }).to)).toEqual(['admin1@ejemplo.com', 'gestor1@ejemplo.com']);
+  });
+
+  it('proyecto de empresa: si falla la lectura del equipo no manda mails (ni al dueño)', async () => {
+    process.env.RESEND_API_KEY = 're_test';
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const f = sbFalso(
+      responderAviso((q) => {
+        if (q.tabla === 'projects' && q.op === 'select') return { data: { owner_id: 'owner1', company_id: 'emp1' } };
+        if (q.tabla === 'company_members') return { error: { message: 'caído' } };
+        return undefined;
+      }),
+    );
+    const r = await registrarAviso(f.sb, conv(), datos, bot(), { name: 'Torre Sol' }, 'https://app.ejemplo.com');
+    expect(r).toBe('avisado');
+    await vi.waitFor(() => expect(err).toHaveBeenCalled());
+    expect(enviarEmail).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
   it('si no se pueden leer los miembros, igual avisa al dueño', async () => {
     process.env.RESEND_API_KEY = 're_test';
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -657,6 +700,50 @@ describe('registrarAviso', () => {
     await expect(
       registrarAviso(f.sb, conv(), datos, bot(), { name: 'Torre Sol' }, 'https://app.ejemplo.com'),
     ).rejects.toThrow(/leads/);
+  });
+});
+
+// ─── botsDeEmpresasActivas ───
+
+describe('botsDeEmpresasActivas', () => {
+  const b1 = bot({ id: 'b1', project_id: 'p1' });
+  const b2 = bot({ id: 'b2', project_id: 'p2' });
+  const b3 = bot({ id: 'b3', project_id: 'p3' });
+  const b4 = bot({ id: 'b4', project_id: 'p4' });
+
+  it('saca los bots de empresas no aprobadas o de proyectos borrados; deja los aprobados y los sin empresa', async () => {
+    const f = sbFalso(() => ({
+      data: [
+        { id: 'p1', company_id: 'e1', companies: { status: 'approved' } },
+        { id: 'p2', company_id: 'e2', companies: { status: 'blocked' } },
+        { id: 'p3', company_id: null, companies: null },
+        // p4 no aparece: proyecto borrado
+      ],
+    }));
+    const r = await botsDeEmpresasActivas(f.sb, [b1, b2, b3, b4]);
+    expect(r.map((b) => b.id)).toEqual(['b1', 'b3']);
+    expect(f.consultas).toHaveLength(1);
+    expect(f.consultas[0].tabla).toBe('projects');
+    expect(tiene(f.consultas[0], 'in', 'id', ['p1', 'p2', 'p3', 'p4'])).toBe(true);
+  });
+
+  it('con una empresa pendiente también apaga el bot', async () => {
+    const f = sbFalso(() => ({ data: [{ id: 'p1', company_id: 'e1', companies: { status: 'pending' } }] }));
+    expect(await botsDeEmpresasActivas(f.sb, [b1])).toEqual([]);
+  });
+
+  it('si la consulta falla devuelve todos los bots y loguea', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const f = sbFalso(() => ({ error: { message: 'timeout' } }));
+    expect(await botsDeEmpresasActivas(f.sb, [b1, b2])).toEqual([b1, b2]);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('sin bots no consulta', async () => {
+    const f = sbFalso();
+    expect(await botsDeEmpresasActivas(f.sb, [])).toEqual([]);
+    expect(f.consultas).toHaveLength(0);
   });
 });
 

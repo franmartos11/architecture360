@@ -4,6 +4,7 @@ import { slugify, ensureUniqueSlug } from '@/lib/slug';
 import { remapParkingSpotFloors } from '@/lib/units';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { serverError } from '@/lib/api-errors';
+import { getMyCompany, mapQuotaError } from '@/lib/company/server';
 
 // Copia completa de un proyecto: edificios → pisos → unidades, más
 // amenidades/vistas aéreas (+ sus hotspots)/puntos de interés. Cada nivel
@@ -25,6 +26,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   const { supabase, user } = access;
 
+  const mine = await getMyCompany();
+  if (!mine?.company) return NextResponse.json({ error: 'Tu cuenta no pertenece a una empresa.' }, { status: 403 });
+  const company = mine.company;
+
   const { data: source, error: sourceError } = await supabase.from('projects').select('*').eq('id', id).maybeSingle();
   if (sourceError) return serverError(sourceError);
   if (!source) return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 });
@@ -38,6 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       slug,
       name,
       owner_id: user.id,
+      company_id: company.id,
       description: source.description,
       tagline: source.tagline,
       section_config: source.section_config,
@@ -67,7 +73,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .select('id, slug, name')
     .single();
 
-  if (createError) return serverError(createError);
+  if (createError) return mapQuotaError(createError, company.maxProjects) ?? serverError(createError);
   const newProjectId = created.id as string;
 
   try {

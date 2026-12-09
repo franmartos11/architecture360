@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { accessGateDecision, isMissingFunctionError, type AccessState } from '@/lib/access-gate';
 import { isAllowedOrigin, corsHeaders } from '@/lib/cors';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { separarIdioma } from '@/lib/i18n/path';
@@ -229,6 +230,52 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = '/admin/login';
     return NextResponse.redirect(url);
+  }
+
+  // Corte por empresa: una cuenta cuya empresa no está aprobada no usa el
+  // panel (solo lo mínimo para pedir acceso), y /admin/plataforma es del admin
+  // global. Las rutas públicas de login no consultan nada.
+  if (user && (isAdminApiRoute || isAdminPageRoute)) {
+    const { data, error } = await supabase.rpc('my_access_state');
+    let state: AccessState;
+    let accessCheckFailed = false;
+    if (error && isMissingFunctionError(error)) {
+      // Red de seguridad mínima, no un modo de funcionamiento: el orden
+      // correcto es correr el SQL de empresas ANTES del deploy. Si la app
+      // salió primero, no se deja a todos afuera del panel.
+      console.error('[proxy] my_access_state no existe: el SQL de empresas NO está aplicado. Se deja pasar.');
+      state = 'approved';
+    } else if (error) {
+      console.error('[proxy] my_access_state falló:', error.message);
+      state = 'none'; // fail-closed
+      accessCheckFailed = true;
+    } else {
+      const s = (data as { state?: string } | null)?.state;
+      state = s === 'approved' || s === 'pending' || s === 'blocked' ? s : 'none';
+    }
+    const decision = accessGateDecision({ pathname, state, email: user.email ?? null });
+    if (decision.kind === 'redirect') {
+      const url = request.nextUrl.clone();
+      url.pathname = decision.to;
+      url.search = '';
+      return NextResponse.redirect(url);
+    }
+    if (decision.kind === 'forbidden' && accessCheckFailed) {
+      // Una caída no es "tu empresa no tiene acceso": que la app lo muestre como error temporal.
+      return withCors(
+        NextResponse.json({ error: 'No pudimos verificar tu acceso. Probá de nuevo en un momento.' }, { status: 503 })
+      );
+    }
+    if (decision.kind === 'forbidden') {
+      return withCors(NextResponse.json({ error: 'Tu empresa todavía no tiene acceso.' }, { status: 403 }));
+    }
+    if (decision.kind === 'not-found') {
+      return withCors(
+        isAdminApiRoute
+          ? NextResponse.json({ error: 'No encontrado' }, { status: 404 })
+          : new NextResponse(null, { status: 404 })
+      );
+    }
   }
 
   return withCors(supabaseResponse);

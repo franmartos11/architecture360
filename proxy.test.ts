@@ -213,3 +213,86 @@ describe('proxy: idioma en la dirección', () => {
     expect(res.headers.get('x-middleware-request-x-atrium-lang')).toBe('en');
   });
 });
+
+describe('proxy: corte de acceso por empresa', () => {
+  // SUPABASE_CONFIGURED se evalúa al cargar el módulo: hay que setear las env
+  // vars y recargar el proxy (con su mock de @supabase/ssr) para entrar a la rama de sesión.
+  const cargar = async (rpc: ReturnType<typeof vi.fn>) => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://x.supabase.co');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://app.plataforma.com');
+    vi.resetModules();
+    const { createServerClient } = await import('@supabase/ssr');
+    vi.mocked(createServerClient).mockReturnValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u1', email: 'a@b.com' } } }) },
+      rpc,
+    } as never);
+    return (await import('./proxy')).proxy;
+  };
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('empresa pending: GET /admin/proyectos redirige 307 a /admin/acceso', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { state: 'pending' }, error: null });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/proyectos', { headers: { host: 'app.plataforma.com' } }));
+    expect(rpc).toHaveBeenCalledWith('my_access_state');
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/admin/acceso');
+  });
+
+  it('API con empresa pending: 403 en JSON', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { state: 'pending' }, error: null });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/api/admin/upload', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Tu empresa todavía no tiene acceso.' });
+  });
+
+  it('función inexistente: deja pasar (orden de deploy)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'no existe' } });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/proyectos', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(200);
+    spy.mockRestore();
+  });
+
+  it('otro error de la RPC en una página: fail-closed (redirige a /admin/acceso)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: 'XX000', message: 'boom' } });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/proyectos', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/admin/acceso');
+    spy.mockRestore();
+  });
+
+  it('otro error de la RPC en la API: 503 (no el 403 de empresa)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: 'XX000', message: 'boom' } });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/api/admin/upload', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'No pudimos verificar tu acceso. Probá de nuevo en un momento.' });
+    spy.mockRestore();
+  });
+
+  it('otro error de la RPC en una API siempre abierta (/api/admin/acceso): pasa', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: 'XX000', message: 'boom' } });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/api/admin/acceso', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(200);
+    spy.mockRestore();
+  });
+
+  it('/admin/plataforma para una cuenta común: 404', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { state: 'approved' }, error: null });
+    const proxyConEnv = await cargar(rpc);
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/plataforma', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(404);
+  });
+});

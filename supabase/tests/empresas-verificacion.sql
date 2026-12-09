@@ -1,0 +1,576 @@
+-- ═══════════════════════════════════════════════════════════════════
+-- Verificación de empresas, rangos y cupo de proyectos
+-- Spec: docs/superpowers/specs/2026-12-09-empresas-y-panel-global-design.md
+--
+-- Cómo correrlo: después de aplicar supabase/schema.sql entero (con el
+-- bloque "Empresas y cupo" del final), pegar la PARTE 1 de este archivo
+-- (hasta el rollback) en Supabase Dashboard → SQL Editor → Run. No hace
+-- falta reemplazar nada: crea sus propias cuentas y empresas de prueba.
+--
+-- Corre todo dentro de begin; … rollback;, así que no deja rastros: las
+-- cuentas ficticias (auth.users), las empresas, los proyectos y el lead de
+-- prueba desaparecen al terminar.
+--
+-- Cada caso imprime un aviso "ok …" o "FALLA …" (raise notice) y sigue con
+-- el próximo. Resultado esperado: el último aviso dice "OK: todas las
+-- verificaciones de empresas pasaron". Si dice "HUBO N FALLA(S)", buscar
+-- los avisos FALLA de arriba.
+--
+-- Para impersonar se usa el rol "authenticated" (o "anon") con
+-- request.jwt.claims, que es lo que leen auth.uid() y auth.jwt(); "reset
+-- role" vuelve a postgres (sin claims: auth.uid() nulo, como el service
+-- role). Un bloqueo de RLS o de los triggers de guarda llega como
+-- insufficient_privilege (42501); los del trigger de cupo como
+-- raise_exception (P0001) con el texto EMPRESA_NO_APROBADA o CUPO_AGOTADO.
+--
+-- La PARTE 2 (al final, comentada) es la prueba de dos "crear proyecto" a
+-- la vez con una sola plaza libre: necesita dos sesiones de verdad, así
+-- que se corre a mano en dos pestañas.
+-- ═══════════════════════════════════════════════════════════════════
+
+-- ═══ PARTE 1 ═══════════════════════════════════════════════════════
+
+begin;
+
+select set_config('t.fallas', '0', true);
+
+-- ─── 0. Como postgres: cuentas, empresas y un borrador ──────────────
+-- Empresa A (aprobada, cupo 2): administrador, gestor y editor.
+-- Empresa P (pendiente, cupo 5): su administrador.
+-- Empresa O (aprobada, cupo 5): una persona de otra empresa.
+-- Una cuenta sin empresa.
+-- A arranca con un proyecto (borrador, con un lead): le queda 1 plaza.
+do $$
+declare
+  v_suffix text := substr(gen_random_uuid()::text, 1, 8);
+  v_company_a uuid;
+  v_company_p uuid;
+  v_company_o uuid;
+  v_project uuid;
+  v_user uuid;
+  v_key text;
+begin
+  foreach v_key in array array['admin_a', 'gestor_a', 'editor_a', 'admin_p', 'admin_o', 'sin_empresa'] loop
+    v_user := gen_random_uuid();
+    insert into auth.users (id, email, aud, role)
+    values (v_user, 'verif-' || replace(v_key, '_', '-') || '-' || v_suffix || '@example.invalid', 'authenticated', 'authenticated');
+    perform set_config('t.' || v_key, v_user::text, true);
+  end loop;
+
+  insert into companies (name, status, max_projects, approved_at)
+  values ('Verificación A ' || v_suffix, 'approved', 2, now()) returning id into v_company_a;
+  insert into companies (name, status, max_projects)
+  values ('Verificación P ' || v_suffix, 'pending', 5) returning id into v_company_p;
+  insert into companies (name, status, max_projects, approved_at)
+  values ('Verificación O ' || v_suffix, 'approved', 5, now()) returning id into v_company_o;
+
+  insert into company_members (company_id, user_id, role) values
+    (v_company_a, current_setting('t.admin_a')::uuid, 'administrador'),
+    (v_company_a, current_setting('t.gestor_a')::uuid, 'gestor'),
+    (v_company_a, current_setting('t.editor_a')::uuid, 'editor'),
+    (v_company_p, current_setting('t.admin_p')::uuid, 'administrador'),
+    (v_company_o, current_setting('t.admin_o')::uuid, 'administrador');
+
+  -- Sin sesión (como el service role): el trigger de cupo igual corre.
+  insert into projects (slug, name, owner_id, company_id, show_in_portfolio, published)
+  values ('verificacion-empresas-' || v_suffix, 'Verificación de empresas', current_setting('t.admin_a')::uuid, v_company_a, false, false)
+  returning id into v_project;
+
+  insert into leads (project_id, name, email, message)
+  values (v_project, 'Lead de prueba', 'lead@example.com', 'Verificación de empresas');
+
+  perform set_config('t.company_a', v_company_a::text, true);
+  perform set_config('t.company_p', v_company_p::text, true);
+  perform set_config('t.company_o', v_company_o::text, true);
+  perform set_config('t.project', v_project::text, true);
+  perform set_config('t.suffix', v_suffix, true);
+end $$;
+
+-- ─── Estado de acceso (lo que lee el proxy) ─────────────────────────
+set local role authenticated;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_state jsonb := my_access_state();
+begin
+  if v_state ->> 'state' = 'approved' and v_state ->> 'role' = 'administrador'
+     and v_state ->> 'company_id' = current_setting('t.company_a') then
+    raise notice 'ok    acceso: el administrador de A está "approved"';
+  else
+    raise notice 'FALLA acceso: el administrador de A debería estar approved y devuelve %', v_state;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_p'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_state jsonb := my_access_state();
+begin
+  if v_state ->> 'state' = 'pending' then
+    raise notice 'ok    acceso: el administrador de P está "pending"';
+  else
+    raise notice 'FALLA acceso: el administrador de P debería estar pending y devuelve %', v_state;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.sin_empresa'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_state jsonb := my_access_state();
+begin
+  if v_state = '{"state": "none", "company_id": null, "role": null}'::jsonb then
+    raise notice 'ok    acceso: una cuenta sin empresa está "none"';
+  else
+    raise notice 'FALLA acceso: una cuenta sin empresa debería estar none y devuelve %', v_state;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (d) Un editor no crea proyectos (con plaza libre) ──────────────
+-- Hay 1 plaza libre en A, así que el rechazo es de RLS (42501) y no del
+-- cupo. Lo mismo para el gestor.
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.editor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-editor-' || current_setting('t.suffix'), 'Del editor', current_setting('t.editor_a')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (d) un editor no puede crear proyectos';
+  else
+    raise notice 'FALLA (d) un editor creando un proyecto: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.gestor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-gestor-' || current_setting('t.suffix'), 'Del gestor', current_setting('t.gestor_a')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (d) un gestor tampoco puede crear proyectos';
+  else
+    raise notice 'FALLA (d) un gestor creando un proyecto: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (a) El administrador crea con plaza libre ──────────────────────
+-- Sin company_id (como la app): el trigger lo completa. Con returning,
+-- como hace la app (.insert().select()): la fila nueva tiene que pasar
+-- también la política de lectura.
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_id uuid;
+  v_company uuid;
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-admin-' || current_setting('t.suffix'), 'Del administrador', current_setting('t.admin_a')::uuid, false)
+    returning id, company_id into v_id, v_company;
+    v_resultado := 'entró';
+  exception
+    when others then v_resultado := 'error: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'entró' and v_company = current_setting('t.company_a')::uuid then
+    raise notice 'ok    (a) el administrador de una empresa aprobada crea un proyecto con cupo libre (queda en su empresa)';
+  else
+    raise notice 'FALLA (a) el administrador creando con cupo libre: % (company_id %)', v_resultado, v_company;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (b) Con el cupo lleno: CUPO_AGOTADO ────────────────────────────
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-sin-cupo-' || current_setting('t.suffix'), 'Sin cupo', current_setting('t.admin_a')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when raise_exception then v_resultado := sqlerrm;
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'CUPO_AGOTADO' then
+    raise notice 'ok    (b) con el cupo lleno el insert falla con CUPO_AGOTADO';
+  else
+    raise notice 'FALLA (b) con el cupo lleno: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (c) Empresa pendiente: EMPRESA_NO_APROBADA ─────────────────────
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_p'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-pendiente-' || current_setting('t.suffix'), 'Pendiente', current_setting('t.admin_p')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when raise_exception then v_resultado := sqlerrm;
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'EMPRESA_NO_APROBADA' then
+    raise notice 'ok    (c) con la empresa pendiente el insert falla con EMPRESA_NO_APROBADA';
+  else
+    raise notice 'FALLA (c) con la empresa pendiente: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Una cuenta sin empresa tampoco crea.
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.sin_empresa'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-sin-empresa-' || current_setting('t.suffix'), 'Sin empresa', current_setting('t.sin_empresa')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when raise_exception then v_resultado := sqlerrm;
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'EMPRESA_NO_APROBADA' then
+    raise notice 'ok    (c) una cuenta sin empresa no crea proyectos (EMPRESA_NO_APROBADA)';
+  else
+    raise notice 'FALLA (c) una cuenta sin empresa creando un proyecto: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (e) Leads: el gestor los ve, el editor no ──────────────────────
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.gestor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from leads where project_id = current_setting('t.project')::uuid;
+  if v_count = 1 then
+    raise notice 'ok    (e) el gestor ve el lead del proyecto';
+  else
+    raise notice 'FALLA (e) el gestor debería ver 1 lead y ve %', v_count;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.editor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_count int;
+  v_project int;
+begin
+  select count(*) into v_count from leads where project_id = current_setting('t.project')::uuid;
+  -- Control: el editor sí ve el borrador (si no lo viera, el 0 de leads no probaría nada).
+  select count(*) into v_project from projects where id = current_setting('t.project')::uuid;
+  if v_count = 0 and v_project = 1 then
+    raise notice 'ok    (e) el editor ve el borrador pero no los leads';
+  else
+    raise notice 'FALLA (e) el editor ve % lead(s) y % proyecto(s) (esperado 0 y 1)', v_count, v_project;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (g) show_in_portfolio: el editor no, el administrador sí ───────
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    update projects set show_in_portfolio = true where id = current_setting('t.project')::uuid;
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (g) un editor no cambia show_in_portfolio';
+  else
+    raise notice 'FALLA (g) un editor cambiando show_in_portfolio: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Nadie (ni el editor ni el administrador) pasa un proyecto a otra empresa.
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    update projects set company_id = current_setting('t.company_o')::uuid where id = current_setting('t.project')::uuid;
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (g) un editor no pasa el proyecto a otra empresa';
+  else
+    raise notice 'FALLA (g) un editor cambiando company_id: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rows int;
+  v_resultado text;
+begin
+  begin
+    update projects set show_in_portfolio = true where id = current_setting('t.project')::uuid;
+    get diagnostics v_rows = row_count;
+    v_resultado := v_rows || ' fila(s)';
+  exception
+    when others then v_resultado := 'error: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = '1 fila(s)' then
+    raise notice 'ok    (g) el administrador cambia show_in_portfolio';
+  else
+    raise notice 'FALLA (g) el administrador cambiando show_in_portfolio: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  begin
+    update projects set company_id = current_setting('t.company_o')::uuid where id = current_setting('t.project')::uuid;
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (g) el administrador tampoco pasa el proyecto a otra empresa';
+  else
+    raise notice 'FALLA (g) el administrador cambiando company_id: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (h) Alguien de otra empresa no lee el borrador ─────────────────
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_o'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_count int;
+  v_rank int;
+  v_leads int;
+  v_resultado text;
+begin
+  select count(*) into v_count from projects where id = current_setting('t.project')::uuid;
+  select count(*) into v_leads from leads where project_id = current_setting('t.project')::uuid;
+  v_rank := project_role_rank(current_setting('t.project')::uuid);
+  if v_count = 0 and v_leads = 0 and v_rank = 0 then
+    raise notice 'ok    (h) el administrador de otra empresa no ve el borrador ni sus leads (rango 0)';
+  else
+    raise notice 'FALLA (h) otra empresa ve % proyecto(s), % lead(s), rango %', v_count, v_leads, v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  -- Tampoco crea un proyecto a nombre de la empresa A.
+  begin
+    insert into projects (slug, name, owner_id, company_id, published)
+    values ('verificacion-ajena-' || current_setting('t.suffix'), 'Ajena', current_setting('t.admin_o')::uuid, current_setting('t.company_a')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (h) nadie crea proyectos en una empresa ajena';
+  else
+    raise notice 'FALLA (h) creando un proyecto en una empresa ajena: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── (f) Empresa bloqueada: rango 0, el sitio publicado sigue ───────
+reset role;
+select set_config('request.jwt.claims', '', true);
+update companies set status = 'blocked' where id = current_setting('t.company_a')::uuid;
+update projects set published = true where id = current_setting('t.project')::uuid;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rank int := project_role_rank(current_setting('t.project')::uuid);
+  v_leads int;
+  v_state text := my_access_state() ->> 'state';
+  v_rows int;
+  v_resultado text;
+begin
+  select count(*) into v_leads from leads where project_id = current_setting('t.project')::uuid;
+  if v_rank = 0 and v_leads = 0 and v_state = 'blocked' then
+    raise notice 'ok    (f) con la empresa bloqueada el administrador tiene rango 0 (y no ve los leads)';
+  else
+    raise notice 'FALLA (f) empresa bloqueada: rango %, % lead(s), estado %', v_rank, v_leads, v_state;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  begin
+    update projects set name = 'Bloqueada' where id = current_setting('t.project')::uuid;
+    get diagnostics v_rows = row_count;
+    v_resultado := v_rows || ' fila(s)';
+  exception
+    when insufficient_privilege then v_resultado := '0 fila(s)';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = '0 fila(s)' then
+    raise notice 'ok    (f) con la empresa bloqueada no se edita el proyecto';
+  else
+    raise notice 'FALLA (f) editando con la empresa bloqueada: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.gestor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rank int := project_role_rank(current_setting('t.project')::uuid);
+begin
+  if v_rank = 0 then
+    raise notice 'ok    (f) con la empresa bloqueada el gestor tiene rango 0';
+  else
+    raise notice 'FALLA (f) empresa bloqueada: el gestor tiene rango %', v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- El sitio publicado sigue: anon lo lee aunque la empresa esté bloqueada.
+set local role anon;
+select set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
+do $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from projects where id = current_setting('t.project')::uuid;
+  if v_count = 1 then
+    raise notice 'ok    (f) el sitio publicado de una empresa bloqueada se sigue viendo';
+  else
+    raise notice 'FALLA (f) anon ve % fila(s) del proyecto publicado de una empresa bloqueada', v_count;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- ─── Resultado ──────────────────────────────────────────────────────
+reset role;
+select set_config('request.jwt.claims', '', true);
+
+do $$
+begin
+  if current_setting('t.fallas')::int = 0 then
+    raise notice 'OK: todas las verificaciones de empresas pasaron';
+  else
+    raise notice 'HUBO % FALLA(S): ver los avisos FALLA de arriba', current_setting('t.fallas');
+  end if;
+end $$;
+
+rollback;
+
+-- ═══ PARTE 2: dos "crear proyecto" a la vez con una sola plaza ═════
+-- El trigger de cupo bloquea la fila de la empresa (select … for update):
+-- la segunda creación tiene que ESPERAR a que la primera termine y recién
+-- ahí fallar con CUPO_AGOTADO. Necesita dos sesiones a la vez, así que
+-- deja datos de prueba confirmados entre pasos (el paso 4 los borra).
+--
+-- El SQL Editor de Supabase no mantiene una transacción abierta entre una
+-- corrida y la siguiente: por eso la pestaña 1 mantiene el lock con un
+-- pg_sleep(20) dentro de la misma corrida. Con psql en dos terminales es
+-- lo mismo.
+--
+-- Paso 1 (cualquier pestaña): crear la cuenta y la empresa con 1 plaza.
+-- Copia el id que devuelve el select y reemplazá USER_ID en los pasos 2,
+-- 3 y 4.
+/*
+with u as (
+  insert into auth.users (id, email, aud, role)
+  values (gen_random_uuid(), 'verif-concurrencia-' || substr(gen_random_uuid()::text, 1, 8) || '@example.invalid', 'authenticated', 'authenticated')
+  returning id
+), c as (
+  insert into companies (name, status, max_projects, approved_at)
+  values ('Verificación concurrencia', 'approved', 1, now())
+  returning id
+)
+insert into company_members (company_id, user_id, role)
+select c.id, u.id, 'administrador' from c, u
+returning user_id;
+*/
+--
+-- Paso 2 (pestaña 1): crea el proyecto que ocupa la plaza y mantiene la
+-- transacción abierta 20 segundos antes de confirmar.
+/*
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"USER_ID","role":"authenticated"}', true);
+insert into projects (slug, name, owner_id, published)
+values ('verif-concurrencia-1-' || substr(gen_random_uuid()::text, 1, 8), 'Concurrencia 1', 'USER_ID', false);
+select pg_sleep(20);
+commit;
+*/
+--
+-- Paso 3 (pestaña 2, DENTRO de esos 20 segundos): el segundo insert se
+-- queda esperando el lock. Resultado esperado: el aviso "ok (i) …", con
+-- una espera de varios segundos (lo que le faltaba a la pestaña 1).
+-- Si dice "FALLA (i) … entró", el cupo se puede saltear con dos pedidos a
+-- la vez. Si la espera es ~0 s, se corrió fuera de los 20 segundos:
+-- repetir desde el paso 4 y el 1.
+/*
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"USER_ID","role":"authenticated"}', true);
+do $$
+declare
+  v_inicio timestamptz := clock_timestamp();
+  v_resultado text;
+begin
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verif-concurrencia-2-' || substr(gen_random_uuid()::text, 1, 8), 'Concurrencia 2', 'USER_ID', false);
+    v_resultado := 'entró';
+  exception
+    when raise_exception then v_resultado := sqlerrm;
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'CUPO_AGOTADO' then
+    raise notice 'ok    (i) la segunda creación esperó % y falló con CUPO_AGOTADO', clock_timestamp() - v_inicio;
+  else
+    raise notice 'FALLA (i) la segunda creación (esperó %): %', clock_timestamp() - v_inicio, v_resultado;
+  end if;
+end $$;
+rollback;
+*/
+--
+-- Paso 4 (cualquier pestaña): borrar lo que dejaron los pasos 1 y 2.
+/*
+begin;
+delete from projects where company_id = (select company_id from company_members where user_id = 'USER_ID');
+delete from companies where id = (select company_id from company_members where user_id = 'USER_ID');
+delete from auth.users where id = 'USER_ID';
+commit;
+*/
