@@ -2,30 +2,51 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 
-// Marzipano de mentira: alcanza con poder mover la cámara y disparar
-// 'viewChange' como lo hace el visor real.
+// Marzipano de mentira: alcanza con poder mover la cámara, disparar
+// 'viewChange' como lo hace el visor real y decidir cuándo "llega" cada
+// panorámica (fijar el nivel la carga; con autoLoad, enseguida).
+type FakeScene = {
+  pins: number;
+  loaded: boolean;
+  shown: number;
+  levels: unknown;
+  urlFor: (tile: { z: number }) => { url: string };
+  onLoad: Array<() => void>;
+};
 const pano = vi.hoisted(() => ({
   yaw: 0,
   /** Visores creados y no destruidos. */
   live: 0,
   viewChange: [] as Array<() => void>,
-  scenes: [] as Array<{ pinned: boolean; levels: unknown; urlFor: (tile: { z: number }) => { url: string } }>,
+  scenes: [] as FakeScene[],
   hotspots: [] as HTMLElement[],
+  autoLoad: true,
+  load(scene: FakeScene) {
+    scene.loaded = true;
+    scene.onLoad.slice().forEach(l => l());
+  },
 }));
 vi.mock('marzipano', () => {
   class Viewer {
     constructor() { pano.live += 1; }
     addEventListener(event: string, listener: () => void) { if (event === 'viewChange') pano.viewChange.push(listener); }
     removeEventListener() {}
-    createScene(opts: { pinFirstLevel: boolean; geometry: { levels: unknown }; source: { fn: (tile: { z: number }) => { url: string } } }) {
-      const entry = { pinned: !!opts.pinFirstLevel, levels: opts.geometry.levels, urlFor: opts.source.fn };
+    createScene(opts: { pinFirstLevel?: boolean; geometry: { levels: unknown }; source: { fn: (tile: { z: number }) => { url: string } } }) {
+      const entry: FakeScene = { pins: opts.pinFirstLevel ? 1 : 0, loaded: false, shown: 0, levels: opts.geometry.levels, urlFor: opts.source.fn, onLoad: [] };
       pano.scenes.push(entry);
       return {
-        switchTo: () => pano.viewChange.forEach(l => l()),
+        switchTo: () => { entry.shown += 1; pano.viewChange.forEach(l => l()); },
         hotspotContainer: () => ({ createHotspot(el: HTMLElement) { pano.hotspots.push(el); } }),
+        view: () => ({ yaw: () => 0, pitch: () => 0, setParameters() {} }),
         layer: () => ({
-          pinFirstLevel() { if (entry.pinned) throw new Error('ya fijada'); entry.pinned = true; },
-          unpinFirstLevel() { if (!entry.pinned) throw new Error('no fijada'); entry.pinned = false; },
+          pinFirstLevel() { entry.pins += 1; if (pano.autoLoad) pano.load(entry); },
+          unpinFirstLevel() { if (!entry.pins) throw new Error('no fijada'); entry.pins -= 1; },
+          geometry: () => ({ levelList: [{}], levelTiles: () => [{}] }),
+          textureStore: () => ({
+            query: () => ({ hasTexture: entry.loaded }),
+            addEventListener(event: string, l: () => void) { if (event === 'textureLoad') entry.onLoad.push(l); },
+            removeEventListener(event: string, l: () => void) { if (event === 'textureLoad') entry.onLoad = entry.onLoad.filter(x => x !== l); },
+          }),
         }),
       };
     }
@@ -59,6 +80,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
     pano.viewChange = [];
     pano.scenes = [];
     pano.hotspots = [];
+    pano.autoLoad = true;
   });
 
   it('el indicador de sol se mueve cuando cambia la vista (sin bucle por frame)', async () => {
@@ -88,21 +110,25 @@ describe('VirtualTour: seguimiento de la cámara', () => {
     expect(pano.live).toBe(0);
   });
 
-  it('pins only scenes that have a preview', async () => {
+  it('only the full panorama, even when there is a preview: the 1024 px one looked pixelated in 360', async () => {
     const tour = {
       initialNodeId: 'a',
-      nodes: [
-        { id: 'a', name: 'A', imageUrl: 'https://a.com/a.jpg', previewUrl: 'https://a.com/a-preview.jpg' },
-        { id: 'b', name: 'B', imageUrl: 'https://a.com/b.jpg' },
-      ],
+      nodes: [{ id: 'a', name: 'A', imageUrl: 'https://a.com/a.jpg', previewUrl: 'https://a.com/a-preview.jpg' }],
     };
     render(<VirtualTour tourData={tour} />);
-    await waitFor(() => expect(pano.scenes).toHaveLength(2));
-    expect(pano.scenes.map(s => s.pinned)).toEqual([true, false]);
-    expect(pano.scenes[0].levels).toEqual([{ width: 1024, fallbackOnly: true }, { width: 4096 }]);
-    expect(pano.scenes[0].urlFor({ z: 0 }).url).toBe('https://a.com/a-preview.jpg');
-    expect(pano.scenes[0].urlFor({ z: 1 }).url).toBe('https://a.com/a.jpg');
-    expect(pano.scenes[1].levels).toEqual([{ width: 4096 }]);
+    await waitFor(() => expect(pano.scenes).toHaveLength(1));
+    expect(pano.scenes[0].levels).toEqual([{ width: 4096 }]);
+    expect(pano.scenes[0].urlFor({ z: 0 }).url).toBe('https://a.com/a.jpg');
+  });
+
+  it('the loading veil stays until the first panorama is sharp', async () => {
+    pano.autoLoad = false;
+    render(<VirtualTour imageUrl="https://a.com/p.jpg" />);
+    await waitFor(() => expect(pano.scenes).toHaveLength(1));
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.getByText('Cargando 360°...')).toBeTruthy();
+    act(() => pano.load(pano.scenes[0]));
+    await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
   });
 
   it('calls onNodeChange with the initial node', async () => {
@@ -113,18 +139,6 @@ describe('VirtualTour: seguimiento de la cámara', () => {
   });
 
   describe('controlado por el recorrido del proyecto', () => {
-    it('warmNodeIds: only those previews load now, and the ones left behind are let go', async () => {
-      const tour = {
-        initialNodeId: 'a',
-        nodes: ['a', 'b', 'c'].map(id => ({ id, name: id, imageUrl: `${id}.jpg`, previewUrl: `${id}-p.jpg` })),
-      };
-      const { rerender } = render(<VirtualTour tourData={tour} hideNodeNav warmNodeIds={['a', 'b']} />);
-      await waitFor(() => expect(pano.scenes.map(s => s.pinned)).toEqual([true, true, false]));
-      rerender(<VirtualTour tourData={tour} hideNodeNav warmNodeIds={['b', 'c']} />);
-      await waitFor(() => expect(pano.scenes.map(s => s.pinned)).toEqual([false, true, true]));
-      expect(pano.live).toBe(1);
-    });
-
     const tour = {
       initialNodeId: 'a',
       nodes: [
@@ -141,6 +155,40 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       act(() => controlRef.current!.goTo('b'));
       await waitFor(() => expect(onNodeChange).toHaveBeenLastCalledWith('b'));
       expect(pano.live).toBe(1);
+    });
+
+    it('changing scene waits for the sharp panorama: the current one stays until it arrives', async () => {
+      const onNodeChange = vi.fn();
+      const controlRef = { current: null as { goTo: (id: string) => void } | null };
+      render(<VirtualTour tourData={tour} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
+      await waitFor(() => expect(controlRef.current).not.toBeNull());
+      pano.autoLoad = false;
+      act(() => controlRef.current!.goTo('b'));
+      await new Promise(r => setTimeout(r, 20));
+      expect(pano.scenes[1].shown).toBe(0);
+      expect(pano.scenes[1].pins).toBe(1);
+      expect(onNodeChange).toHaveBeenLastCalledWith('a');
+      act(() => pano.load(pano.scenes[1]));
+      await waitFor(() => expect(pano.scenes[1].shown).toBe(1));
+      await waitFor(() => expect(onNodeChange).toHaveBeenLastCalledWith('b'));
+    });
+
+    it('if it takes a while, it says it is loading; a newer request wins over the pending one', async () => {
+      const three = { initialNodeId: 'a', nodes: ['a', 'b', 'c'].map(id => ({ id, name: id, imageUrl: `${id}.jpg` })) };
+      const controlRef = { current: null as { goTo: (id: string) => void } | null };
+      render(<VirtualTour tourData={three} hideNodeNav controlRef={controlRef} />);
+      await waitFor(() => expect(controlRef.current).not.toBeNull());
+      pano.autoLoad = false;
+      act(() => controlRef.current!.goTo('b'));
+      expect(await screen.findByText('Cargando 360°...')).toBeTruthy();
+      act(() => controlRef.current!.goTo('c'));
+      expect(pano.scenes[1].pins).toBe(0);
+      act(() => pano.load(pano.scenes[1]));
+      await new Promise(r => setTimeout(r, 20));
+      expect(pano.scenes[1].shown).toBe(0);
+      act(() => pano.load(pano.scenes[2]));
+      await waitFor(() => expect(pano.scenes[2].shown).toBe(1));
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
     });
 
     it('pill hotspots show the destination (or the label the admin wrote)', async () => {
@@ -184,14 +232,14 @@ describe('VirtualTour: seguimiento de la cámara', () => {
 
     it('‹ › step through the scenes in order and wrap around', async () => {
       render(<VirtualTour tourData={three} />);
-      const next = await screen.findByRole('button', { name: 'Siguiente: B' });
-      fireEvent.click(next);
-      expect(current()).toBe('B');
+      // Cada cambio entra cuando la panorámica está lista (acá, enseguida).
+      fireEvent.click(await screen.findByRole('button', { name: 'Siguiente: B' }));
+      await waitFor(() => expect(current()).toBe('B'));
       fireEvent.click(screen.getByRole('button', { name: 'Siguiente: C' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente: A' }));
-      expect(current()).toBe('A');
+      fireEvent.click(await screen.findByRole('button', { name: 'Siguiente: A' }));
+      await waitFor(() => expect(current()).toBe('A'));
       fireEvent.click(screen.getByRole('button', { name: 'Anterior: C' }));
-      expect(current()).toBe('C');
+      await waitFor(() => expect(current()).toBe('C'));
     });
   });
 });

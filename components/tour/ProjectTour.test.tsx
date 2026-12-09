@@ -17,7 +17,6 @@ vi.mock('next/dynamic', () => ({
     onNodeChange?: (id: string) => void;
     hideNodeNav?: boolean;
     hotspotStyle?: string;
-    warmNodeIds?: string[];
     miniMapVariant?: string;
     controlRef?: { current: { goTo: (id: string) => void } | null };
   }) {
@@ -35,7 +34,6 @@ vi.mock('next/dynamic', () => ({
       <div
         data-testid="vt"
         data-current={current}
-        data-warm={props.warmNodeIds?.join(',')}
         data-hide={String(!!props.hideNodeNav)}
         data-hotspots={props.hotspotStyle ?? ''}
         data-minimap={props.miniMapVariant ?? ''}
@@ -160,18 +158,16 @@ describe('ProjectTour', () => {
     expect(within(bar()).getByTestId('tour-progress').style.width).toBe('50%');
   });
 
-  it('one viewer for the whole tour: changing chapter does not rebuild it, only the current chapter and its neighbors are warm', async () => {
+  it('one viewer for the whole tour: changing chapter does not rebuild it', async () => {
     fake.mounts = 0;
     mount();
     await flush();
-    expect(screen.getByTestId('vt').dataset.warm).toBe('espacios-comunes::c-1,espacios-comunes::c-2,amenities-torre-a::am-1');
     fireEvent.click(center());
     fireEvent.click(within(sheet()).getByRole('button', { name: /^Torre A/ }));
     fireEvent.click(within(sheet()).getByRole('button', { name: /^Cocina/ }));
     await flush();
     expect(at()).toBe('studio::s-3');
     expect(window.location.search).toContain('capitulo=studio');
-    expect(screen.getByTestId('vt').dataset.warm).toBe('amenities-torre-a::am-1,studio::s-1,studio::s-2,studio::s-3');
     expect(fake.mounts).toBe(1);
   });
 
@@ -518,23 +514,14 @@ describe('ProjectTour', () => {
     });
   });
 
-  it('preloads previews of all chapters after 1500 ms', async () => {
+  it('does not preload the 1024 px previews anymore (the viewer no longer shows them)', async () => {
     vi.useFakeTimers();
     const srcs: string[] = [];
     const RealImage = window.Image;
-    vi.stubGlobal('Image', class { set src(v: string) { srcs.push(v); } decoding = ''; });
+    vi.stubGlobal('Image', class { set src(v: string) { srcs.push(v); } decoding = ''; crossOrigin = ''; });
     mount();
-    await act(async () => { vi.advanceTimersByTime(1400); });
+    await act(async () => { vi.advanceTimersByTime(5000); });
     expect(srcs.filter(s => s.includes('preview'))).toHaveLength(0);
-    await act(async () => { vi.advanceTimersByTime(200); });
-    expect(srcs.filter(s => s.includes('preview')).sort()).toEqual([
-      'https://a.com/am-1-preview.jpg',
-      'https://a.com/c-1-preview.jpg',
-      'https://a.com/c-2-preview.jpg',
-      'https://a.com/s-1-preview.jpg',
-      'https://a.com/s-2-preview.jpg',
-      'https://a.com/s-3-preview.jpg',
-    ]);
     vi.stubGlobal('Image', RealImage);
     vi.unstubAllGlobals();
   });

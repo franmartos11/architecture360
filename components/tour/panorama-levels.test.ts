@@ -3,21 +3,10 @@ import { panoramaLevels, neighborImageUrls } from './panorama-levels';
 import type { TourData } from '@/types';
 
 describe('panoramaLevels', () => {
-  it('with a preview: two levels, preview first and pinned', () => {
-    const l = panoramaLevels({ imageUrl: 'full.jpg', previewUrl: 'small.jpg' });
-    // La liviana es solo respaldo: Marzipano nunca la elige como nivel a
-    // mostrar (si no, en visores bajos a dpr 1 la completa no se pide nunca).
-    expect(l.levels).toEqual([{ width: 1024, fallbackOnly: true }, { width: 4096 }]);
-    expect(l.urlFor(0)).toBe('small.jpg');
-    expect(l.urlFor(1)).toBe('full.jpg');
-    expect(l.pin).toBe(true);
-  });
-
-  it('without a preview: one level, not pinned', () => {
-    const l = panoramaLevels({ imageUrl: 'full.jpg' });
+  it('one level with the full panorama, even when there is a preview (it looked pixelated in 360)', () => {
+    const l = panoramaLevels({ imageUrl: 'full.jpg', previewUrl: 'small.jpg' } as { imageUrl: string });
     expect(l.levels).toEqual([{ width: 4096 }]);
     expect(l.urlFor(0)).toBe('full.jpg');
-    expect(l.pin).toBe(false);
   });
 });
 

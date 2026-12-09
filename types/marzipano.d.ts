@@ -76,6 +76,22 @@ declare module 'marzipano' {
   export class Layer {
     pinFirstLevel(): void;
     unpinFirstLevel(): void;
+    textureStore(): TextureStore;
+    geometry(): Geometry;
+  }
+
+  // opaque tile
+  type Tile = object;
+
+  export interface Geometry {
+    levelList: object[];
+    levelTiles(level: object): Tile[];
+  }
+
+  export interface TextureStore {
+    query(tile: Tile): { hasTexture: boolean };
+    addEventListener(event: 'textureLoad' | 'textureError', listener: () => void): void;
+    removeEventListener(event: 'textureLoad' | 'textureError', listener: () => void): void;
   }
 
   // opaque movement token passed to Viewer#setIdleMovement / #startMovement

@@ -5,7 +5,8 @@ import type { TourData } from '@/types';
 import { buildTourSteps, type MiniMapModel } from '@/lib/tour-minimap';
 import { panoramaLevels, neighborImageUrls } from './panorama-levels';
 import TourStepper from './TourStepper';
-import TourLoading from './TourLoading';
+import TourLoading, { TourLoadingPill } from './TourLoading';
+import { whenSceneReady } from './scene-ready';
 import { isFileName } from '@/lib/project-tour';
 import TourMiniMap from './TourMiniMap';
 import type { Scene, Viewer } from 'marzipano';
@@ -46,12 +47,6 @@ interface VirtualTourProps {
   miniMapVariant?: 'card' | 'glass';
   /** 'pill': flecha y destino en una sola píldora blanca (recorrido del proyecto). */
   hotspotStyle?: 'classic' | 'pill';
-  /**
-   * Escenas cuya liviana se carga ya (y queda fijada). Sin esto, todas. El
-   * recorrido del proyecto lleva todos los capítulos en un solo visor y fija
-   * solo el capítulo actual y sus vecinos; las demás se cargan al llegar.
-   */
-  warmNodeIds?: string[];
 }
 
 export interface TourControl {
@@ -62,7 +57,14 @@ const CHROME_GAP = 12;
 
 const NOTE_HIDE_MS = 5000;
 
-export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen, onNodeChange, controlRef, chromeBottom, chromeLeft, chromeRight, miniMapVariant = 'card', hotspotStyle = 'classic', warmNodeIds }: VirtualTourProps) {
+/** Fundido entre escenas. */
+const SCENE_FADE_MS = 1000;
+/** Si la escena nueva tarda más que esto, aparece el aviso de carga (menos, sería un parpadeo). */
+const SCENE_LOADING_HINT_MS = 300;
+/** La panorámica se suelta cuando la escena ya se dibujó: soltarla antes la descartaría. */
+const RELEASE_MARGIN_MS = 500;
+
+export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen, onNodeChange, controlRef, chromeBottom, chromeLeft, chromeRight, miniMapVariant = 'card', hotspotStyle = 'classic' }: VirtualTourProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<ReturnType<typeof Object> | null>(null);
   const scenesRef = useRef<Record<string, Scene>>({});
@@ -99,15 +101,49 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
   // dice que la vista cambió, en vez de leerla en cada frame.
   const yawListenersRef = useRef(new Set<(yaw: number) => void>());
 
-  // Livianas fijadas a mano (las que tienen y están "tibias"); el visor,
-  // además, fija por su cuenta la de la escena que se está mostrando.
-  const pinnableRef = useRef(new Set<string>());
-  const pinnedRef = useRef(new Set<string>());
-  const warmRef = useRef(warmNodeIds);
-  useEffect(() => { warmRef.current = warmNodeIds; });
+  // Cambio de escena: la nueva entra (con el fundido) recién cuando su
+  // panorámica nítida está lista (ver scene-ready); mientras, queda la
+  // actual y, si tarda, el aviso de carga. Si se pide otra antes, gana la
+  // última.
+  const navRef = useRef<{ token: number; release: (() => void) | null; hint: ReturnType<typeof setTimeout> | null }>({ token: 0, release: null, hint: null });
+  const [sceneLoading, setSceneLoading] = useState(false);
+
+  const cancelPendingScene = useCallback(() => {
+    const nav = navRef.current;
+    nav.token += 1;
+    nav.release?.();
+    nav.release = null;
+    if (nav.hint) clearTimeout(nav.hint);
+    nav.hint = null;
+    setSceneLoading(false);
+  }, []);
+
+  const showScene = useCallback((nodeId: string, onShown?: (scene: Scene) => void) => {
+    const scene = scenesRef.current[nodeId];
+    if (!scene) return;
+    cancelPendingScene();
+    const nav = navRef.current;
+    const token = nav.token;
+    const { ready, release } = whenSceneReady(scene);
+    nav.release = release;
+    nav.hint = setTimeout(() => setSceneLoading(true), SCENE_LOADING_HINT_MS);
+    void ready.then(() => {
+      if (nav.token !== token) return; // se pidió otra, o se desmontó
+      if (nav.hint) clearTimeout(nav.hint);
+      nav.hint = null;
+      nav.release = null;
+      setSceneLoading(false);
+      scene.switchTo({ transitionDuration: SCENE_FADE_MS });
+      onShown?.(scene);
+      setCurrentNodeId(nodeId);
+      setTimeout(release, SCENE_FADE_MS + RELEASE_MARGIN_MS);
+    });
+  }, [cancelPendingScene]);
 
   useEffect(() => {
     let viewer: Viewer | null = null;
+    // Siempre el mismo objeto (no se reasigna): la limpieza lo usa abajo.
+    const nav = navRef.current;
     // Si se desmonta (o cambian las props) mientras Marzipano todavía se está
     // cargando, este montaje no crea su visor: si no, quedaría uno huérfano
     // debajo del nuevo, con sus flechas duplicadas y bajando imágenes.
@@ -133,32 +169,21 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           yawListenersRef.current.forEach(listener => listener(yaw));
         });
 
-        // Una geometría y una fuente por escena: con versión liviana son dos
-        // niveles y se fija solo la liviana (ver panorama-levels).
-        const sceneParts = (node: { imageUrl: string; previewUrl?: string }) => {
+        // Una geometría y una fuente por escena: un solo nivel, la
+        // panorámica completa (ver panorama-levels).
+        const sceneParts = (node: { imageUrl: string }) => {
           const l = panoramaLevels(node);
           return {
             source: new Marzipano.ImageUrlSource(tile => ({ url: l.urlFor(tile.z) })),
             geometry: new Marzipano.EquirectGeometry(l.levels),
-            pinFirstLevel: l.pin,
           };
-        };
-        const warm = warmRef.current ? new Set(warmRef.current) : null;
-        pinnableRef.current = new Set();
-        pinnedRef.current = new Set();
-        /** Escena del recorrido: la liviana se fija ya solo si está tibia. */
-        const nodeSceneParts = (node: { id: string; imageUrl: string; previewUrl?: string }) => {
-          const parts = sceneParts(node);
-          if (parts.pinFirstLevel) pinnableRef.current.add(node.id);
-          const pin = parts.pinFirstLevel && (!warm || warm.has(node.id));
-          if (pin) pinnedRef.current.add(node.id);
-          return { ...parts, pinFirstLevel: pin };
         };
         const limiter = Marzipano.RectilinearView.limit.traditional(
           4096,
           100 * Math.PI / 180
         );
 
+        let firstScene: Scene | null = null;
         if (tourData && tourData.nodes.length > 0) {
           // Multi-node tour
           tourData.nodes.forEach((node) => {
@@ -171,7 +196,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
               limiter
             );
 
-            const scene = viewer!.createScene({ ...nodeSceneParts(node), view });
+            const scene = viewer!.createScene({ ...sceneParts(node), view });
 
             // Create Link Hotspots
             node.linkHotspots?.forEach((hotspot) => {
@@ -199,12 +224,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
               if (hotspotStyle === 'pill' && label) el.querySelector('.hotspot-label')!.textContent = label;
 
               const activate = () => {
-                const targetScene = scenesRef.current[hotspot.targetNodeId];
-                if (targetScene) {
-                  // Switch scene
-                  targetScene.switchTo({ transitionDuration: 1000 });
-                  setCurrentNodeId(hotspot.targetNodeId);
-
+                showScene(hotspot.targetNodeId, targetScene => {
                   // Update view if targets specified
                   if (hotspot.targetYaw !== undefined || hotspot.targetPitch !== undefined) {
                     const targetView = targetScene.view();
@@ -213,7 +233,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
                       pitch: hotspot.targetPitch ?? targetView.pitch()
                     });
                   }
-                }
+                });
               };
 
               el.addEventListener('click', activate);
@@ -266,6 +286,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           if (initialScene) {
             initialScene.switchTo({ transitionDuration: 0 });
             setCurrentNodeId(startNodeId);
+            firstScene = initialScene;
           }
 
         } else if (imageUrl) {
@@ -279,10 +300,10 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
             limiter
           );
           
-          // Una sola imagen: es la que se ve, se fija como siempre.
-          const scene = viewer.createScene({ ...sceneParts({ imageUrl }), view, pinFirstLevel: true });
+          const scene = viewer.createScene({ ...sceneParts({ imageUrl }), view });
           scene.switchTo({ transitionDuration: 0 });
           scenesRef.current['default'] = scene;
+          firstScene = scene;
         }
 
         // Start autorotate after a brief pause
@@ -296,6 +317,13 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
         viewer.startMovement(autorotate);
 
         viewerRef.current = viewer;
+        // El velo de carga se va recién con la primera panorámica nítida.
+        if (firstScene) {
+          const { ready, release } = whenSceneReady(firstScene);
+          await ready;
+          setTimeout(release, RELEASE_MARGIN_MS);
+          if (cancelled) return;
+        }
         setIsLoading(false);
       } catch (err) {
         console.error('Error initializing Marzipano:', err);
@@ -308,34 +336,18 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
 
     return () => {
       cancelled = true;
+      // Un cambio de escena pendiente es de este visor: no tiene que llegar al próximo.
+      nav.token += 1;
+      nav.release = null;
+      if (nav.hint) clearTimeout(nav.hint);
+      nav.hint = null;
       if (viewer && typeof viewer.destroy === 'function') {
         viewer.destroy();
       }
       viewerRef.current = null;
       scenesRef.current = {};
-      pinnedRef.current = new Set();
     };
-  }, [imageUrl, tourData, initialView, focusNodeId, hotspotStyle]);
-
-  // Cuando cambian las tibias (el recorrido avanzó de capítulo): se fijan
-  // las nuevas y se sueltan las que quedaron lejos, sin rearmar el visor.
-  const warmKey = warmNodeIds?.join('\n');
-  useEffect(() => {
-    if (isLoading || error || warmKey === undefined) return;
-    const want = new Set(warmKey.split('\n'));
-    for (const id of pinnableRef.current) {
-      const scene = scenesRef.current[id];
-      if (!scene) continue;
-      const pinned = pinnedRef.current.has(id);
-      if (want.has(id) && !pinned) {
-        scene.layer().pinFirstLevel();
-        pinnedRef.current.add(id);
-      } else if (!want.has(id) && pinned) {
-        scene.layer().unpinFirstLevel();
-        pinnedRef.current.delete(id);
-      }
-    }
-  }, [warmKey, isLoading, error]);
+  }, [imageUrl, tourData, initialView, focusNodeId, hotspotStyle, showScene]);
 
   // Escena actual → aviso al llamador y precarga de las completas vecinas
   // (destinos de las flechas y la siguiente en el orden de pasos, de a 3).
@@ -351,6 +363,8 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
       if (prefetchedRef.current.has(url)) continue;
       prefetchedRef.current.add(url);
       const img = new Image();
+      // Igual que la pide Marzipano: si no, el navegador no reusa la descarga.
+      img.crossOrigin = 'anonymous';
       img.decoding = 'async';
       img.src = url;
     }
@@ -431,11 +445,9 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
     if (el) nav.scrollTo({ left: el.offsetLeft - (nav.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' });
   }, [currentNodeId, showNodeNav]);
   const goToNode = (nodeId: string) => {
-    const targetScene = scenesRef.current[nodeId];
-    if (targetScene && nodeId !== currentNodeId) {
-      targetScene.switchTo({ transitionDuration: 1000 });
-      setCurrentNodeId(nodeId);
-    }
+    // Volver a la que se está viendo mientras otra carga: se queda en esta.
+    if (nodeId === currentNodeId) cancelPendingScene();
+    else showScene(nodeId);
   };
   const goToNodeRef = useRef(goToNode);
   useEffect(() => { goToNodeRef.current = goToNode; });
@@ -578,6 +590,21 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           } ${noteVisible ? 'opacity-100' : 'opacity-0'}`}
         >
           {currentNote}
+        </div>
+      )}
+
+      {/* Cambio de escena esperando la panorámica nítida: la actual sigue a la vista. */}
+      {sceneLoading && !isLoading && !error && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+          {glass ? <TourLoadingPill /> : (
+            <div role="status" className="h-11 pl-3 pr-4 rounded-full bg-gray-900/75 backdrop-blur-md shadow-lg flex items-center gap-3 text-[13px] font-semibold text-white">
+              <span aria-hidden="true" className="relative w-5 h-5">
+                <span className="absolute inset-0 rounded-full border-2 border-white/20" />
+                <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-white animate-spin" />
+              </span>
+              {t('resto.tour.cargando')}
+            </div>
+          )}
         </div>
       )}
 

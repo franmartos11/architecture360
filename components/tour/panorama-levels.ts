@@ -1,25 +1,18 @@
 import type { TourData } from '@/types';
 
-// Carga rápida del visor: con versión liviana, la panorámica tiene dos
-// niveles (1024 y 4096). Marzipano fija ("pin") el primero, así que al
-// entrar baja solo la liviana de cada escena, y la completa se pide recién
-// cuando la escena se muestra. La liviana es "fallbackOnly": solo se ve
-// mientras llega la completa; si fuera elegible, en un visor bajo a dpr 1
-// Marzipano se quedaría con ella y la completa no se pediría nunca. Sin liviana queda un solo nivel, como antes,
-// y no se fija: así no compite con la escena que se está viendo.
+// Un solo nivel: la panorámica completa. Antes había un nivel liviano
+// (1024 px) que se mostraba mientras llegaba la completa, pero en 360 se
+// estiraba tanto que se veía pixelado. Ahora el visor espera la completa
+// antes de mostrar una escena (ver scene-ready) y la liviana queda solo
+// para miniaturas.
 
 export interface PanoramaLevels {
-  levels: { width: number; fallbackOnly?: boolean }[];
+  levels: { width: number }[];
   urlFor: (z: number) => string;
-  pin: boolean;
 }
 
-export function panoramaLevels(node: { imageUrl: string; previewUrl?: string }): PanoramaLevels {
-  const preview = node.previewUrl;
-  if (preview) {
-    return { levels: [{ width: 1024, fallbackOnly: true }, { width: 4096 }], urlFor: z => (z === 0 ? preview : node.imageUrl), pin: true };
-  }
-  return { levels: [{ width: 4096 }], urlFor: () => node.imageUrl, pin: false };
+export function panoramaLevels(node: { imageUrl: string }): PanoramaLevels {
+  return { levels: [{ width: 4096 }], urlFor: () => node.imageUrl };
 }
 
 /**

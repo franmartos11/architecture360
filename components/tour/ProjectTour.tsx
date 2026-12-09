@@ -40,7 +40,6 @@ export interface ProjectTourProps {
   look?: TourLook;
 }
 
-const PREVIEW_PRELOAD_DELAY_MS = 1500;
 /** Lo que dura el aviso "Capítulo 2 de 3 · Amenities" al cambiar de capítulo. */
 const INTRO_MS = 2600;
 /** Alto del Asistente IA y su margen: el sol va arriba de él. */
@@ -66,6 +65,8 @@ function chapterMeta(t: ReturnType<typeof useT>, rooms: TourRoom[]): string {
 
 function preload(url: string) {
   const img = new Image();
+  // Igual que la pide Marzipano: si no, el navegador no reusa la descarga.
+  img.crossOrigin = 'anonymous';
   img.decoding = 'async';
   img.src = url;
 }
@@ -129,11 +130,6 @@ export default function ProjectTour({
   // fundido que cambiar de ambiente (las escenas van con el capítulo en el id).
   const mergedTour = useMemo(() => mergeChapterTours(tourChapters), [tourChapters]);
   const miniMaps = useMemo(() => tourChapters.map(c => (c.miniMap ? prefixMiniMap(c.miniMap, c.id) : null)), [tourChapters]);
-  // Livianas listas: las del capítulo actual y las de sus vecinos.
-  const warmNodeIds = useMemo(
-    () => tourChapters.slice(Math.max(0, tourIndex - 1), tourIndex + 2).flatMap(c => c.tour.nodes.map(n => sceneKey(c.id, n.id))),
-    [tourChapters, tourIndex],
-  );
 
   // Aviso del capítulo nuevo: se va solo.
   const introTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -214,24 +210,6 @@ export default function ProjectTour({
       progress: stops.length ? (at + 1) / stops.length : 0,
     };
   }, [stops, rooms, tourChapters, tourIndex, chapter.id, currentNodeId, t]);
-
-  // Las livianas de todos los capítulos, después de que arrancó la primera
-  // escena: así cambiar de capítulo nunca muestra negro.
-  useEffect(() => {
-    if (mode !== 'full') return;
-    const timer = setTimeout(() => {
-      const seen = new Set<string>();
-      for (const c of chapters) {
-        for (const n of c.tour.nodes) {
-          if (n.previewUrl && !seen.has(n.previewUrl)) {
-            seen.add(n.previewUrl);
-            preload(n.previewUrl);
-          }
-        }
-      }
-    }, PREVIEW_PRELOAD_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [mode, chapters]);
 
   // En la última vista del capítulo, la completa de la primera del siguiente.
   useEffect(() => {
@@ -345,7 +323,6 @@ export default function ProjectTour({
         <VirtualTour
           tourData={mergedTour}
           focusNodeId={focusKey}
-          warmNodeIds={warmNodeIds}
           miniMap={miniMaps[tourIndex]}
           orientationDegrees={chapter.orientationDegrees}
           sunAzimuths={sunAzimuths}
