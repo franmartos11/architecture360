@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import MultiImageUploader from '@/components/admin/MultiImageUploader';
 import { MAX_GALLERY_IMAGES, MAX_GEOMETRY_BYTES, GEOMETRY_WARN_BYTES, bimModelHref, canPublishBimModel } from '@/lib/bim';
 import type { BimModel, Floor, Unit } from '@/types';
+import { IMMUTABLE_CACHE_CONTROL } from '@/lib/signed-upload';
 
 const labelStyle = 'block text-xs font-medium text-gray-500 mb-1.5';
 const inputStyle =
@@ -96,6 +97,10 @@ export default function BimModelEditor({
       xhr.addEventListener('error', () => resolve({ ok: false, error: 'Error de red (CORS o conexión perdida)' }));
       xhr.open('PUT', urlData.signedUrl);
       xhr.setRequestHeader('content-type', ext === 'glb' ? 'model/gltf-binary' : 'model/gltf+json');
+      // Cada subida va a una ruta nueva (ver la ruta upload-model): la URL
+      // nunca cambia de contenido y el navegador puede guardarla un año.
+      xhr.setRequestHeader('x-upsert', 'false');
+      xhr.setRequestHeader('cache-control', IMMUTABLE_CACHE_CONTROL);
       xhr.send(file);
     });
 
@@ -110,7 +115,7 @@ export default function BimModelEditor({
     const compRes = await fetch(`/api/admin/bim/${model.id}/upload-model`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'complete', ext })
+      body: JSON.stringify({ action: 'complete', ext, path: urlData.path })
     });
     const compData = await compRes.json();
 

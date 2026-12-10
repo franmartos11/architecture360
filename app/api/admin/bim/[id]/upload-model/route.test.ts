@@ -19,7 +19,7 @@ const post = (body: unknown) => POST(jsonRequest('http://localhost/api/admin/bim
 function adminStorage(overrides: Record<string, unknown> = {}) {
   const storage = {
     from: vi.fn(() => ({
-      createSignedUploadUrl: vi.fn().mockResolvedValue({ data: { signedUrl: 'https://signed.example/up?token=t', path: 'model-1/model.glb' }, error: null }),
+      createSignedUploadUrl: vi.fn((path: string) => Promise.resolve({ data: { signedUrl: 'https://signed.example/up?token=t', path }, error: null })),
       getPublicUrl: vi.fn((path: string) => ({ data: { publicUrl: `https://x.supabase.co/storage/v1/object/public/bim-models/${path}` } })),
       remove: vi.fn().mockResolvedValue({ error: null }),
       ...overrides,
@@ -62,12 +62,15 @@ describe('POST /api/admin/bim/[id]/upload-model', () => {
   });
 
   describe('get-url', () => {
-    it('extensión válida: devuelve la URL firmada de subida', async () => {
-      asOwner([{ data: null }]); // bim_models actual (sin modelo previo)
-      adminStorage();
-      const res = await post({ action: 'get-url', ext: 'glb' });
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ signedUrl: 'https://signed.example/up?token=t', path: 'model-1/model.glb' });
+    it('extensión válida: URL firmada a una ruta nueva en cada subida (se puede cachear un año) y no borra nada todavía', async () => {
+      asOwner();
+      const storage = adminStorage();
+      const a = await (await post({ action: 'get-url', ext: 'glb' })).json();
+      const b = await (await post({ action: 'get-url', ext: 'glb' })).json();
+      expect(a.signedUrl).toBe('https://signed.example/up?token=t');
+      expect(a.path).toMatch(/^model-1\/model-\d+-[a-z0-9]+\.glb$/);
+      expect(b.path).not.toBe(a.path);
+      expect(storage.from.mock.results.every(r => (r.value as { remove: ReturnType<typeof vi.fn> }).remove.mock.calls.length === 0)).toBe(true);
     });
 
     it.each(['exe', 'glb/../../otro', '', 'GLB'])('extensión %j: 400', async ext => {
@@ -83,7 +86,7 @@ describe('POST /api/admin/bim/[id]/upload-model', () => {
     });
 
     it('si el storage falla: 500 genérico, sin filtrar el mensaje', async () => {
-      asOwner([{ data: null }]);
+      asOwner();
       adminStorage({ createSignedUploadUrl: vi.fn().mockResolvedValue({ data: null, error: { message: 'bucket "bim-models" policy violation' } }) });
       const res = await post({ action: 'get-url', ext: 'glb' });
       expect(res.status).toBe(500);
@@ -92,15 +95,49 @@ describe('POST /api/admin/bim/[id]/upload-model', () => {
   });
 
   describe('complete', () => {
-    it('extensión válida: guarda la URL pública y devuelve la pieza', async () => {
-      const supabase = asOwner([{ data: { id: 'model-1' } }]);
-      adminStorage();
-      const res = await post({ action: 'complete', ext: 'glb' });
+    const PUBLIC = 'https://x.supabase.co/storage/v1/object/public/bim-models/';
+    const removed = (storage: ReturnType<typeof adminStorage>) =>
+      storage.from.mock.results.flatMap(r => (r.value as { remove: ReturnType<typeof vi.fn> }).remove.mock.calls.map(c => c[0]));
+
+    it('con la ruta de get-url: guarda esa URL y recién ahí borra el modelo anterior', async () => {
+      const supabase = asOwner([{ data: { geometry_url: `${PUBLIC}model-1/model.glb` } }, { data: { id: 'model-1' } }]);
+      const storage = adminStorage();
+      const res = await post({ action: 'complete', ext: 'glb', path: 'model-1/model-1796857838620-o6zt34.glb' });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ model: { id: 'model-1' } });
-      const update = supabase.from.mock.results[0].value.update.mock.calls[0][0];
-      expect(update.geometry_url).toBe('https://x.supabase.co/storage/v1/object/public/bim-models/model-1/model.glb');
+      const update = supabase.from.mock.results[1].value.update.mock.calls[0][0];
+      expect(update.geometry_url).toBe(`${PUBLIC}model-1/model-1796857838620-o6zt34.glb`);
       expect(update.status).toBe('ready');
+      expect(removed(storage)).toEqual([['model-1/model.glb']]);
+    });
+
+    it('si no se pudo guardar, no borra el anterior', async () => {
+      asOwner([{ data: { geometry_url: `${PUBLIC}model-1/model.glb` } }, { error: { message: 'x' } }]);
+      const storage = adminStorage();
+      const res = await post({ action: 'complete', ext: 'glb', path: 'model-1/model-1796857838620-o6zt34.glb' });
+      expect(res.status).toBe(500);
+      expect(removed(storage)).toEqual([]);
+    });
+
+    it('editor abierto desde antes (sin ruta): la ruta fija de siempre, y no se borra a sí mismo', async () => {
+      const supabase = asOwner([{ data: { geometry_url: `${PUBLIC}model-1/model.glb` } }, { data: { id: 'model-1' } }]);
+      const storage = adminStorage();
+      expect((await post({ action: 'complete', ext: 'glb' })).status).toBe(200);
+      expect(supabase.from.mock.results[1].value.update.mock.calls[0][0].geometry_url).toBe(`${PUBLIC}model-1/model.glb`);
+      expect(removed(storage)).toEqual([]);
+    });
+
+    it.each([
+      'model-2/model-1796857838620-o6zt34.glb', // de otra pieza
+      'model-1/../model-2/model-1-a.glb',
+      'model-1/otra-cosa.glb',
+      'model-1/model-1-a.exe',
+      42,
+    ])('ruta %j: 400 y no toca la base', async path => {
+      const supabase = asOwner();
+      adminStorage();
+      expect((await post({ action: 'complete', ext: 'glb', path })).status).toBe(400);
+      expect(supabase.from).not.toHaveBeenCalled();
     });
 
     it.each(['exe', '../../otra-pieza/model.glb', '', undefined])('extensión %j: 400 y no toca la base (antes armaba la ruta con cualquier texto)', async ext => {

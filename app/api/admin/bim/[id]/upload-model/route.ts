@@ -17,12 +17,37 @@ const ALLOWED_TYPES = new Set([
 ]);
 const ALLOWED_EXTENSIONS = new Set(['glb', 'gltf']);
 
+// Cada subida va a una ruta nueva (`<id>/model-<timestamp>-<azar>.glb`):
+// así la URL de un modelo nunca cambia de contenido y se puede cachear un
+// año (el navegador no vuelve a bajar 50 MB ni a preguntar). Con la ruta
+// fija de antes (`<id>/model.glb`), reemplazar el modelo dejaba la misma
+// URL y no se podía cachear sin que se siguiera viendo el viejo.
+function newModelPath(id: string, ext: string) {
+  return `${id}/model-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+}
+
+/** La ruta que manda el editor al confirmar: tiene que ser una de las que da get-url para ESTA pieza. */
+function isModelPathOf(id: string, path: unknown): path is string {
+  if (typeof path !== 'string' || !path.startsWith(`${id}/`)) return false;
+  return /^model-\d+-[a-z0-9]{1,8}\.(glb|gltf)$/.test(path.slice(id.length + 1));
+}
+
+/** `.../object/public/bim-models/<id>/model.glb` → `<id>/model.glb`. */
+function storagePathOf(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
+  try {
+    return new URL(url).pathname.split(`/${BIM_BUCKET}/`)[1] || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const raw = await readJsonObject(request);
     if ('error' in raw) return raw.error;
-    const { action, ext } = raw.data as { action?: unknown; ext?: unknown };
+    const { action, ext, path } = raw.data as { action?: unknown; ext?: unknown; path?: unknown };
 
     const projectId = await resolveProjectIdFromBimModel(id);
     if (!projectId) return NextResponse.json({ error: 'Pieza no encontrada' }, { status: 404 });
@@ -37,17 +62,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return NextResponse.json({ error: `Extensión .${String(ext)} no permitida.` }, { status: 400 });
       }
 
-      const storagePath = `${id}/model.${ext}`;
-      
-      // Intentar borrar archivo anterior (no critico)
-      const { data: currentData } = await access.supabase.from('bim_models').select('*').eq('id', id).maybeSingle();
-      if (currentData?.geometry_url) {
-        try {
-          const oldPath = new URL(currentData.geometry_url).pathname.split(`/${BIM_BUCKET}/`)[1];
-          if (oldPath) await admin.storage.from(BIM_BUCKET).remove([oldPath]);
-        } catch { }
-      }
-
+      // El modelo anterior se borra recién en 'complete', con el nuevo ya
+      // guardado: antes se borraba acá y, si la subida fallaba, la pieza
+      // quedaba apuntando a un archivo que ya no existía.
+      const storagePath = newModelPath(id, ext);
       const { data, error } = await admin.storage.from(BIM_BUCKET).createSignedUploadUrl(storagePath);
       if (error) return serverError(error);
       
@@ -55,13 +73,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     if (action === 'complete') {
-      // Igual que en get-url: la extensión arma la ruta del archivo en el bucket, así que no puede
-      // ser cualquier texto (antes solo se restringía en get-url).
-      if (typeof ext !== 'string' || !ALLOWED_EXTENSIONS.has(ext)) {
-        return NextResponse.json({ error: 'Extensión no permitida.' }, { status: 400 });
+      // La ruta que dio get-url. Un editor abierto desde antes de este cambio
+      // no la manda: ese subió a la ruta fija de siempre, armada con la
+      // extensión (que no puede ser cualquier texto: arma la ruta).
+      let storagePath: string;
+      if (path !== undefined) {
+        if (!isModelPathOf(id, path)) return NextResponse.json({ error: 'Ruta del modelo no válida.' }, { status: 400 });
+        storagePath = path;
+      } else {
+        if (typeof ext !== 'string' || !ALLOWED_EXTENSIONS.has(ext)) {
+          return NextResponse.json({ error: 'Extensión no permitida.' }, { status: 400 });
+        }
+        storagePath = `${id}/model.${ext}`;
       }
-      const storagePath = `${id}/model.${ext}`;
       const { data: urlData } = admin.storage.from(BIM_BUCKET).getPublicUrl(storagePath);
+      const { data: current } = await access.supabase.from('bim_models').select('geometry_url').eq('id', id).maybeSingle();
 
       const { data, error } = await access.supabase
         .from('bim_models')
@@ -74,6 +100,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         .select('*')
         .single();
       if (error) return serverError(error);
+
+      // El anterior ya no lo usa nadie (no crítico: si falla, queda huérfano en el bucket).
+      const oldPath = storagePathOf(current?.geometry_url);
+      if (oldPath && oldPath !== storagePath) {
+        try { await admin.storage.from(BIM_BUCKET).remove([oldPath]); } catch { /* no crítico */ }
+      }
 
       return NextResponse.json({ model: mapBimModelRow(data as BimModelRow) });
     }
