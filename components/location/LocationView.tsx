@@ -189,10 +189,15 @@ function LocationViewInner({ project, typeConfig }: LocationViewProps) {
       </div>
 
       {/* ── Mapa + lista ─────────────────────────────────────── */}
-      <div className={'max-w-[1300px] mx-auto px-[16px] sm:px-[28px] pt-[24px] pb-[80px] grid gap-[22px] items-start ' + (hasCoords ? 'grid-cols-[repeat(auto-fit,minmax(380px,1fr))]' : 'grid-cols-1')}>
+      <div className={'max-w-[1300px] mx-auto px-[16px] sm:px-[28px] pt-[24px] pb-[80px] grid gap-[22px] items-start ' + (hasCoords ? 'grid-cols-1 min-[840px]:grid-cols-2' : 'grid-cols-1')}>
 
         {hasCoords && (
-          <div className="sticky top-[22px] flex flex-col gap-[12px]">
+          <div className="min-[840px]:sticky min-[840px]:top-[calc(4rem+22px)] flex flex-col gap-[12px]">
+            {/* Fijo al scrollear solo con mapa y lista lado a lado, y debajo de
+                la barra del sitio (fixed, h-16). En una columna (celu) quedaba
+                pegado arriba, abajo de la barra, y la lista le pasaba por
+                encima a «Abrir en Google Maps». Las columnas van con el mismo
+                corte que el sticky para que no se desfasen. */}
             <div className="relative border border-white/[.12] rounded-[18px] overflow-hidden bg-[#0f120f]">
               <iframe
                 src={mapSrc!}

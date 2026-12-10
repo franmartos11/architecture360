@@ -96,10 +96,15 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
       <div
         data-project-theme
         data-web-template={resolveWebTemplateKey(project.themeConfig?.webTemplate)}
-        className={`${ALL_FONT_CLASSNAMES} theme-bg-image theme-bg-image--fixed bg-[var(--theme-bg)] min-h-screen`}
+        className={`${ALL_FONT_CLASSNAMES} theme-bg-image theme-bg-image--fixed bg-[var(--theme-bg)] min-h-dvh`}
         style={{ ...theme.cssVars, fontFamily: 'var(--theme-font-body)' } as React.CSSProperties}
       >
         {theme.fontFaceCss && <style dangerouslySetInnerHTML={{ __html: theme.fontFaceCss }} />}
+        {/* min-h-dvh, no min-h-screen: en el celu 100vh es el alto con las
+            barras del navegador escondidas. Las vistas a pantalla completa
+            (recorrido, masterplan) miden 100dvh justo, y con 100vh la página
+            quedaba más alta: scrolleaba un poco y la barra tapaba lo de arriba
+            (el selector de unidades del recorrido). */}
         {/* El Navbar es fixed h-16 y ProjectChrome compensa ese alto con
             pt-16 para las seis sub-rutas a la vez (y se auto-oculta en modo
             embed — ver ProjectChrome.tsx). La landing neutraliza el padding
