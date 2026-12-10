@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import type { MetadataRoute } from 'next';
 import { headers } from 'next/headers';
 import { getPublicProjectBySlug } from '@/data/project-repository';
@@ -74,7 +75,7 @@ async function sitemapDelDominioRaiz(): Promise<MetadataRoute.Sitemap> {
   // buscadores" sigue listado en /directorio pero no acá.
   const handles = await getIndexableProfileHandles();
   const profileRoutes: MetadataRoute.Sitemap = [
-    { url: `${SITE_URL}/directorio`, changeFrequency: 'daily', priority: 0.5 },
+    ...(FEATURES.social ? [{ url: `${SITE_URL}/directorio`, changeFrequency: 'daily' as const, priority: 0.5 }] : []),
     ...handles.map(handle => ({
       url: `${SITE_URL}/portfolio/${handle}`,
       changeFrequency: 'weekly' as const,

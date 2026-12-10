@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FEATURES } from '@/lib/features';
 import type { ConstructionUpdate } from '@/types';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -49,9 +50,9 @@ export default function ProgressShareActions({ update, projectId, onNotified }: 
   const notifiedAt = update.notifiedAt ?? sentAt;
   const published = isPublishedUpdate(update);
   const blockedReason = update.draft
-    ? 'Es un borrador: publicala para poder compartirla o enviarla.'
+    ? `Es un borrador: publicala para poder ${FEATURES.social ? 'compartirla o enviarla' : 'enviarla'}.`
     : !published
-      ? 'Cargale una foto o un clip para poder compartirla o enviarla.'
+      ? `Cargale una foto o un clip para poder ${FEATURES.social ? 'compartirla o enviarla' : 'enviarla'}.`
       : null;
 
   // Cuántos interesados recibirían el correo, para el texto del botón.
@@ -134,11 +135,15 @@ export default function ProgressShareActions({ update, projectId, onNotified }: 
         ? 'Enviar a los interesados'
         : `Enviar a ${recipients} ${recipients === 1 ? 'interesado' : 'interesados'}`;
 
+  if (!FEATURES.social && !canNotify) return null;
+
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" size="sm" onClick={share} disabled={!!blockedReason || sharing || !pid} title={blockedReason ?? undefined}>
-        {sharing ? 'Compartiendo…' : 'Compartir en el feed'}
-      </Button>
+      {FEATURES.social && (
+        <Button variant="secondary" size="sm" onClick={share} disabled={!!blockedReason || sharing || !pid} title={blockedReason ?? undefined}>
+          {sharing ? 'Compartiendo…' : 'Compartir en el feed'}
+        </Button>
+      )}
       {canNotify && (
         <Button
           variant="secondary"

@@ -71,7 +71,7 @@ describe('proxy: dominios por proyecto', () => {
   });
 
   it('el resto del sitio de la plataforma no consulta dominios', async () => {
-    await proxy(get('https://app.plataforma.com/feed', { headers: { host: 'app.plataforma.com' } }));
+    await proxy(get('https://app.plataforma.com/portfolio/ana', { headers: { host: 'app.plataforma.com' } }));
     expect(canonicalDomainForSlug).not.toHaveBeenCalled();
   });
 });
@@ -294,5 +294,46 @@ describe('proxy: corte de acceso por empresa', () => {
     const proxyConEnv = await cargar(rpc);
     const res = await proxyConEnv(get('https://app.plataforma.com/admin/plataforma', { headers: { host: 'app.plataforma.com' } }));
     expect(res.status).toBe(404);
+  });
+});
+
+describe('proxy: red social apagada', () => {
+  const getUser = vi.fn().mockResolvedValue({ data: { user: { id: 'u1', email: 'a@b.com' } } });
+  const cargar = async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://x.supabase.co');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://app.plataforma.com');
+    vi.resetModules();
+    const { createServerClient } = await import('@supabase/ssr');
+    vi.mocked(createServerClient).mockReset().mockReturnValue({ auth: { getUser }, rpc: vi.fn() } as never);
+    const { resolveHostProject: rhp } = await import('@/lib/project-host');
+    vi.mocked(rhp).mockResolvedValue(null);
+    return { proxy: (await import('./proxy')).proxy, createServerClient };
+  };
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  const host = { host: 'app.plataforma.com' };
+
+  it.each(['/feed', '/mensajes/abc', '/directorio', '/portfolio/ana/seguidores'])('página %s → reescrita a una ruta privada (404 de Next) sin consultar la sesión', async (path) => {
+    const { proxy: p, createServerClient } = await cargar();
+    const res = await p(get(`https://app.plataforma.com${path}`, { headers: host }));
+    expect(res.headers.get('x-middleware-rewrite')).toBe('https://app.plataforma.com/_red-social-apagada');
+    expect(createServerClient).not.toHaveBeenCalled();
+  });
+
+  it('API social → 404 en JSON', async () => {
+    const { proxy: p, createServerClient } = await cargar();
+    const res = await p(get('https://app.plataforma.com/api/posts', { method: 'POST', headers: host }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'No encontrado' });
+    expect(createServerClient).not.toHaveBeenCalled();
+  });
+
+  it.each(['/portfolio/ana', '/api/profiles/search', '/api/comments'])('%s sigue pasando', async (path) => {
+    const { proxy: p } = await cargar();
+    const res = await p(get(`https://app.plataforma.com${path}`, { headers: host }));
+    expect(res.status).toBe(200);
   });
 });

@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { CURATED_FONTS } from "@/lib/fonts";
@@ -40,7 +41,9 @@ const SUPABASE_ORIGIN = (() => {
 })();
 const DEFAULT_TITLE = "Atrium | Portfolio y proyectos para arquitectos";
 const DEFAULT_DESCRIPTION =
-  "Cargá tus proyectos, armá tu portfolio profesional y conectá con otros arquitectos y estudios. Masterplan interactivo, plantas y recorridos virtuales 360°.";
+  FEATURES.social
+    ? "Cargá tus proyectos, armá tu portfolio profesional y conectá con otros arquitectos y estudios. Masterplan interactivo, plantas y recorridos virtuales 360°."
+    : "Cargá tus proyectos, armá tu portfolio profesional y publicá el sitio de cada proyecto. Masterplan interactivo, plantas y recorridos virtuales 360°.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

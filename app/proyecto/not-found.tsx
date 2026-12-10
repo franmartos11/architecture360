@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getT } from '@/lib/i18n/server';
@@ -43,12 +44,14 @@ export default async function ProjectNotFound() {
             >
               {t('sitio.noEncontrado.volver')}
             </Link>
-            <Link
-              href="/directorio"
-              className="h-11 px-5 inline-flex items-center justify-center rounded-lg bg-white border border-gray-300 text-gray-800 text-sm font-medium hover:bg-gray-50 transition-colors"
-            >
-              {t('sitio.noEncontrado.otros')}
-            </Link>
+            {FEATURES.social && (
+              <Link
+                href="/directorio"
+                className="h-11 px-5 inline-flex items-center justify-center rounded-lg bg-white border border-gray-300 text-gray-800 text-sm font-medium hover:bg-gray-50 transition-colors"
+              >
+                {t('sitio.noEncontrado.otros')}
+              </Link>
+            )}
           </div>
 
           <div className="mt-10 pt-6 border-t border-brand-200">

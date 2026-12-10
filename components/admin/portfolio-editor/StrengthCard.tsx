@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 
 export interface StrengthCheck {
@@ -18,7 +19,9 @@ export default function StrengthCard({ checks }: { checks: StrengthCheck[] }) {
   const strengthLabel = pct >= 85 ? 'completo' : pct >= 55 ? 'en camino' : 'incompleto';
   const strengthHint = nextMissing
     ? `Lo que más suma ahora: ${nextMissing.label.toLowerCase()}.`
-    : 'Aparecés en las búsquedas de estudios y en las sugerencias del feed.';
+    : FEATURES.social
+      ? 'Aparecés en las búsquedas de estudios y en las sugerencias del feed.'
+      : 'Tu perfil está completo y listo para compartir.';
 
   return (
     <div className="rounded-[16px] bg-white border border-[rgba(28,25,23,0.08)] p-[17px]">

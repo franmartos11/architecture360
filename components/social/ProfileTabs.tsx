@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { FEATURES } from '@/lib/features';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { Plus, ExternalLink } from 'lucide-react';
@@ -235,7 +236,7 @@ export default function ProfileTabs({
   const tabs: { key: TabKey; label: string; count: string }[] = [
     { key: 'proyectos', label: 'Proyectos', count: String(projects.length + collaborations.length) },
 
-    { key: 'publicaciones', label: 'Publicaciones', count: postsCount > 0 ? String(postsCount) : '' },
+    ...(FEATURES.social ? [{ key: 'publicaciones' as TabKey, label: 'Publicaciones', count: postsCount > 0 ? String(postsCount) : '' }] : []),
     ...(hasTrayectoria ? [{ key: 'trayectoria' as TabKey, label: 'Trayectoria', count: '' }] : []),
   ];
   // El tab pedido por la URL puede no existir de verdad (p.ej. ?tab=bim en

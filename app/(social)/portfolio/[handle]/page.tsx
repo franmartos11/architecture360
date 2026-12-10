@@ -16,6 +16,7 @@ import ProfileCompleteness from '@/components/social/ProfileCompleteness';
 import ProfileTabs from '@/components/social/ProfileTabs';
 import { getAvailabilityInfo } from '@/lib/profile-availability';
 import { siteUrl as baseDelSitio } from '@/lib/site-url';
+import { FEATURES } from '@/lib/features';
 
 function waLink(w: string) { return `https://wa.me/${w.replace(/[^0-9]/g, '')}`; }
 
@@ -99,7 +100,9 @@ export default async function PortfolioPage({ params }: PageProps) {
   // que el dueño mire su propio perfil. Se espera (no fire-and-forget)
   // porque en un entorno serverless la función puede cortarse apenas se
   // manda la respuesta, perdiendo cualquier promesa que quedara pendiente.
-  if (!isOwnProfile) {
+  // Con la red social apagada no hay rail que las muestre: no se escriben.
+  const social = FEATURES.social;
+  if (social && !isOwnProfile) {
     try {
       const { error } = await createAdminClient().from('profile_views').insert({ profile_id: portfolio.id, viewer_id: user?.id ?? null });
       if (error) console.error('[profile_views] no se pudo registrar la vista', error);
@@ -109,13 +112,17 @@ export default async function PortfolioPage({ params }: PageProps) {
   }
 
   // ── Follow stats + cantidad de posts (para los pills y el contador del tab) ──
-  const [{ count: followerCount }, { count: followingCount }, { count: postsCount }] = await Promise.all([
-    supabase.from('follows').select('*', { count: 'exact', head: true }).eq('following_id', portfolio.id),
-    supabase.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', portfolio.id),
-    supabase.from('posts').select('*', { count: 'exact', head: true }).eq('author_id', portfolio.id),
-  ]);
+  // Con la red social apagada (lib/features.ts) no se consultan.
+  const sinConteo = { count: 0 as number | null };
+  const [{ count: followerCount }, { count: followingCount }, { count: postsCount }] = social
+    ? await Promise.all([
+        supabase.from('follows').select('*', { count: 'exact', head: true }).eq('following_id', portfolio.id),
+        supabase.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', portfolio.id),
+        supabase.from('posts').select('*', { count: 'exact', head: true }).eq('author_id', portfolio.id),
+      ])
+    : [sinConteo, sinConteo, sinConteo];
   let isFollowedByMe = false;
-  if (user && !isOwnProfile) {
+  if (social && user && !isOwnProfile) {
     const { data: row } = await supabase
       .from('follows').select('follower_id')
       .eq('follower_id', user.id).eq('following_id', portfolio.id).maybeSingle();
@@ -153,8 +160,12 @@ export default async function PortfolioPage({ params }: PageProps) {
   const stats = [
     { value: portfolio.projects.length, label: 'proyectos', href: `/portfolio/${portfolio.handle}?tab=proyectos` },
     { value: portfolio.collaborations.length, label: 'colaboraciones', href: `/portfolio/${portfolio.handle}?tab=proyectos` },
-    { value: followerCount ?? 0, label: 'seguidores', href: `/portfolio/${portfolio.handle}/seguidores` },
-    { value: followingCount ?? 0, label: 'siguiendo', href: `/portfolio/${portfolio.handle}/siguiendo` },
+    ...(social
+      ? [
+          { value: followerCount ?? 0, label: 'seguidores', href: `/portfolio/${portfolio.handle}/seguidores` },
+          { value: followingCount ?? 0, label: 'siguiendo', href: `/portfolio/${portfolio.handle}/siguiendo` },
+        ]
+      : []),
   ];
 
   return (
@@ -222,7 +233,7 @@ export default async function PortfolioPage({ params }: PageProps) {
             {/* Botones de acción — Editar perfil (dueño) / Seguir + Mensaje (visitante) + compartir */}
             <div className="flex items-center gap-2 shrink-0">
               {isOwnProfile && <ProfileQuickEditButton portfolio={portfolio} />}
-              {!isOwnProfile && (
+              {social && !isOwnProfile && (
                 <>
                   <FollowButton
                     handle={portfolio.handle}

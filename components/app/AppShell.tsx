@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Home, Building2, Bell, MessageCircle, User, ChevronDown, Pencil, LogOut, Briefcase, Shield, LayoutDashboard } from 'lucide-react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { createClient } from '@/lib/supabase/client';
+import { FEATURES } from '@/lib/features';
 import Popover, { MenuItem } from '@/components/ui/Popover';
 import NavSearch from '@/components/social/NavSearch';
 import NotificationsPanel from '@/components/app/NotificationsPanel';
@@ -55,8 +56,10 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
   const loggedIn = !!userEmail;
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
-  const { count: unreadCount, clear: clearUnread } = useUnreadNotificationsCount(loggedIn);
-  const unreadMessages = useUnreadMessagesCount(loggedIn);
+  // Con la red social apagada (lib/features.ts) no se consultan no leídos.
+  const social = FEATURES.social;
+  const { count: unreadCount, clear: clearUnread } = useUnreadNotificationsCount(loggedIn && social);
+  const unreadMessages = useUnreadMessagesCount(loggedIn && social);
 
   const handleSignOut = async () => {
     await createClient().auth.signOut();
@@ -73,23 +76,25 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
     <>
       <header className="sticky top-0 z-40 bg-trevo-dark border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-4">
-          <Link href="/feed" className="flex items-center gap-2 shrink-0">
+          <Link href={social ? '/feed' : loggedIn ? '/admin/proyectos' : '/'} className="flex items-center gap-2 shrink-0">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center text-white font-bold text-sm">
               A
             </div>
           </Link>
 
-          <NavSearch />
+          {social && <NavSearch />}
 
           <nav className="flex items-center gap-1 ml-auto text-sm">
-            <Link
-              href="/feed"
-              className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${isActive('/feed') ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/5'}`}
-              title="Feed"
-              aria-label="Feed"
-            >
-              <Home className="w-5 h-5" />
-            </Link>
+            {social && (
+              <Link
+                href="/feed"
+                className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${isActive('/feed') ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/5'}`}
+                title="Feed"
+                aria-label="Feed"
+              >
+                <Home className="w-5 h-5" />
+              </Link>
+            )}
             {loggedIn && canSeeDashboard && (
               <Link
                 href="/admin/tablero"
@@ -113,6 +118,8 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
 
 
             {loggedIn ? (
+              <>
+              {social && (
               <>
               <Link
                 href="/mensajes"
@@ -147,6 +154,8 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
                   <NotificationsPanel onRead={clearUnread} />
                 </Popover>
               </div>
+              </>
+              )}
 
               <div className="relative">
                 <button
@@ -218,10 +227,12 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
       {/* Tab bar mobile — reemplaza los items que en desktop viven en el header
           y que en pantallas chicas no tenían ningún lugar donde vivir. */}
       <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-trevo-dark border-t border-white/10 flex items-stretch h-14">
-        <Link href="/feed" className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${isActive('/feed') ? 'text-white' : 'text-white/50'}`}>
-          <Home className="w-5 h-5" />
-          Feed
-        </Link>
+        {social && (
+          <Link href="/feed" className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${isActive('/feed') ? 'text-white' : 'text-white/50'}`}>
+            <Home className="w-5 h-5" />
+            Feed
+          </Link>
+        )}
         {loggedIn ? (
           <>
             {canSeeDashboard && (
@@ -234,6 +245,7 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
               <Building2 className="w-5 h-5" />
               Proyectos
             </Link>
+            {social && (
             <Link href="/mensajes" className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${isActive('/mensajes') ? 'text-white' : 'text-white/50'}`}>
               <MessageCircle className="w-5 h-5" />
               {unreadMessages > 0 && (
@@ -243,6 +255,7 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
               )}
               Mensajes
             </Link>
+            )}
             <Link href={profileHref} className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] ${isActive(profileHref) ? 'text-white' : 'text-white/50'}`}>
               <AvatarCircle avatarImage={avatarImage} size="w-5 h-5" />
               Perfil

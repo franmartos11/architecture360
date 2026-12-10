@@ -38,3 +38,15 @@ describe('sitemap del proyecto', () => {
     expect(urls).toHaveLength(3);
   });
 });
+
+describe('sitemap del dominio raíz', () => {
+  it('con la red social apagada lista los portfolios pero no /directorio', async () => {
+    const { resolveProjectSlugForHost } = await import('@/lib/project-host');
+    const { getIndexableProfileHandles } = await import('@/data/profile-repository');
+    vi.mocked(resolveProjectSlugForHost).mockResolvedValueOnce(null);
+    vi.mocked(getIndexableProfileHandles).mockResolvedValueOnce(['ana']);
+    const urls = (await sitemap()).map((r) => r.url);
+    expect(urls.some((u) => u.endsWith('/portfolio/ana'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/directorio'))).toBe(false);
+  });
+});

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, type ReactNode } from 'react';
+import { FEATURES } from '@/lib/features';
 import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { POPOVER, POPOVER_OUT, REDUCED_FADE } from '@/lib/motion';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
@@ -23,7 +24,16 @@ const cache = new Map<string, HoverProfile>();
 // comentario sea solo un link plano sin más contexto. Perezoso: recién pide
 // el perfil la primera vez que se hace hover, y lo cachea en memoria para
 // no repetir el fetch si aparece varias veces en la misma sesión.
-export default function ProfileHoverCard({ handle, loggedIn, isOwnProfile, children }: { handle: string; loggedIn: boolean; isOwnProfile?: boolean; children: ReactNode }) {
+type ProfileHoverCardProps = { handle: string; loggedIn: boolean; isOwnProfile?: boolean; children: ReactNode };
+
+// Los datos de la tarjeta salen de /api/follows/[handle], que con la red
+// social apagada (lib/features.ts) no se sirve: queda solo lo de adentro.
+export default function ProfileHoverCard(props: ProfileHoverCardProps) {
+  if (!FEATURES.social) return <>{props.children}</>;
+  return <SocialProfileHoverCard {...props} />;
+}
+
+function SocialProfileHoverCard({ handle, loggedIn, isOwnProfile, children }: ProfileHoverCardProps) {
   const [profile, setProfile] = useState<HoverProfile | null>(cache.get(handle) ?? null);
   const [open, setOpen] = useState(false);
   const reduced = !!useReducedMotion();

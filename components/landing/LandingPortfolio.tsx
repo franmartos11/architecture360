@@ -1,10 +1,11 @@
+import { FEATURES } from '@/lib/features';
 import Image from 'next/image';
 import Reveal from '@/components/ui/Reveal';
 
 export default function LandingPortfolio() {
   return (
     <section id="portfolio" className="py-14 md:py-16 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto grid md:grid-cols-2 gap-3.5">
+      <div className={`max-w-7xl mx-auto grid gap-3.5 ${FEATURES.social ? 'md:grid-cols-2' : ''}`}>
         <Reveal className="border border-white/10 rounded-[18px] overflow-hidden bg-white/[0.03] flex flex-col">
           <div className="p-7 pb-5.5 flex flex-col gap-3">
             <span className="text-[11.5px] font-medium uppercase tracking-[0.16em] text-brand-300">Portfolio</span>
@@ -29,6 +30,7 @@ export default function LandingPortfolio() {
           />
         </Reveal>
 
+        {FEATURES.social && (
         <Reveal id="comunidad" delay={0.05} className="border border-white/10 rounded-[18px] overflow-hidden bg-white/[0.03] flex flex-col">
           <div className="p-7 pb-5.5 flex flex-col gap-3">
             <span className="text-[11.5px] font-medium uppercase tracking-[0.16em] text-brand-300">Comunidad</span>
@@ -48,6 +50,7 @@ export default function LandingPortfolio() {
             className="w-full flex-1 min-h-[220px] object-cover"
           />
         </Reveal>
+        )}
       </div>
     </section>
   );

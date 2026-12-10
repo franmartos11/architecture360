@@ -1,5 +1,6 @@
 'use client';
 
+import { FEATURES } from '@/lib/features';
 import { useState } from 'react';
 import Image from 'next/image';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
@@ -42,7 +43,7 @@ const AUDIENCES = [
     cta: 'Ver un perfil de ejemplo',
     points: [
       'Perfil con experiencia, formación y proyectos propios',
-      'Publicaciones de avances en el feed de la comunidad',
+      ...(FEATURES.social ? ['Publicaciones de avances en el feed de la comunidad'] : []),
       'Funciona igual con un solo proyecto cargado',
     ],
     image: '/units/gallery-3.png',

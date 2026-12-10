@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import LandingNav from '@/components/landing/LandingNav';
@@ -18,11 +19,11 @@ import LandingFooter from '@/components/landing/LandingFooter';
 // lleva a registrarse o ingresar.
 //
 // Si ya hay sesión, no tiene sentido mostrarle la landing a alguien que ya
-// es cuenta — lo mandamos directo al feed.
+// es cuenta — lo mandamos al feed, o a sus proyectos con la red social apagada.
 export default async function HomePage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (user) redirect('/feed');
+  if (user) redirect(FEATURES.social ? '/feed' : '/admin/proyectos');
 
   return (
     <div className="min-h-screen bg-stone-950 text-white">

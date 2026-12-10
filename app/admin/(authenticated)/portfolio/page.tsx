@@ -1,5 +1,6 @@
 'use client';
 
+import { FEATURES } from '@/lib/features';
 import { m } from 'framer-motion';
 import { useContentIn } from '@/components/ui/Loaded';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -356,7 +357,7 @@ export default function AdminPortfolioPage() {
                   <div>
                     <div className={labelStyle}>TITULAR PROFESIONAL</div>
                     <input value={form.headline} onChange={e => set('headline', e.target.value.slice(0, 90))} maxLength={90} placeholder="Arquitecto · Vivienda y refuncionalización" className={inputStyle} />
-                    <p className="font-light text-[10.5px] text-[rgba(28,25,23,0.4)] mt-[4px]">Es lo primero que se lee debajo de tu nombre en el feed y en las búsquedas. {form.headline.length}/90</p>
+                    <p className="font-light text-[10.5px] text-[rgba(28,25,23,0.4)] mt-[4px]">Es lo primero que se lee debajo de tu nombre{FEATURES.social ? ' en el feed y en las búsquedas' : ' en tu portfolio'}. {form.headline.length}/90</p>
                   </div>
                   <div className="grid grid-cols-2 gap-[10px]">
                     <div>

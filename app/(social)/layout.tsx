@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import { createClient } from '@/lib/supabase/server';
 import { getRequestUser } from '@/lib/supabase/auth';
 import AppShell from '@/components/app/AppShell';
@@ -26,12 +27,12 @@ export default async function SocialLayout({ children }: { children: React.React
     avatarImage = profile?.avatar_image ?? null;
   }
 
-  return (
-    <PresenceProvider>
-      <div className="min-h-screen bg-trevo-light">
-        <AppShell userEmail={user?.email ?? null} profileHandle={profileHandle} avatarImage={avatarImage} companyName={null} isPlatformAdmin={false} />
-        <div className="pb-14 sm:pb-0">{children}</div>
-      </div>
-    </PresenceProvider>
+  const shell = (
+    <div className="min-h-screen bg-trevo-light">
+      <AppShell userEmail={user?.email ?? null} profileHandle={profileHandle} avatarImage={avatarImage} companyName={null} isPlatformAdmin={false} />
+      <div className="pb-14 sm:pb-0">{children}</div>
+    </div>
   );
+  // "En línea" es de los mensajes: con la red social apagada no se abre el canal.
+  return FEATURES.social ? <PresenceProvider>{shell}</PresenceProvider> : shell;
 }

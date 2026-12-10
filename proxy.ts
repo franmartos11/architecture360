@@ -5,6 +5,8 @@ import { isAllowedOrigin, corsHeaders } from '@/lib/cors';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { separarIdioma } from '@/lib/i18n/path';
 import { LOCALE_HEADER, type Locale } from '@/lib/i18n/locales';
+import { FEATURES } from '@/lib/features';
+import { isSocialRoute } from '@/lib/social-routes';
 import { resolveHostProject, canonicalDomainForSlug, isActiveCustomDomainOrigin, isCustomDomainWithoutSite, isPlatformHost, normalizeHost } from '@/lib/project-host';
 
 // Nota: mientras no exista un proyecto Supabase configurado (ver
@@ -70,6 +72,16 @@ export async function proxy(request: NextRequest) {
     }
     return response;
   };
+
+  // Red social apagada (lib/features.ts): sus páginas y APIs no se sirven,
+  // aunque el código siga ahí. Se corta antes de consultar dominios o sesión.
+  // Las páginas se reescriben a una ruta privada (carpeta con "_", que Next
+  // no sirve): responde 404 con la página de "no encontrado" del sitio, en
+  // vez de una página en blanco.
+  if (!FEATURES.social && isSocialRoute(pathname)) {
+    if (isApiRoute) return withCors(NextResponse.json({ error: 'No encontrado' }, { status: 404 }));
+    return NextResponse.rewrite(new URL('/_red-social-apagada', request.url));
+  }
 
   const isAdminScope = pathname.startsWith('/admin') || pathname.startsWith('/api/admin');
 

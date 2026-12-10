@@ -1,5 +1,6 @@
 'use client';
 
+import { FEATURES } from '@/lib/features';
 import { useState } from 'react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { Menu, X } from 'lucide-react';
@@ -8,7 +9,7 @@ import Collapse from '@/components/ui/Collapse';
 const ANCHOR_LINKS = [
   { href: '#producto', label: 'Producto' },
   { href: '#portfolio', label: 'Portfolio' },
-  { href: '#comunidad', label: 'Comunidad' },
+  ...(FEATURES.social ? [{ href: '#comunidad', label: 'Comunidad' }] : []),
   { href: '#como-funciona', label: 'Cómo funciona' },
   { href: '#preguntas', label: 'Preguntas' },
 ];

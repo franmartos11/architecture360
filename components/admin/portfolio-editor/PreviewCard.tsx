@@ -1,5 +1,6 @@
 'use client';
 
+import { FEATURES } from '@/lib/features';
 import { useState } from 'react';
 import { getAvailabilityInfo } from '@/lib/profile-availability';
 import type { ProfileAvailability, ProfileSkill } from '@/types';
@@ -31,13 +32,15 @@ export default function PreviewCard({ avatarImage, name, headline, location, ava
         <span className="font-semibold text-[12.5px] text-[#1c1a17]">Vista previa</span>
         <span className="text-[10.5px] text-[rgba(28,25,23,0.42)]">como te ven</span>
         <div className="flex-1" />
-        <button
-          type="button"
-          onClick={() => setMode(m => (m === 'card' ? 'feed' : 'card'))}
-          className="text-[11px] font-medium text-[#4a6647] hover:underline"
-        >
-          {mode === 'card' ? 'Ver en el feed' : 'Ver tarjeta'}
-        </button>
+        {FEATURES.social && (
+          <button
+            type="button"
+            onClick={() => setMode(m => (m === 'card' ? 'feed' : 'card'))}
+            className="text-[11px] font-medium text-[#4a6647] hover:underline"
+          >
+            {mode === 'card' ? 'Ver en el feed' : 'Ver tarjeta'}
+          </button>
+        )}
       </div>
       <div className="p-[16px] bg-[#f5f4f0]">
         <div className="rounded-[13px] bg-white border border-[rgba(28,25,23,0.08)] overflow-hidden">

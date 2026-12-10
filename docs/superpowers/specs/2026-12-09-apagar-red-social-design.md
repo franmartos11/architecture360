@@ -4,7 +4,7 @@
 Atrium pasa a ser una herramienta para cargar proyectos y publicar sus sitios. La parte de red social se deja de usar, pero el código, las tablas y las funciones quedan intactos para poder volver a prenderla más adelante.
 
 ## Objetivos
-- Un solo interruptor `SOCIAL_ENABLED` (constante en `lib/features.ts`, en `false`). Cambiarlo a `true` deja todo como hoy.
+- Un solo interruptor `FEATURES.social` (en `lib/features.ts`, en `false`). Cambiarlo a `true` deja todo como hoy.
 - Con el interruptor apagado, nadie llega a lo social: ni por la interfaz ni escribiendo la URL.
 - El portfolio público (`/portfolio/[handle]`) y su editor (`/admin/portfolio`) **siguen andando**, sin sus partes sociales.
 
@@ -19,15 +19,15 @@ Atrium pasa a ser una herramienta para cargar proyectos y publicar sus sitios. L
 - C. Guardarlo en una rama y sacarlo de main: en la práctica es borrarlo.
 
 ## Qué se apaga
-**Páginas** (el proxy devuelve 404): `/feed`, `/mensajes/**`, `/guardados`, `/etiqueta/**`, `/directorio`, `/portfolio/[handle]/seguidores`, `/portfolio/[handle]/siguiendo`.
+**Páginas** (el proxy las reescribe a una ruta privada: 404 con la página de "no encontrado"): `/feed`, `/mensajes/**`, `/guardados`, `/etiqueta/**`, `/directorio`, `/portfolio/[handle]/seguidores`, `/portfolio/[handle]/siguiendo`.
 
 **APIs** (404 desde el proxy): `/api/posts/**`, `/api/post-comments/**`, `/api/conversations/**`, `/api/follows/**`, `/api/notifications/**`, `/api/blocks/**`, `/api/reports/**`, `/api/events/**`, `/api/profiles/suggestions`.
 Quedan: `/api/profiles/search` (buscador de personas del admin), `/api/comments` (comentarios del sitio público), `/api/collaborators`, `/api/members`, `/api/transfers` y el resto.
 
 **Entradas en la interfaz** (se esconden con el interruptor):
 - Barra de arriba (`AppShell`, compartida por el admin y el portfolio): sin Feed, Mensajes, campanita ni buscador de personas. Quedan logo, mi perfil/portfolio, admin y salir. El logo lleva a `/admin/proyectos`.
-- Portfolio público: sin seguir, sin mensaje, sin contadores de seguidores/siguiendo, sin la pestaña Publicaciones ni el contador de vistas del feed.
-- Tarjeta de perfil al pasar el mouse (`ProfileHoverCard`, se usa en comentarios): sin botón seguir.
+- Portfolio público: sin seguir, sin mensaje, sin contadores de seguidores/siguiendo, sin la pestaña Publicaciones; no registra vistas (`profile_views`, solo las usaba el feed).
+- Tarjeta de perfil al pasar el mouse (`ProfileHoverCard`, se usa en comentarios): no se muestra (sus datos salen de `/api/follows/[handle]`, que se apaga); queda el link al portfolio.
 - Avances de obra: sin "Compartir en el feed" (queda "Enviar a los interesados").
 - `app/page.tsx`: con sesión manda a `/admin/proyectos` en vez de `/feed`.
 - `app/proyecto/not-found.tsx`: el link a `/directorio` se esconde.
