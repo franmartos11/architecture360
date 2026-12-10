@@ -17,6 +17,9 @@ import {
   emailsOfUsers,
   getSupportSession,
   getWorkingCompany,
+  requireSalesCompany,
+  companyProjects,
+  countUncontactedLeads,
 } from '@/lib/company/server';
 
 function row(role: string, status: string) {
@@ -198,5 +201,110 @@ describe('modo soporte', () => {
     const working = await getWorkingCompany();
     expect(working?.company).toEqual({ id: 'c9', name: 'Otra', status: 'blocked', maxProjects: 4, role: 'administrador' });
     expect(working?.support?.id).toBe('s1');
+  });
+});
+
+describe('requireSalesCompany', () => {
+  const ADMIN = { id: 'fran', email: 'franmartos11@gmail.com' };
+  const supportRow = { id: 's1', company_id: 'c9', expires_at: '2026-12-10T15:00:00Z', company: { name: 'Otra', status: 'blocked', max_projects: 4 } };
+
+  it('sin sesión: 401', async () => {
+    setup(null);
+    const res = await requireSalesCompany();
+    expect('response' in res && res.response.status).toBe(401);
+    expect('response' in res && (await res.response.json())).toEqual({ error: 'No autorizado' });
+  });
+
+  it('editor: 403', async () => {
+    setup({ id: 'u1', email: 'ana@acme.com' }, [row('editor', 'approved')]);
+    const res = await requireSalesCompany();
+    expect('response' in res && res.response.status).toBe(403);
+    expect('response' in res && (await res.response.json())).toEqual({ error: 'Esto es para administradores y gestores de la empresa.' });
+  });
+
+  it('sin empresa: 403', async () => {
+    setup({ id: 'u1', email: 'ana@acme.com' }, [{ data: null }]);
+    const res = await requireSalesCompany();
+    expect('response' in res && res.response.status).toBe(403);
+  });
+
+  it('administrador de una empresa bloqueada, sin soporte: 403', async () => {
+    setup({ id: 'u1', email: 'ana@acme.com' }, [row('administrador', 'blocked')]);
+    const res = await requireSalesCompany();
+    expect('response' in res && res.response.status).toBe(403);
+  });
+
+  it('gestor de una empresa aprobada: working', async () => {
+    setup({ id: 'u1', email: 'ana@acme.com' }, [row('gestor', 'approved')]);
+    const res = await requireSalesCompany();
+    expect('working' in res && res.working.company.role).toBe('gestor');
+    expect('working' in res && res.working.support).toBeNull();
+  });
+
+  it('soporte en una empresa bloqueada: working', async () => {
+    setup(ADMIN, [row('administrador', 'approved')]);
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: supportRow }] }) as never);
+    const res = await requireSalesCompany();
+    expect('working' in res && res.working.company.id).toBe('c9');
+    expect('working' in res && res.working.support?.id).toBe('s1');
+  });
+});
+
+describe('companyProjects', () => {
+  it('lee los proyectos de la empresa con service role, ordenados por nombre', async () => {
+    const admin = mockSupabase({ results: [{ data: [{ id: 'p1', name: 'Torre', slug: 'torre', published: false }, { id: 'p2', name: 'Zeta', slug: 'zeta', published: null }] }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await companyProjects('c1')).toEqual([
+      { id: 'p1', name: 'Torre', slug: 'torre', published: false },
+      { id: 'p2', name: 'Zeta', slug: 'zeta', published: true },
+    ]);
+    const q = admin.from.mock.results[0].value;
+    expect(admin.from).toHaveBeenCalledWith('projects');
+    expect(q.eq).toHaveBeenCalledWith('company_id', 'c1');
+    expect(q.order).toHaveBeenCalledWith('name', { ascending: true });
+  });
+
+  it('tira el error de la base', async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: null, error: new Error('boom') }] }) as never);
+    await expect(companyProjects('c1')).rejects.toThrow('boom');
+  });
+});
+
+describe('countUncontactedLeads', () => {
+  it('sin proyectos: 0 y no consulta leads', async () => {
+    const admin = mockSupabase({ results: [{ data: [] }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await countUncontactedLeads('c1')).toBe(0);
+    expect(admin.from).toHaveBeenCalledTimes(1);
+  });
+
+  it('con proyectos: cuenta las consultas nuevas de esos proyectos', async () => {
+    const admin = mockSupabase({
+      results: [{ data: [{ id: 'p1', name: 'A', slug: 'a', published: true }, { id: 'p2', name: 'B', slug: 'b', published: true }] }, { count: 7 }],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await countUncontactedLeads('c1')).toBe(7);
+    const q = admin.from.mock.results[1].value;
+    expect(admin.from).toHaveBeenNthCalledWith(2, 'leads');
+    expect(q.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+    expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
+    expect(q.eq).toHaveBeenCalledWith('status', 'nuevo');
+  });
+
+  it('error de la base: 0', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const admin = mockSupabase({
+      results: [{ data: [{ id: 'p1', name: 'A', slug: 'a', published: true }] }, { count: null, error: new Error('boom') }],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await countUncontactedLeads('c1')).toBe(0);
+    spy.mockRestore();
+  });
+
+  it('error al leer los proyectos: 0', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: null, error: new Error('boom') }] }) as never);
+    expect(await countUncontactedLeads('c1')).toBe(0);
+    spy.mockRestore();
   });
 });

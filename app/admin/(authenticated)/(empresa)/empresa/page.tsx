@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
+import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 
 interface Member {
@@ -111,7 +112,7 @@ export default function EmpresaPage() {
     <div className="min-h-[calc(100vh-64px)] bg-[#F5F3EE]">
       <main className="max-w-[720px] mx-auto px-4 py-8 sm:px-10 sm:py-10 flex flex-col gap-6">
         <div>
-          <h1 className="m-0 text-[36px] sm:text-[44px] leading-none font-semibold text-gray-900">Mi empresa</h1>
+          <h1 className="m-0 text-[36px] sm:text-[44px] leading-none font-semibold text-gray-900">Equipo</h1>
           {data && (
             <p className="m-0 mt-2 text-sm text-gray-600">
               {data.company.projectCount} de {data.company.maxProjects} proyectos
@@ -135,6 +136,16 @@ export default function EmpresaPage() {
                 <p className="m-0 text-sm text-gray-900">{data.company.name}</p>
               )}
             </section>
+
+            {isAdmin && data.company.status === 'approved' && (
+              <section className={CARD} aria-label="Cupo de proyectos">
+                <h2 className="m-0 text-lg font-semibold text-gray-900">Cupo de proyectos</h2>
+                <p className="m-0 text-sm text-gray-600">
+                  {data.company.projectCount} de {data.company.maxProjects} proyectos
+                </p>
+                <QuotaRequestForm maxProjects={data.company.maxProjects} />
+              </section>
+            )}
 
             <section className={CARD} aria-label="Miembros">
               <h2 className="m-0 text-lg font-semibold text-gray-900">Miembros</h2>

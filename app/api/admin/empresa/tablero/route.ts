@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getWorkingCompany } from '@/lib/company/server';
+import { requireSalesCompany } from '@/lib/company/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { serverError } from '@/lib/api-errors';
@@ -14,12 +14,9 @@ const LIST = 8;
 // Spec: docs/superpowers/specs/2026-12-09-tablero-empresa-design.md
 export async function GET(request: Request) {
   // En modo soporte, el de la empresa de la sesión (administrador, aunque no esté aprobada).
-  const mine = await getWorkingCompany();
-  if (!mine) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-  const company = mine.company;
-  if (!company || (company.status !== 'approved' && !mine.support) || (company.role !== 'administrador' && company.role !== 'gestor')) {
-    return NextResponse.json({ error: 'El tablero es para administradores y gestores de la empresa.' }, { status: 403 });
-  }
+  const access = await requireSalesCompany();
+  if ('response' in access) return access.response;
+  const { company } = access.working;
 
   const range = parseRange(new URL(request.url).searchParams.get('range'));
   const since = rangeSince(range, Date.now());

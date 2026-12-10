@@ -617,6 +617,91 @@ begin
   end if;
 end $$;
 
+-- ─── (n) Pedidos de cupo y notas internas ───────────────────────────
+-- Spec: docs/superpowers/specs/2026-12-10-paneles-empresa-y-plataforma-design.md
+-- Las dos tablas son solo de service role: el admin desde el navegador no
+-- ve filas ni inserta. Un segundo pedido pendiente de la misma empresa
+-- no entra.
+reset role;
+select set_config('request.jwt.claims', '', true);
+insert into company_quota_requests (company_id, requested_max, note)
+values (current_setting('t.company_a')::uuid, 5, 'prueba');
+insert into company_admin_notes (company_id, contact_name, notes)
+values (current_setting('t.company_a')::uuid, 'Contacto de prueba', 'nota de prueba');
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_pedidos int;
+  v_notas int;
+  v_ins_pedido text;
+  v_ins_nota text;
+begin
+  -- Sin permisos (revoke) o sin políticas (RLS): las dos cosas cuentan como "no ve nada".
+  begin
+    select count(*) into v_pedidos from company_quota_requests;
+  exception
+    when insufficient_privilege then v_pedidos := 0;
+  end;
+  begin
+    select count(*) into v_notas from company_admin_notes;
+  exception
+    when insufficient_privilege then v_notas := 0;
+  end;
+  begin
+    insert into company_quota_requests (company_id, requested_max)
+    values (current_setting('t.company_a')::uuid, 9);
+    v_ins_pedido := 'entró';
+  exception
+    when insufficient_privilege then v_ins_pedido := 'rechazado';
+    when others then v_ins_pedido := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  begin
+    insert into company_admin_notes (company_id, notes)
+    values (current_setting('t.company_a')::uuid, 'desde el navegador');
+    v_ins_nota := 'entró';
+  exception
+    when insufficient_privilege then v_ins_nota := 'rechazado';
+    when others then v_ins_nota := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_pedidos = 0 and v_ins_pedido = 'rechazado' then
+    raise notice 'ok    (n) desde el navegador no se leen ni se crean pedidos de cupo';
+  else
+    raise notice 'FALLA (n) pedidos de cupo desde el navegador: ve % fila(s), insertar: %', v_pedidos, v_ins_pedido;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+  if v_notas = 0 and v_ins_nota = 'rechazado' then
+    raise notice 'ok    (n) desde el navegador no se leen ni se escriben notas internas';
+  else
+    raise notice 'FALLA (n) notas internas desde el navegador: ve % fila(s), insertar: %', v_notas, v_ins_nota;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Un solo pedido pendiente por empresa.
+reset role;
+select set_config('request.jwt.claims', '', true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into company_quota_requests (company_id, requested_max)
+    values (current_setting('t.company_a')::uuid, 8);
+    v_resultado := 'entró';
+  exception
+    when unique_violation then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (n) no puede haber dos pedidos de cupo pendientes de la misma empresa';
+  else
+    raise notice 'FALLA (n) segundo pedido de cupo pendiente: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
 -- ─── Resultado ──────────────────────────────────────────────────────
 reset role;
 select set_config('request.jwt.claims', '', true);

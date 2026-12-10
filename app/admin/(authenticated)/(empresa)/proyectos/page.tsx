@@ -14,6 +14,7 @@ import { getProjectHref, getProjectPreviewHref } from '@/lib/project-url';
 import { slugify } from '@/lib/slug';
 import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_SALE_MODE } from '@/lib/project-types';
 import { pluralize } from '@/lib/units';
+import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import { FEATURES } from '@/lib/features';
 import { newProjectBlocker, quotaReachedMessage, type CompanyRole } from '@/lib/company-roles';
 import type { ProjectType, ProjectSaleMode } from '@/types';
@@ -361,6 +362,9 @@ export default function MisProyectosPage() {
       ) : blocker === 'quota' && company ? (
         <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] lg:max-w-[380px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 px-4 py-8 sm:p-7">
           <p className="m-0 text-sm text-gray-600">{quotaReachedMessage(company.maxProjects)}</p>
+          <div className="mt-4">
+            <QuotaRequestForm maxProjects={company.maxProjects} />
+          </div>
         </aside>
       ) : (
         <NewProjectPanel

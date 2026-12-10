@@ -102,3 +102,26 @@ export function buildPlatformOverview(input: PlatformOverviewInput): PlatformOve
     projectsByCompany,
   };
 }
+
+/** Ingreso más reciente de cada empresa (null si nadie entró nunca). Ignora personas sin empresa. */
+export function lastSignInByCompany(
+  people: { company: { id: string } | null; lastSignInAt: string | null }[],
+): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const p of people) {
+    if (!p.company) continue;
+    const id = p.company.id;
+    const cur = out[id] ?? null;
+    if (!(id in out)) out[id] = null;
+    if (p.lastSignInAt && (cur === null || Date.parse(p.lastSignInAt) > Date.parse(cur))) out[id] = p.lastSignInAt;
+  }
+  return out;
+}
+
+/** Días enteros (hacia abajo) desde `iso` hasta `now`; null si no hay fecha. */
+export function daysSince(iso: string | null, now: Date): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  return Math.max(0, Math.floor((now.getTime() - t) / 86_400_000));
+}

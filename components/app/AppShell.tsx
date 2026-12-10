@@ -185,7 +185,7 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
                     {companyName !== null && !inSupport && (
                       <Link href="/admin/empresa" role="menuitem" onClick={() => setMenuOpen(false)} className={ITEM_LINK}>
                         <Briefcase className="w-4 h-4 text-trevo-dark/40" />
-                        Mi empresa
+                        Equipo
                       </Link>
                     )}
                     {isPlatformAdmin && (

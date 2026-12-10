@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPlatformOverview, type PlatformOverviewInput } from './platform-overview';
+import { buildPlatformOverview, daysSince, lastSignInByCompany, type PlatformOverviewInput } from './platform-overview';
 
 const company = (id: string, status: string, maxProjects: number) => ({ id, name: `Empresa ${id}`, status, maxProjects });
 const project = (id: string, companyId: string, published = true) => ({
@@ -63,4 +63,38 @@ describe('buildPlatformOverview', () => {
     expect(totals.leads).toBe(1);
     expect(projectsByCompany.b[0].leads).toBe(1);
   });
+});
+
+describe('lastSignInByCompany', () => {
+  it('toma el ingreso más nuevo de cada empresa', () => {
+    const r = lastSignInByCompany([
+      { company: { id: 'a' }, lastSignInAt: '2026-12-01T10:00:00Z' },
+      { company: { id: 'a' }, lastSignInAt: '2026-12-05T10:00:00Z' },
+    ]);
+    expect(r).toEqual({ a: '2026-12-05T10:00:00Z' });
+  });
+
+  it('si uno nunca entró y otro sí, vale el del que entró', () => {
+    const r = lastSignInByCompany([
+      { company: { id: 'a' }, lastSignInAt: null },
+      { company: { id: 'a' }, lastSignInAt: '2026-12-02T10:00:00Z' },
+    ]);
+    expect(r).toEqual({ a: '2026-12-02T10:00:00Z' });
+  });
+
+  it('empresa donde nadie entró nunca queda en null; personas sin empresa se ignoran', () => {
+    const r = lastSignInByCompany([
+      { company: { id: 'b' }, lastSignInAt: null },
+      { company: null, lastSignInAt: '2026-12-02T10:00:00Z' },
+    ]);
+    expect(r).toEqual({ b: null });
+  });
+});
+
+describe('daysSince', () => {
+  const now = new Date('2026-12-10T12:00:00Z');
+  it('null si nunca', () => expect(daysSince(null, now)).toBeNull());
+  it('hace 36 horas es 1 día', () => expect(daysSince('2026-12-09T00:00:00Z', now)).toBe(1));
+  it('hace menos de un día es 0', () => expect(daysSince('2026-12-10T01:00:00Z', now)).toBe(0));
+  it('hace 30 días justos es 30', () => expect(daysSince('2026-11-10T12:00:00Z', now)).toBe(30));
 });

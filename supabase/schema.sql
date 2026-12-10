@@ -3619,6 +3619,42 @@ $$;
 revoke execute on function project_role_rank(uuid) from public, anon;
 grant execute on function project_role_rank(uuid) to authenticated;
 
+-- ─── Pedidos de cupo y notas internas (2026-12-10) ───────────────────
+-- Dos tablas del panel de plataforma y del panel de empresa. Las leen y
+-- escriben solo las rutas /api/admin con service role (RLS prendida, sin
+-- políticas y sin permisos para el navegador), igual que las sesiones de
+-- soporte.
+-- company_quota_requests: una empresa pide más cupo de proyectos; a lo
+-- sumo un pedido pendiente por empresa. company_admin_notes: ficha
+-- interna de contacto y notas que solo ve el admin global.
+-- Spec: docs/superpowers/specs/2026-12-10-paneles-empresa-y-plataforma-design.md
+create table if not exists company_quota_requests (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references companies(id) on delete cascade,
+  requested_by uuid references auth.users(id) on delete set null,
+  requested_max int not null check (requested_max >= 1),
+  note text check (note is null or char_length(note) <= 1000),
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'dismissed')),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+create unique index if not exists idx_company_quota_requests_one_pending
+  on company_quota_requests(company_id) where status = 'pending';
+alter table company_quota_requests enable row level security;
+revoke all on company_quota_requests from anon, authenticated;
+
+create table if not exists company_admin_notes (
+  company_id uuid primary key references companies(id) on delete cascade,
+  contact_name text check (contact_name is null or char_length(contact_name) <= 120),
+  contact_email text check (contact_email is null or char_length(contact_email) <= 200),
+  contact_phone text check (contact_phone is null or char_length(contact_phone) <= 50),
+  notes text check (notes is null or char_length(notes) <= 4000),
+  updated_at timestamptz not null default now()
+);
+alter table company_admin_notes enable row level security;
+revoke all on company_admin_notes from anon, authenticated;
+
 -- ─── Trigger: aprobación y cupo al crear un proyecto ─────────────────
 -- Vale para crear y para duplicar (los dos son un insert en projects), y
 -- también para inserts con service role: nadie crea proyectos en una

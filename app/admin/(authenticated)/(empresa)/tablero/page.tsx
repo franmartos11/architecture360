@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
+import { openProject as openProjectAndGo } from '@/lib/open-project';
 import { formatRelativeTime } from '@/lib/relativeTime';
 import { LEAD_STAGES, LEAD_STAGE_LABELS, type CompanyDashboardNumbers } from '@/lib/company-dashboard';
 
@@ -75,17 +76,11 @@ export default function TableroPage() {
     return () => { cancelled = true; };
   }, [range]);
 
-  // Entra al proyecto (misma cookie que /admin/proyectos) y va a la pantalla pedida.
+  // Entra al proyecto y va a la pantalla pedida.
   const openProject = async (projectId: string, href: string, key: string) => {
     setOpening(key);
     try {
-      const res = await fetch('/api/admin/active-project', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      window.location.assign(href); // recarga: las rutas API leen la cookie nueva
+      await openProjectAndGo(projectId, href);
     } catch {
       setOpening(null);
       toast('No se pudo entrar a ese proyecto.', 'error');

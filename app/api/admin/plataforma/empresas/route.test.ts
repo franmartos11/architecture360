@@ -40,7 +40,9 @@ describe('GET /api/admin/plataforma/empresas', () => {
         { data: [{ project_id: '1' }] }, // wa_visitas próximas
         { data: [{ company_id: 'a' }, { company_id: 'b' }, { company_id: 'a' }] }, // company_members
         { data: [{ id: 'i1', company_id: 'b', email: 'leo@acme.com', role: 'editor', created_at: '2026-12-02' }] }, // company_invitations
+        { data: [{ id: 'q1', company_id: 'a', requested_max: 6, note: 'crecemos', created_at: '2026-12-09' }] }, // company_quota_requests pendientes
         { data: [{ id: 'u1', display_name: 'Ana' }] }, // profiles
+        { data: [{ company_id: 'a', contact_name: 'Luz', contact_email: 'luz@acme.com', contact_phone: null, notes: 'VIP', updated_at: '2026-12-09T10:00:00Z' }] }, // company_admin_notes
       ],
     });
     vi.mocked(createAdminClient).mockReturnValue(supabase as never);
@@ -61,15 +63,23 @@ describe('GET /api/admin/plataforma/empresas', () => {
     expect(b.projects).toEqual([]);
     expect(b.invitations).toEqual([{ id: 'i1', email: 'leo@acme.com', role: 'editor', createdAt: '2026-12-02' }]);
     expect(a.invitations).toEqual([]);
+    expect(a.quotaRequest).toEqual({ id: 'q1', requestedMax: 6, note: 'crecemos', createdAt: '2026-12-09' });
+    expect(b.quotaRequest).toBeNull();
+    expect(a.adminNotes).toEqual({ contactName: 'Luz', contactEmail: 'luz@acme.com', contactPhone: '', notes: 'VIP', updatedAt: '2026-12-09T10:00:00Z' });
+    expect(b.adminNotes).toBeNull();
+    expect(supabase.from).toHaveBeenCalledWith('company_admin_notes');
+    expect(supabase.from).toHaveBeenCalledWith('company_quota_requests');
+    expect(supabase.from.mock.results[7].value.eq).toHaveBeenCalledWith('status', 'pending');
 
     expect(summary).toEqual({
       days: 30,
       totals: { companies: { approved: 1, pending: 2, blocked: 1 }, projects: 3, published: 2, leads: 3, uncontacted: 1, upcomingVisits: 1 },
       atLimit: [],
       quiet: [],
+      quotaRequests: [{ companyId: 'a', companyName: 'Empresa a', requestedMax: 6 }],
     });
     // Una consulta por tabla, no una por empresa.
-    expect(supabase.from).toHaveBeenCalledTimes(8);
+    expect(supabase.from).toHaveBeenCalledTimes(10);
   });
 
   it('si falla una consulta de los números: 500', async () => {

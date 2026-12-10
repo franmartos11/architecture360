@@ -2,6 +2,8 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
+import { daysSince, lastSignInByCompany } from '@/lib/platform-overview';
+import { currentMonth, type AiUsageSummary } from '@/lib/platform-ai-usage';
 import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 
 type Status = 'pending' | 'approved' | 'blocked';
@@ -19,6 +21,16 @@ interface CompanyRow {
   approvedAt: string | null;
   invitations: { id: string; email: string; role: string; createdAt: string }[];
   projects: ProjectRow[];
+  quotaRequest: { id: string; requestedMax: number; note: string | null; createdAt: string } | null;
+  adminNotes: AdminNotes | null;
+}
+
+interface AdminNotes {
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  notes: string;
+  updatedAt: string;
 }
 
 interface ProjectRow {
@@ -43,6 +55,7 @@ interface Summary {
   };
   atLimit: { id: string; name: string; projectCount: number; maxProjects: number }[];
   quiet: { id: string; name: string; projectCount: number }[];
+  quotaRequests: { companyId: string; companyName: string; requestedMax: number }[];
 }
 
 interface Person {
@@ -107,7 +120,7 @@ function supportOutcome(r: SupportLogRow, activeId: string | null): string {
   return `venció ${fmtDateTime(r.expiresAt)}`;
 }
 
-function Stat({ label, value, detail, warn = false }: { label: string; value: number; detail?: string; warn?: boolean }) {
+function Stat({ label, value, detail, warn = false }: { label: string; value: number | string; detail?: string; warn?: boolean }) {
   return (
     <div className={`rounded-[12px] border p-4 flex flex-col gap-1 ${warn ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}`}>
       <span className="text-xs font-semibold uppercase tracking-wide text-gray-600">{label}</span>
@@ -117,9 +130,110 @@ function Stat({ label, value, detail, warn = false }: { label: string; value: nu
   );
 }
 
+const fmtUsd = (n: number) => `USD ${n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const ORIGIN_LABELS: Record<string, string> = { respuesta: 'Respuesta', seguimiento: 'Seguimiento', web: 'Web', simulador: 'Simulador' };
+
+// Los últimos 6 meses (hora Argentina), del actual hacia atrás.
+function lastMonths(count: number): { value: string; label: string }[] {
+  const [y, m] = currentMonth(new Date()).split('-').map(Number);
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - i, 15));
+    const name = d.toLocaleDateString('es-AR', { month: 'long', timeZone: 'UTC' });
+    return { value: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`, label: `${name} ${d.getUTCFullYear()}` };
+  });
+}
+
+function AiUsageTab({ get }: { get: <T>(url: string) => Promise<T> }) {
+  const months = useMemo(() => lastMonths(6), []);
+  const [month, setMonth] = useState(months[0].value);
+  const [data, setData] = useState<AiUsageSummary | null>(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    get<AiUsageSummary>(`/api/admin/plataforma/uso-ia?month=${month}`)
+      .then((d) => { if (alive) setData(d); })
+      .catch(() => { if (alive) setError('No se pudo cargar el uso de IA.'); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month]);
+
+  return (
+    <section className={CARD} aria-label="Uso de IA">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="m-0 text-lg font-semibold text-gray-900">Uso de IA</h2>
+        <select aria-label="Mes" value={month} onChange={(e) => { setMonth(e.target.value); setData(null); setError(''); setOpen(null); }} className={FIELD}>
+          {months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        </select>
+      </div>
+      {error && <p role="alert" className="m-0 text-sm text-red-700">{error}</p>}
+      {!data && !error && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
+      {data && (
+        <>
+          <p className="m-0 text-sm text-gray-900">
+            <strong className="text-[28px] leading-none font-semibold">{fmtUsd(data.totalUsd)}</strong>
+            <span className="text-gray-600"> · {plural(data.responses, 'respuesta', 'respuestas')}</span>
+          </p>
+          {data.unpriced > 0 && (
+            <p className="m-0 text-xs text-amber-900">
+              {data.unpriced} {data.unpriced === 1 ? 'respuesta con un modelo sin precio cargado: no suma' : 'respuestas con un modelo sin precio cargado: no suman'} costo.
+            </p>
+          )}
+          {data.companies.length === 0 ? (
+            <p className="m-0 text-sm text-gray-600">No hubo respuestas de IA en este mes.</p>
+          ) : (
+            <ul className="m-0 p-0 list-none flex flex-col divide-y divide-gray-100">
+              {data.companies.map((c) => (
+                <li key={c.id} className="py-2 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    aria-expanded={open === c.id}
+                    onClick={() => setOpen(open === c.id ? null : c.id)}
+                    className="min-h-[44px] flex items-center justify-between gap-3 text-left text-sm text-gray-900"
+                  >
+                    <span className="font-medium">{c.name}</span>
+                    <span className="text-gray-600">{fmtUsd(c.usd)} · {plural(c.responses, 'respuesta', 'respuestas')}</span>
+                  </button>
+                  {open === c.id && (
+                    <div className="grid sm:grid-cols-2 gap-3 pb-2">
+                      <div>
+                        <h3 className={SECTION_TITLE}>Por proyecto</h3>
+                        <ul className="m-0 mt-1 p-0 list-none flex flex-col gap-1 text-sm text-gray-900">
+                          {c.projects.map((p) => (
+                            <li key={p.id} className="flex justify-between gap-2">
+                              <span>{p.name}</span>
+                              <span className="text-gray-600">{fmtUsd(p.usd)} · {p.responses}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h3 className={SECTION_TITLE}>Por origen</h3>
+                        <ul className="m-0 mt-1 p-0 list-none flex flex-col gap-1 text-sm text-gray-900">
+                          {Object.entries(c.byOrigin).map(([o, n]) => (
+                            <li key={o} className="flex justify-between gap-2">
+                              <span>{ORIGIN_LABELS[o] ?? o}</span>
+                              <span className="text-gray-600">{n}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function PlataformaPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<'empresas' | 'personas' | 'soporte' | 'conflictos'>('empresas');
+  const [tab, setTab] = useState<'empresas' | 'personas' | 'soporte' | 'conflictos' | 'ia'>('empresas');
   // null = automático: Pendientes si hay alguna, si no Todas.
   const [chosenFilter, setFilter] = useState<'pending' | 'all' | null>(null);
   const [companies, setCompanies] = useState<CompanyRow[] | null>(null);
@@ -127,6 +241,7 @@ export default function PlataformaPage() {
   const [support, setSupport] = useState<SupportState | null>(null);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [aiMonthly, setAiMonthly] = useState<AiUsageSummary | null>(null);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
@@ -140,7 +255,12 @@ export default function PlataformaPage() {
   // Cupo a aprobar / editar y nombre por empresa; los valores solo existen mientras se editan.
   const [quotas, setQuotas] = useState<Record<string, string>>({});
   const [names, setNames] = useState<Record<string, string>>({});
+  // Notas internas por empresa: borrador mientras se edita y si la sección vacía está desplegada.
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, Omit<AdminNotes, 'updatedAt'>>>({});
+  const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({});
   // "Sumar a empresa" desde Personas: la fila abierta y lo elegido.
+  const [movingProject, setMovingProject] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<Record<string, string>>({});
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignCompany, setAssignCompany] = useState('');
   const [assignRole, setAssignRole] = useState<CompanyRole>('editor');
@@ -177,6 +297,34 @@ export default function PlataformaPage() {
   };
 
   useEffect(load, []);
+
+  // Último ingreso por empresa, calculado de Personas (ya cargadas). Sin personas, no se muestra nada.
+  const lastSignIns = useMemo(() => (people ? lastSignInByCompany(people) : null), [people]);
+  const lastSignInLabel = (companyId: string): string | null => {
+    if (!lastSignIns) return null;
+    const d = daysSince(lastSignIns[companyId] ?? null, new Date());
+    if (d === null) return 'nunca';
+    return d === 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`;
+  };
+  const inactive = useMemo(() => {
+    if (!lastSignIns || !companies) return [];
+    const now = new Date();
+    return companies.filter((c) => {
+      if (c.status !== 'approved') return false;
+      const d = daysSince(lastSignIns[c.id] ?? null, now);
+      return d === null || d >= 30;
+    });
+  }, [lastSignIns, companies]);
+
+  // La tarjeta "IA este mes" carga aparte: si falla, no aparece.
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/plataforma/uso-ia')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && d) setAiMonthly(d); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const patch = async (id: string, body: Record<string, unknown>, okMessage: string) => {
     setBusy(true);
@@ -258,6 +406,20 @@ export default function PlataformaPage() {
     }
   };
 
+  const resolveQuotaRequest = (requestId: string, action: 'approve' | 'dismiss') =>
+    send(
+      `/api/admin/plataforma/pedidos-cupo/${requestId}`,
+      'PATCH',
+      { action },
+      action === 'approve' ? 'Pedido aprobado: ya tienen el cupo nuevo.' : 'Pedido descartado.',
+      'No se pudo resolver el pedido.',
+      // Otro click u otra pestaña ya lo resolvió: se recarga para ver cómo quedó.
+      (data) => {
+        toast(typeof data.error === 'string' ? data.error : 'Ese pedido ya se resolvió.', 'error');
+        load();
+      },
+    );
+
   const createCompany = async () => {
     const quota = Number(newQuota);
     if (!newName.trim() || newQuota.trim() === '' || !Number.isInteger(quota) || quota < 0) return;
@@ -317,6 +479,28 @@ export default function PlataformaPage() {
     if (done) setAssigning(null);
   };
 
+  // Pasa un proyecto a otra empresa, avisando antes qué viaja con él y si la de destino se pasa del cupo.
+  const moveProject = async (p: ProjectRow, from: CompanyRow) => {
+    const target = companies?.find((x) => x.id === moveTarget[p.id]);
+    if (!target) return;
+    const after = target.projectCount + 1;
+    const lines = [
+      `¿Pasar ${p.name} a ${target.name}? Se van con el proyecto el sitio, el dominio, las consultas, las visitas y el bot. La gente de ${from.name} deja de verlo.`,
+    ];
+    if (after > target.maxProjects) lines.push(`${target.name} va a quedar con ${after} proyectos y su cupo es ${target.maxProjects}.`);
+    if (target.status === 'pending') lines.push(`${target.name} todavía no está aprobada: hasta que la apruebes, su gente no ve el proyecto y el chat del sitio queda apagado.`);
+    lines.push('Si el tema usa una fuente subida por la empresa, la vista previa vuelve a la fuente estándar.');
+    if (!window.confirm(lines.join('\n\n'))) return;
+    const done = await send(
+      `/api/admin/plataforma/proyectos/${p.id}/mover`,
+      'POST',
+      { companyId: target.id },
+      `${p.name} ahora es de ${target.name}.`,
+      'No se pudo pasar el proyecto.',
+    );
+    if (done) setMovingProject(null);
+  };
+
   // Abre una sesión de soporte de 2 horas y lleva a los proyectos de la empresa.
   const enterSupport = async (c: CompanyRow) => {
     if (!window.confirm(`¿Entrar como soporte a ${c.name}? Vas a poder ver y cambiar todos sus proyectos durante 2 horas. Queda registrado.`)) return;
@@ -359,6 +543,18 @@ export default function PlataformaPage() {
   };
 
   // El input de cupo arranca en 1 al aprobar y en el valor actual al editar.
+  const savedNotesOf = (c: CompanyRow) => ({
+    contactName: c.adminNotes?.contactName ?? '',
+    contactEmail: c.adminNotes?.contactEmail ?? '',
+    contactPhone: c.adminNotes?.contactPhone ?? '',
+    notes: c.adminNotes?.notes ?? '',
+  });
+  const notesDraftOf = (c: CompanyRow) => noteDrafts[c.id] ?? savedNotesOf(c);
+  const saveNotes = async (c: CompanyRow) => {
+    const draft = notesDraftOf(c);
+    const ok = await send(`/api/admin/plataforma/empresas/${c.id}/notas`, 'PUT', draft, 'Notas guardadas', 'No se pudieron guardar las notas');
+    if (ok) setNoteDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id]) => id !== c.id)));
+  };
   const quotaOf = (c: CompanyRow) => quotas[c.id] ?? String(c.status === 'pending' ? 1 : c.maxProjects);
   const parsedQuota = (c: CompanyRow) => {
     const n = Number(quotaOf(c));
@@ -381,6 +577,7 @@ export default function PlataformaPage() {
     { id: 'empresas' as const, label: `Empresas${pendingCount ? ` (${pendingCount})` : ''}` },
     { id: 'personas' as const, label: 'Personas' },
     ...(support ? [{ id: 'soporte' as const, label: support.active ? 'Soporte (activo)' : 'Soporte' }] : []),
+    { id: 'ia' as const, label: 'Uso de IA' },
     ...(conflicts.length > 0 ? [{ id: 'conflictos' as const, label: `Conflictos (${conflicts.length})` }] : []),
   ];
 
@@ -395,7 +592,7 @@ export default function PlataformaPage() {
         {companies && summary && (
           <section aria-label="Resumen" className="flex flex-col gap-3">
             <h2 className={SECTION_TITLE}>Últimos {summary.days} días</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <Stat
                 label="Empresas"
                 value={summary.totals.companies.approved}
@@ -410,9 +607,25 @@ export default function PlataformaPage() {
               <Stat label="Consultas" value={summary.totals.leads} />
               <Stat label="Sin contactar" value={summary.totals.uncontacted} warn={summary.totals.uncontacted > 0} />
               <Stat label="Visitas próximas" value={summary.totals.upcomingVisits} />
+              {aiMonthly && <Stat label="IA este mes" value={fmtUsd(aiMonthly.totalUsd)} detail={plural(aiMonthly.responses, 'respuesta', 'respuestas')} />}
             </div>
-            {(summary.atLimit.length > 0 || summary.quiet.length > 0) && (
+            {(summary.quotaRequests.length > 0 || summary.atLimit.length > 0 || summary.quiet.length > 0 || inactive.length > 0) && (
               <div className="grid sm:grid-cols-2 gap-3">
+                {summary.quotaRequests.length > 0 && (
+                  <div className={CARD}>
+                    <h3 className="m-0 text-sm font-semibold text-gray-900">Pedidos de cupo</h3>
+                    <p className="m-0 text-xs text-gray-600">Empresas que piden más proyectos.</p>
+                    <ul className="m-0 p-0 list-none flex flex-col">
+                      {summary.quotaRequests.map((q) => (
+                        <li key={q.companyId}>
+                          <button type="button" onClick={() => goToCompany(q.companyId)} className={`${LINK_BTN} px-0 text-left`}>
+                            {q.companyName} <span className="font-normal text-gray-600">· pide {q.requestedMax} proyectos</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {summary.atLimit.length > 0 && (
                   <div className={CARD}>
                     <h3 className="m-0 text-sm font-semibold text-gray-900">En el límite del cupo</h3>
@@ -437,6 +650,21 @@ export default function PlataformaPage() {
                         <li key={c.id}>
                           <button type="button" onClick={() => goToCompany(c.id)} className={`${LINK_BTN} px-0 text-left`}>
                             {c.name} <span className="font-normal text-gray-600">· {c.projectCount === 0 ? 'sin proyectos' : plural(c.projectCount, 'proyecto', 'proyectos')}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {inactive.length > 0 && (
+                  <div className={CARD}>
+                    <h3 className="m-0 text-sm font-semibold text-gray-900">Sin ingresos en 30 días</h3>
+                    <p className="m-0 text-xs text-gray-600">Empresas activas donde nadie entró al panel en el último mes.</p>
+                    <ul className="m-0 p-0 list-none flex flex-col">
+                      {inactive.map((c) => (
+                        <li key={c.id}>
+                          <button type="button" onClick={() => goToCompany(c.id)} className={`${LINK_BTN} px-0 text-left`}>
+                            {c.name} <span className="font-normal text-gray-600">· último ingreso: {lastSignInLabel(c.id)}</span>
                           </button>
                         </li>
                       ))}
@@ -530,6 +758,7 @@ export default function PlataformaPage() {
                           <p className="m-0 text-sm text-gray-600">
                             <span className={full ? 'font-semibold text-amber-800' : ''}>{c.projectCount} / {c.maxProjects} proyectos</span>
                             {' · '}{c.memberCount} {c.memberCount === 1 ? 'persona' : 'personas'}
+                            {lastSignInLabel(c.id) && <>{' · '}Último ingreso: {lastSignInLabel(c.id)}</>}
                           </p>
                           {c.requestedBy && (
                             <p className="m-0 text-sm text-gray-600">
@@ -538,6 +767,19 @@ export default function PlataformaPage() {
                             </p>
                           )}
                           {c.requestNote && <p className="m-0 text-sm text-gray-900">“{c.requestNote}”</p>}
+                          {c.quotaRequest && (
+                            <div className="mt-1 flex flex-col gap-2 rounded-[10px] bg-amber-50 p-3">
+                              <p className="m-0 text-sm text-gray-900">
+                                <strong className="font-semibold">Pide {c.quotaRequest.requestedMax} proyectos</strong>
+                                {c.quotaRequest.note && <> · «{c.quotaRequest.note}»</>}
+                                <span className="text-gray-600"> · {fmtDate(c.quotaRequest.createdAt)}</span>
+                              </p>
+                              <div className="flex gap-2 flex-wrap">
+                                <button type="button" disabled={busy} onClick={() => resolveQuotaRequest(c.quotaRequest!.id, 'approve')} className={PRIMARY_BTN}>Aprobar</button>
+                                <button type="button" disabled={busy} onClick={() => resolveQuotaRequest(c.quotaRequest!.id, 'dismiss')} className={LINK_BTN}>Descartar</button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
                           {c.status === 'pending' && (
@@ -624,7 +866,39 @@ export default function PlataformaPage() {
                                       Ver sitio ↗
                                     </a>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setMovingProject(movingProject === p.id ? null : p.id)}
+                                    className={LINK_BTN}
+                                  >
+                                    Pasar a otra empresa
+                                  </button>
                                 </span>
+                                {movingProject === p.id && (
+                                  <form
+                                    onSubmit={(e) => { e.preventDefault(); void moveProject(p, c); }}
+                                    className="basis-full flex items-center gap-2 flex-wrap"
+                                  >
+                                    <select
+                                      value={moveTarget[p.id] ?? ''}
+                                      onChange={(e) => setMoveTarget((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                                      required
+                                      aria-label={`Empresa de destino de ${p.name}`}
+                                      className={`${FIELD} flex-1 min-w-[200px]`}
+                                    >
+                                      <option value="" disabled>Elegí la empresa</option>
+                                      {companies
+                                        .filter((x) => x.status !== 'blocked' && x.id !== c.id)
+                                        .slice()
+                                        .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+                                        .map((x) => (
+                                          <option key={x.id} value={x.id}>{x.name}{x.status === 'pending' ? ' (pendiente)' : ''}</option>
+                                        ))}
+                                    </select>
+                                    <button type="submit" disabled={busy || !moveTarget[p.id]} className={PRIMARY_BTN}>Pasar</button>
+                                    <button type="button" onClick={() => setMovingProject(null)} className={LINK_BTN}>Cancelar</button>
+                                  </form>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -690,6 +964,58 @@ export default function PlataformaPage() {
                         </form>
                         <p className="m-0 text-xs text-gray-500">Si ya tiene cuenta entra directo; si no, le llega una invitación por mail.</p>
                       </div>
+
+                      {(() => {
+                        const saved = savedNotesOf(c);
+                        const draft = notesDraftOf(c);
+                        const hasNotes = Object.values(saved).some((v) => v !== '');
+                        const dirty = (Object.keys(saved) as (keyof typeof saved)[]).some((k) => saved[k] !== draft[k]);
+                        const setField = (k: keyof typeof saved, v: string) => setNoteDrafts((d) => ({ ...d, [c.id]: { ...notesDraftOf(c), [k]: v } }));
+                        return (
+                          <div className="flex flex-col gap-2">
+                            <h3 className={SECTION_TITLE}>Notas internas</h3>
+                            {!hasNotes && !noteOpen[c.id] && !dirty ? (
+                              <div>
+                                <button type="button" onClick={() => setNoteOpen((o) => ({ ...o, [c.id]: true }))} className={LINK_BTN}>Agregar notas</button>
+                              </div>
+                            ) : (
+                              <form
+                                className="flex flex-col gap-2"
+                                aria-label={`Notas internas de ${c.name}`}
+                                onSubmit={(e) => { e.preventDefault(); saveNotes(c); }}
+                              >
+                                <div className="flex gap-2 flex-wrap">
+                                  <input
+                                    type="text" maxLength={120} placeholder="Nombre de contacto" value={draft.contactName}
+                                    onChange={(e) => setField('contactName', e.target.value)}
+                                    aria-label={`Nombre de contacto de ${c.name}`} className={`${FIELD} flex-1 min-w-[180px]`}
+                                  />
+                                  <input
+                                    type="email" maxLength={200} placeholder="Mail de contacto" value={draft.contactEmail}
+                                    onChange={(e) => setField('contactEmail', e.target.value)}
+                                    aria-label={`Mail de contacto de ${c.name}`} className={`${FIELD} flex-1 min-w-[180px]`}
+                                  />
+                                  <input
+                                    type="tel" maxLength={50} placeholder="Teléfono de contacto" value={draft.contactPhone}
+                                    onChange={(e) => setField('contactPhone', e.target.value)}
+                                    aria-label={`Teléfono de contacto de ${c.name}`} className={`${FIELD} flex-1 min-w-[160px]`}
+                                  />
+                                </div>
+                                <textarea
+                                  rows={4} maxLength={4000} placeholder="Notas" value={draft.notes}
+                                  onChange={(e) => setField('notes', e.target.value)}
+                                  aria-label={`Notas internas de ${c.name}`}
+                                  className={`${FIELD} py-2.5 w-full resize-y`}
+                                />
+                                <div className="flex items-center gap-3 flex-wrap">
+                                  <button type="submit" disabled={busy || !dirty} className={PRIMARY_BTN}>Guardar</button>
+                                  <span className="text-xs text-gray-500">Solo las ves vos.</span>
+                                </div>
+                              </form>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </section>
                   );
                 })}
@@ -811,6 +1137,8 @@ export default function PlataformaPage() {
                 )}
               </section>
             )}
+
+            {tab === 'ia' && <AiUsageTab get={get} />}
 
             {tab === 'conflictos' && conflicts.length > 0 && (
               <section className={CARD} aria-label="Conflictos">

@@ -1,20 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/company/server', () => ({ getWorkingCompany: vi.fn() }));
+vi.mock('@/lib/company/server', () => ({ requireSalesCompany: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 
-import { getWorkingCompany } from '@/lib/company/server';
+import { NextResponse } from 'next/server';
+import { requireSalesCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { mockSupabase, type MockResult } from '@/lib/test-helpers/supabase-mock';
 import { GET } from './route';
 
-const company = (role: string, status = 'approved') => ({
-  user: { id: 'u1' },
-  company: { id: 'c1', name: 'Acme', status, maxProjects: 8, role },
+const company = (role: string, status = 'approved', support: unknown = null) => ({
+  working: { user: { id: 'u1' }, company: { id: 'c1', name: 'Acme', status, maxProjects: 8, role }, support },
 });
+const denied = (status: number) => ({ response: NextResponse.json({ error: 'x' }, { status }) });
 const get = (range = '30') => GET(new Request(`http://localhost/api/admin/empresa/tablero?range=${range}`));
 
 function setup(results: MockResult[], rpc: MockResult[] = []) {
@@ -27,28 +28,21 @@ function setup(results: MockResult[], rpc: MockResult[] = []) {
 
 describe('GET /api/admin/empresa/tablero', () => {
   beforeEach(() => {
-    vi.mocked(getWorkingCompany).mockReset().mockResolvedValue(company('administrador') as never);
+    vi.mocked(requireSalesCompany).mockReset().mockResolvedValue(company('administrador') as never);
   });
 
-  it('sin sesión: 401', async () => {
-    vi.mocked(getWorkingCompany).mockResolvedValue(null);
-    expect((await get()).status).toBe(401);
-  });
-
-  it('editor, sin empresa o empresa no aprobada: 403 sin tocar la base', async () => {
+  it('sin acceso: devuelve la respuesta de requireSalesCompany sin tocar la base', async () => {
     const { admin } = setup([]);
-    vi.mocked(getWorkingCompany).mockResolvedValue(company('editor') as never);
-    expect((await get()).status).toBe(403);
-    vi.mocked(getWorkingCompany).mockResolvedValue({ user: { id: 'u1' }, company: null } as never);
-    expect((await get()).status).toBe(403);
-    vi.mocked(getWorkingCompany).mockResolvedValue(company('administrador', 'blocked') as never);
+    vi.mocked(requireSalesCompany).mockResolvedValue(denied(401) as never);
+    expect((await get()).status).toBe(401);
+    vi.mocked(requireSalesCompany).mockResolvedValue(denied(403) as never);
     expect((await get()).status).toBe(403);
     expect(admin.from).not.toHaveBeenCalled();
   });
 
   it('modo soporte en una empresa bloqueada: muestra su tablero', async () => {
     const { admin } = setup([{ data: [] }]);
-    vi.mocked(getWorkingCompany).mockResolvedValue({ ...company('administrador', 'blocked'), support: { id: 's1' } } as never);
+    vi.mocked(requireSalesCompany).mockResolvedValue(company('administrador', 'blocked', { id: 's1' }) as never);
     const res = await get();
     expect(res.status).toBe(200);
     expect(admin.from.mock.results[0].value.eq).toHaveBeenCalledWith('company_id', 'c1');
@@ -81,7 +75,7 @@ describe('GET /api/admin/empresa/tablero', () => {
       ],
       [{ data: { visitors: 40 } }],
     );
-    vi.mocked(getWorkingCompany).mockResolvedValue(company('gestor') as never);
+    vi.mocked(requireSalesCompany).mockResolvedValue(company('gestor') as never);
 
     const res = await get('7');
     expect(res.status).toBe(200);

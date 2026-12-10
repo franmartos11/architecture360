@@ -135,6 +135,56 @@ export async function getWorkingCompany(): Promise<{ user: User; company: MyComp
   };
 }
 
+// Acceso de administradores y gestores de la empresa de trabajo (Tablero,
+// Consultas, Visitas). En modo soporte vale la empresa de la sesión aunque no
+// esté aprobada. O devuelve `working`, o la respuesta de error lista para devolver.
+export async function requireSalesCompany(): Promise<
+  { working: { user: User; company: MyCompany; support: SupportSession | null } } | { response: NextResponse }
+> {
+  const mine = await getWorkingCompany();
+  if (!mine) return { response: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) };
+  const company = mine.company;
+  if (!company || (company.status !== 'approved' && !mine.support) || (company.role !== 'administrador' && company.role !== 'gestor')) {
+    return { response: NextResponse.json({ error: 'Esto es para administradores y gestores de la empresa.' }, { status: 403 }) };
+  }
+  return { working: { user: mine.user, company, support: mine.support } };
+}
+
+// Proyectos de una empresa (service role), por nombre. Tira el error de la base.
+export async function companyProjects(companyId: string): Promise<{ id: string; name: string; slug: string; published: boolean }[]> {
+  const { data, error } = await createAdminClient()
+    .from('projects')
+    .select('id, name, slug, published')
+    .eq('company_id', companyId)
+    .order('name', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map((p) => ({
+    id: p.id as string,
+    name: p.name as string,
+    slug: p.slug as string,
+    published: p.published !== false,
+  }));
+}
+
+// Consultas sin contactar de la empresa (etapa 'nuevo', de cualquier fecha):
+// el mismo número que "Sin contactar" del Tablero. Cualquier error cuenta 0.
+export async function countUncontactedLeads(companyId: string): Promise<number> {
+  try {
+    const projects = await companyProjects(companyId);
+    if (projects.length === 0) return 0;
+    const { count, error } = await createAdminClient()
+      .from('leads')
+      .select('id', { count: 'exact', head: true })
+      .in('project_id', projects.map((p) => p.id))
+      .eq('status', 'nuevo');
+    if (error) throw error;
+    return count ?? 0;
+  } catch (error) {
+    console.error('[countUncontactedLeads] no se pudo contar las consultas sin contactar:', error);
+    return 0;
+  }
+}
+
 // Traduce los errores de los triggers de cupo a un 403 en castellano.
 // Se usa includes por si PostgREST agrega contexto al mensaje. Con
 // maxProjects, el texto de cupo dice el número.

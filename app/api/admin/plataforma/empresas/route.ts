@@ -64,6 +64,18 @@ export async function GET() {
     .eq('status', 'pending')
     .order('created_at', { ascending: true });
   if (invitationsError) return serverError(invitationsError);
+  const { data: quotaRows, error: quotaError } = await admin
+    .from('company_quota_requests')
+    .select('id, company_id, requested_max, note, created_at')
+    .eq('status', 'pending');
+  if (quotaError) return serverError(quotaError);
+  // Hay a lo sumo un pedido pendiente por empresa (índice único parcial).
+  const quotaByCompany = new Map(
+    (quotaRows ?? []).map((q) => [
+      q.company_id as string,
+      { id: q.id as string, requestedMax: q.requested_max as number, note: (q.note as string | null) ?? null, createdAt: q.created_at as string },
+    ]),
+  );
   const memberCounts = countByCompany(members);
 
   const requesterIds = [...new Set((companies ?? []).map((c) => c.requested_by).filter((id): id is string => typeof id === 'string'))];
@@ -74,6 +86,22 @@ export async function GET() {
     for (const p of profiles ?? []) names.set(p.id as string, (p.display_name as string | null) || null);
   }
   const emails = await emailsOfUsers(requesterIds);
+  const { data: noteRows, error: notesError } = await admin
+    .from('company_admin_notes')
+    .select('company_id, contact_name, contact_email, contact_phone, notes, updated_at');
+  if (notesError) return serverError(notesError);
+  const notesByCompany = new Map(
+    (noteRows ?? []).map((n) => [
+      n.company_id as string,
+      {
+        contactName: (n.contact_name as string | null) ?? '',
+        contactEmail: (n.contact_email as string | null) ?? '',
+        contactPhone: (n.contact_phone as string | null) ?? '',
+        notes: (n.notes as string | null) ?? '',
+        updatedAt: n.updated_at as string,
+      },
+    ]),
+  );
 
   const overview = buildPlatformOverview({
     companies: (companies ?? []).map((c) => ({ id: c.id as string, name: c.name as string, status: c.status as string, maxProjects: c.max_projects as number })),
@@ -106,6 +134,8 @@ export async function GET() {
       .filter((i) => i.company_id === c.id)
       .map((i) => ({ id: i.id as string, email: i.email as string, role: i.role as string, createdAt: i.created_at as string })),
     projects: overview.projectsByCompany[c.id as string] ?? [],
+    quotaRequest: quotaByCompany.get(c.id as string) ?? null,
+    adminNotes: notesByCompany.get(c.id as string) ?? null,
   }));
 
   // Pendientes primero; dentro de cada grupo, por fecha descendente.
@@ -116,7 +146,10 @@ export async function GET() {
   });
 
   const { totals, atLimit, quiet } = overview;
-  return NextResponse.json({ companies: list, summary: { days: OVERVIEW_DAYS, totals, atLimit, quiet } });
+  const quotaRequests = list
+    .filter((c) => c.quotaRequest)
+    .map((c) => ({ companyId: c.id, companyName: c.name, requestedMax: c.quotaRequest!.requestedMax }));
+  return NextResponse.json({ companies: list, summary: { days: OVERVIEW_DAYS, totals, atLimit, quiet, quotaRequests } });
 }
 
 const createSchema = z.object({
