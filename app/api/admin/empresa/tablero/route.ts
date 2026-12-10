@@ -5,22 +5,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { serverError } from '@/lib/api-errors';
 import { parseRange, rangeSince } from '@/lib/analytics/metrics';
 import { buildCompanyDashboard } from '@/lib/company-dashboard';
+import { fetchAll } from '@/lib/supabase/fetch-all';
 
-const PAGE = 1000;
 const LIST = 8;
-
-type Page<T> = PromiseLike<{ data: T[] | null; error: unknown }>;
-
-// Trae todas las filas de a 1000 (PostgREST corta en 1000 por pedido).
-async function fetchAll<T>(page: (from: number, to: number) => Page<T>): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw error;
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE) return rows;
-  }
-}
 
 // Tablero de la empresa para administradores y gestores: consultas, visitas,
 // visitantes y unidades de todos sus proyectos. ?range=7|30|all (default 30).

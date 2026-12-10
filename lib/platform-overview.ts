@@ -1,0 +1,104 @@
+// Resumen del panel global (/admin/plataforma): números de toda la plataforma,
+// empresas en el límite del cupo, empresas sin consultas y los proyectos de
+// cada empresa. Puro: la ruta GET /api/admin/plataforma/empresas junta las filas.
+// Spec: docs/superpowers/specs/2026-12-09-plataforma-resumen-proyectos-design.md
+
+export const OVERVIEW_DAYS = 30;
+
+export interface PlatformOverviewInput {
+  companies: { id: string; name: string; status: string; maxProjects: number }[];
+  projects: { id: string; name: string; slug: string; published: boolean; companyId: string }[];
+  /** Consultas de los últimos OVERVIEW_DAYS días. */
+  leads: { project_id: string }[];
+  /** Consultas en estado "nuevo" (de cualquier fecha). */
+  uncontacted: { project_id: string }[];
+  /** Visitas agendadas o confirmadas que todavía no pasaron. */
+  upcomingVisits: { project_id: string }[];
+}
+
+export interface PlatformProjectRow {
+  id: string;
+  name: string;
+  slug: string;
+  published: boolean;
+  leads: number;
+  uncontacted: number;
+  upcomingVisits: number;
+}
+
+export interface PlatformSummary {
+  totals: {
+    companies: { approved: number; pending: number; blocked: number };
+    projects: number;
+    published: number;
+    leads: number;
+    uncontacted: number;
+    upcomingVisits: number;
+  };
+  atLimit: { id: string; name: string; projectCount: number; maxProjects: number }[];
+  quiet: { id: string; name: string; projectCount: number }[];
+}
+
+export interface PlatformOverview extends PlatformSummary {
+  projectsByCompany: Record<string, PlatformProjectRow[]>;
+}
+
+function countByProject(rows: { project_id: string }[], known: Set<string>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    if (!known.has(r.project_id)) continue;
+    counts.set(r.project_id, (counts.get(r.project_id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+const sum = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
+
+export function buildPlatformOverview(input: PlatformOverviewInput): PlatformOverview {
+  const known = new Set(input.projects.map((p) => p.id));
+  const leads = countByProject(input.leads, known);
+  const uncontacted = countByProject(input.uncontacted, known);
+  const upcoming = countByProject(input.upcomingVisits, known);
+
+  const projectsByCompany: Record<string, PlatformProjectRow[]> = {};
+  for (const c of input.companies) projectsByCompany[c.id] = [];
+  for (const p of input.projects) {
+    (projectsByCompany[p.companyId] ??= []).push({
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      published: p.published,
+      leads: leads.get(p.id) ?? 0,
+      uncontacted: uncontacted.get(p.id) ?? 0,
+      upcomingVisits: upcoming.get(p.id) ?? 0,
+    });
+  }
+  for (const rows of Object.values(projectsByCompany)) {
+    rows.sort((a, b) => Number(b.published) - Number(a.published) || a.name.localeCompare(b.name, 'es'));
+  }
+
+  const statusCount = { approved: 0, pending: 0, blocked: 0 };
+  const atLimit: PlatformSummary['atLimit'] = [];
+  const quiet: PlatformSummary['quiet'] = [];
+  for (const c of input.companies) {
+    if (c.status === 'approved' || c.status === 'pending' || c.status === 'blocked') statusCount[c.status]++;
+    if (c.status !== 'approved') continue;
+    const rows = projectsByCompany[c.id] ?? [];
+    if (rows.length >= c.maxProjects) atLimit.push({ id: c.id, name: c.name, projectCount: rows.length, maxProjects: c.maxProjects });
+    if (rows.every((r) => r.leads === 0)) quiet.push({ id: c.id, name: c.name, projectCount: rows.length });
+  }
+
+  return {
+    totals: {
+      companies: statusCount,
+      projects: input.projects.length,
+      published: input.projects.filter((p) => p.published).length,
+      leads: sum(leads),
+      uncontacted: sum(uncontacted),
+      upcomingVisits: sum(upcoming),
+    },
+    atLimit,
+    quiet,
+    projectsByCompany,
+  };
+}

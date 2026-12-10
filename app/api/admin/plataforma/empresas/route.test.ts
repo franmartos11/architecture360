@@ -28,11 +28,16 @@ describe('GET /api/admin/plataforma/empresas', () => {
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it('pendientes primero, después por fecha desc, con conteos y solicitante', async () => {
+  const proj = (id: string, companyId: string, published = true) => ({ id, name: `P${id}`, slug: `p${id}`, published, company_id: companyId });
+
+  it('pendientes primero, después por fecha desc, con conteos, proyectos y solicitante', async () => {
     const supabase = mockSupabase({
       results: [
         { data: [row('a', 'approved', '2026-12-05'), row('b', 'pending', '2026-12-01', 'u1'), row('c', 'blocked', '2026-12-08'), row('d', 'pending', '2026-12-03')] },
-        { data: [{ company_id: 'a' }, { company_id: 'a' }, { company_id: 'c' }, { company_id: null }] }, // projects
+        { data: [proj('1', 'a'), proj('2', 'a', false), proj('3', 'c')] }, // projects
+        { data: [{ project_id: '1' }, { project_id: '1' }, { project_id: '3' }] }, // leads de 30 días
+        { data: [{ project_id: '2' }] }, // leads sin contactar
+        { data: [{ project_id: '1' }] }, // wa_visitas próximas
         { data: [{ company_id: 'a' }, { company_id: 'b' }, { company_id: 'a' }] }, // company_members
         { data: [{ id: 'i1', company_id: 'b', email: 'leo@acme.com', role: 'editor', created_at: '2026-12-02' }] }, // company_invitations
         { data: [{ id: 'u1', display_name: 'Ana' }] }, // profiles
@@ -42,17 +47,43 @@ describe('GET /api/admin/plataforma/empresas', () => {
 
     const res = await GET();
     expect(res.status).toBe(200);
-    const { companies } = await res.json();
+    const { companies, summary } = await res.json();
     expect(companies.map((c: { id: string }) => c.id)).toEqual(['d', 'b', 'c', 'a']);
     const a = companies.find((c: { id: string }) => c.id === 'a');
     expect(a).toMatchObject({ projectCount: 2, memberCount: 2, maxProjects: 3, requestedBy: null });
+    expect(a.projects).toEqual([
+      { id: '1', name: 'P1', slug: 'p1', published: true, leads: 2, uncontacted: 0, upcomingVisits: 1 },
+      { id: '2', name: 'P2', slug: 'p2', published: false, leads: 0, uncontacted: 1, upcomingVisits: 0 },
+    ]);
     const b = companies.find((c: { id: string }) => c.id === 'b');
     expect(b.requestedBy).toEqual({ email: 'ana@acme.com', displayName: 'Ana' });
     expect(b.requestNote).toBe('nota');
+    expect(b.projects).toEqual([]);
     expect(b.invitations).toEqual([{ id: 'i1', email: 'leo@acme.com', role: 'editor', createdAt: '2026-12-02' }]);
     expect(a.invitations).toEqual([]);
+
+    expect(summary).toEqual({
+      days: 30,
+      totals: { companies: { approved: 1, pending: 2, blocked: 1 }, projects: 3, published: 2, leads: 3, uncontacted: 1, upcomingVisits: 1 },
+      atLimit: [],
+      quiet: [],
+    });
     // Una consulta por tabla, no una por empresa.
-    expect(supabase.from).toHaveBeenCalledTimes(5);
+    expect(supabase.from).toHaveBeenCalledTimes(8);
+  });
+
+  it('si falla una consulta de los números: 500', async () => {
+    const supabase = mockSupabase({
+      results: [
+        { data: [row('a', 'approved', '2026-12-05')] },
+        { data: [] },
+        { data: null, error: { message: 'boom' } },
+        { data: [] },
+        { data: [] },
+      ],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(supabase as never);
+    expect((await GET()).status).toBe(500);
   });
 });
 

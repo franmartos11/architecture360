@@ -5,6 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { readJsonObject, validateJson } from '@/lib/api-validate';
 import { serverError } from '@/lib/api-errors';
 import { sanitizeText } from '@/lib/sanitize';
+import { fetchAll } from '@/lib/supabase/fetch-all';
+import { buildPlatformOverview, OVERVIEW_DAYS } from '@/lib/platform-overview';
 
 // Cuenta ocurrencias de company_id (pocas empresas: se cuenta en memoria, sin una consulta por empresa).
 function countByCompany(rows: { company_id: unknown }[] | null): Map<string, number> {
@@ -16,7 +18,8 @@ function countByCompany(rows: { company_id: unknown }[] | null): Map<string, num
   return counts;
 }
 
-// Todas las empresas para el panel global: pendientes primero, después las más nuevas.
+// Todas las empresas para el panel global (pendientes primero, después las
+// más nuevas), cada una con sus proyectos, y el resumen de los últimos 30 días.
 export async function GET() {
   if (!(await requirePlatformAdmin())) return NextResponse.json({ error: 'No encontrado' }, { status: 404 });
 
@@ -27,8 +30,32 @@ export async function GET() {
     .order('created_at', { ascending: false });
   if (error) return serverError(error);
 
-  const { data: projects, error: projectsError } = await admin.from('projects').select('company_id').not('company_id', 'is', null);
-  if (projectsError) return serverError(projectsError);
+  const since = new Date(Date.now() - OVERVIEW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const nowIso = new Date().toISOString();
+  let projects: { id: string; name: string; slug: string; published: boolean | null; company_id: string }[];
+  let leads: { project_id: string }[];
+  let uncontacted: { project_id: string }[];
+  let upcomingVisits: { project_id: string }[];
+  try {
+    // Sin .in(ids): se trae lo de toda la plataforma y el resumen descarta lo que no es de un proyecto con empresa.
+    [projects, leads, uncontacted, upcomingVisits] = await Promise.all([
+      fetchAll<{ id: string; name: string; slug: string; published: boolean | null; company_id: string }>((from, to) =>
+        admin.from('projects').select('id, name, slug, published, company_id').not('company_id', 'is', null).order('id').range(from, to),
+      ),
+      fetchAll<{ project_id: string }>((from, to) =>
+        admin.from('leads').select('project_id').gte('created_at', since).order('id').range(from, to),
+      ),
+      fetchAll<{ project_id: string }>((from, to) =>
+        admin.from('leads').select('project_id').eq('status', 'nuevo').order('id').range(from, to),
+      ),
+      fetchAll<{ project_id: string }>((from, to) =>
+        admin.from('wa_visitas').select('project_id').in('estado', ['agendada', 'confirmada']).gte('fin', nowIso).order('id').range(from, to),
+      ),
+    ]);
+  } catch (e) {
+    return serverError(e);
+  }
+
   const { data: members, error: membersError } = await admin.from('company_members').select('company_id');
   if (membersError) return serverError(membersError);
   const { data: invitations, error: invitationsError } = await admin
@@ -37,7 +64,6 @@ export async function GET() {
     .eq('status', 'pending')
     .order('created_at', { ascending: true });
   if (invitationsError) return serverError(invitationsError);
-  const projectCounts = countByCompany(projects);
   const memberCounts = countByCompany(members);
 
   const requesterIds = [...new Set((companies ?? []).map((c) => c.requested_by).filter((id): id is string => typeof id === 'string'))];
@@ -49,12 +75,26 @@ export async function GET() {
   }
   const emails = await emailsOfUsers(requesterIds);
 
+  const overview = buildPlatformOverview({
+    companies: (companies ?? []).map((c) => ({ id: c.id as string, name: c.name as string, status: c.status as string, maxProjects: c.max_projects as number })),
+    projects: projects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      published: p.published !== false,
+      companyId: p.company_id,
+    })),
+    leads,
+    uncontacted,
+    upcomingVisits,
+  });
+
   const list = (companies ?? []).map((c) => ({
     id: c.id as string,
     name: c.name as string,
     status: c.status as string,
     maxProjects: c.max_projects as number,
-    projectCount: projectCounts.get(c.id as string) ?? 0,
+    projectCount: overview.projectsByCompany[c.id as string]?.length ?? 0,
     memberCount: memberCounts.get(c.id as string) ?? 0,
     requestedBy: c.requested_by
       ? { email: emails.get(c.requested_by as string) ?? null, displayName: names.get(c.requested_by as string) ?? null }
@@ -65,6 +105,7 @@ export async function GET() {
     invitations: (invitations ?? [])
       .filter((i) => i.company_id === c.id)
       .map((i) => ({ id: i.id as string, email: i.email as string, role: i.role as string, createdAt: i.created_at as string })),
+    projects: overview.projectsByCompany[c.id as string] ?? [],
   }));
 
   // Pendientes primero; dentro de cada grupo, por fecha descendente.
@@ -74,7 +115,8 @@ export async function GET() {
     return pa - pb || b.createdAt.localeCompare(a.createdAt);
   });
 
-  return NextResponse.json({ companies: list });
+  const { totals, atLimit, quiet } = overview;
+  return NextResponse.json({ companies: list, summary: { days: OVERVIEW_DAYS, totals, atLimit, quiet } });
 }
 
 const createSchema = z.object({

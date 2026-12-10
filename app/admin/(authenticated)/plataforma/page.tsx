@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 
@@ -18,6 +18,31 @@ interface CompanyRow {
   createdAt: string;
   approvedAt: string | null;
   invitations: { id: string; email: string; role: string; createdAt: string }[];
+  projects: ProjectRow[];
+}
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  slug: string;
+  published: boolean;
+  leads: number;
+  uncontacted: number;
+  upcomingVisits: number;
+}
+
+interface Summary {
+  days: number;
+  totals: {
+    companies: { approved: number; pending: number; blocked: number };
+    projects: number;
+    published: number;
+    leads: number;
+    uncontacted: number;
+    upcomingVisits: number;
+  };
+  atLimit: { id: string; name: string; projectCount: number; maxProjects: number }[];
+  quiet: { id: string; name: string; projectCount: number }[];
 }
 
 interface Person {
@@ -57,6 +82,17 @@ const TAB = 'min-h-[44px] px-4 rounded-[10px] text-sm font-semibold';
 const SECTION_TITLE = 'm-0 text-xs font-semibold uppercase tracking-wide text-gray-500';
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR') : '—');
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function Stat({ label, value, detail, warn = false }: { label: string; value: number; detail?: string; warn?: boolean }) {
+  return (
+    <div className={`rounded-[12px] border p-4 flex flex-col gap-1 ${warn ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}`}>
+      <span className="text-xs font-semibold uppercase tracking-wide text-gray-600">{label}</span>
+      <span className={`text-[28px] leading-none font-semibold ${warn ? 'text-amber-900' : 'text-gray-900'}`}>{value}</span>
+      {detail && <span className="text-xs text-gray-600">{detail}</span>}
+    </div>
+  );
+}
 
 export default function PlataformaPage() {
   const toast = useToast();
@@ -64,6 +100,7 @@ export default function PlataformaPage() {
   // null = automático: Pendientes si hay alguna, si no Todas.
   const [chosenFilter, setFilter] = useState<'pending' | 'all' | null>(null);
   const [companies, setCompanies] = useState<CompanyRow[] | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -79,6 +116,10 @@ export default function PlataformaPage() {
   // Cupo a aprobar / editar y nombre por empresa; los valores solo existen mientras se editan.
   const [quotas, setQuotas] = useState<Record<string, string>>({});
   const [names, setNames] = useState<Record<string, string>>({});
+  // "Sumar a empresa" desde Personas: la fila abierta y lo elegido.
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const [assignCompany, setAssignCompany] = useState('');
+  const [assignRole, setAssignRole] = useState<CompanyRole>('editor');
 
   const get = async <T,>(url: string): Promise<T> => {
     const res = await fetch(url);
@@ -90,12 +131,13 @@ export default function PlataformaPage() {
 
   const load = () => {
     Promise.all([
-      get<{ companies: CompanyRow[] }>('/api/admin/plataforma/empresas'),
+      get<{ companies: CompanyRow[]; summary: Summary }>('/api/admin/plataforma/empresas'),
       get<{ people: Person[] }>('/api/admin/plataforma/personas'),
       get<{ conflicts: Conflict[] }>('/api/admin/plataforma/conflictos'),
     ])
       .then(([c, p, k]) => {
         setCompanies(c.companies);
+        setSummary(c.summary);
         setPeople(p.people);
         setConflicts(k.conflicts);
         setLoadError('');
@@ -234,6 +276,27 @@ export default function PlataformaPage() {
     }
   };
 
+  // Persona sin empresa: se la suma con la misma ruta que el formulario de la tarjeta.
+  const assignPerson = async (p: Person) => {
+    const target = (companies ?? []).find((c) => c.id === assignCompany);
+    if (!p.email || !target) return;
+    const done = await send(
+      `/api/admin/plataforma/empresas/${target.id}/miembros`,
+      'POST',
+      { email: p.email, role: assignRole },
+      `${p.email} ahora está en ${target.name}.`,
+      'No se pudo sumar a la persona.',
+    );
+    if (done) setAssigning(null);
+  };
+
+  // Desde el resumen: muestra todas las empresas y baja hasta la tarjeta.
+  const goToCompany = (id: string) => {
+    setTab('empresas');
+    setFilter('all');
+    window.setTimeout(() => document.getElementById(`empresa-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
   const changeRole = (m: Person, role: CompanyRole) =>
     send(`/api/admin/plataforma/miembros/${m.id}`, 'PATCH', { role }, 'Rol actualizado.', 'No se pudo cambiar el rol.');
 
@@ -274,6 +337,62 @@ export default function PlataformaPage() {
 
         {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}
         {!companies && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
+
+        {companies && summary && (
+          <section aria-label="Resumen" className="flex flex-col gap-3">
+            <h2 className={SECTION_TITLE}>Últimos {summary.days} días</h2>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <Stat
+                label="Empresas"
+                value={summary.totals.companies.approved}
+                detail={[
+                  'activas',
+                  summary.totals.companies.pending ? `${summary.totals.companies.pending} pendientes` : '',
+                  summary.totals.companies.blocked ? `${summary.totals.companies.blocked} bloqueadas` : '',
+                ].filter(Boolean).join(' · ')}
+                warn={summary.totals.companies.pending > 0}
+              />
+              <Stat label="Proyectos" value={summary.totals.projects} detail={`${summary.totals.published} publicados`} />
+              <Stat label="Consultas" value={summary.totals.leads} />
+              <Stat label="Sin contactar" value={summary.totals.uncontacted} warn={summary.totals.uncontacted > 0} />
+              <Stat label="Visitas próximas" value={summary.totals.upcomingVisits} />
+            </div>
+            {(summary.atLimit.length > 0 || summary.quiet.length > 0) && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {summary.atLimit.length > 0 && (
+                  <div className={CARD}>
+                    <h3 className="m-0 text-sm font-semibold text-gray-900">En el límite del cupo</h3>
+                    <p className="m-0 text-xs text-gray-600">No pueden crear más proyectos hasta que les subas el cupo.</p>
+                    <ul className="m-0 p-0 list-none flex flex-col">
+                      {summary.atLimit.map((c) => (
+                        <li key={c.id}>
+                          <button type="button" onClick={() => goToCompany(c.id)} className={`${LINK_BTN} px-0 text-left`}>
+                            {c.name} <span className="font-normal text-gray-600">· {c.projectCount} / {c.maxProjects}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {summary.quiet.length > 0 && (
+                  <div className={CARD}>
+                    <h3 className="m-0 text-sm font-semibold text-gray-900">Sin consultas en {summary.days} días</h3>
+                    <p className="m-0 text-xs text-gray-600">Empresas activas a las que no les llegó ninguna consulta.</p>
+                    <ul className="m-0 p-0 list-none flex flex-col">
+                      {summary.quiet.map((c) => (
+                        <li key={c.id}>
+                          <button type="button" onClick={() => goToCompany(c.id)} className={`${LINK_BTN} px-0 text-left`}>
+                            {c.name} <span className="font-normal text-gray-600">· {c.projectCount === 0 ? 'sin proyectos' : plural(c.projectCount, 'proyecto', 'proyectos')}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         {companies && (
           <>
@@ -337,7 +456,7 @@ export default function PlataformaPage() {
                   const members = (people ?? []).filter((p) => p.company?.id === c.id);
                   const full = c.projectCount >= c.maxProjects;
                   return (
-                    <section key={c.id} className={CARD} aria-label={c.name}>
+                    <section key={c.id} id={`empresa-${c.id}`} className={`${CARD} scroll-mt-20`} aria-label={c.name}>
                       <div className="flex items-start justify-between gap-3 flex-wrap">
                         <div className="min-w-0 flex flex-col gap-1">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -412,6 +531,34 @@ export default function PlataformaPage() {
                           </div>
                         </div>
                       )}
+
+                      <div className="flex flex-col gap-2">
+                        <h3 className={SECTION_TITLE}>Proyectos · consultas de {summary?.days ?? 30} días</h3>
+                        {c.projects.length === 0 ? (
+                          <p className="m-0 text-sm text-gray-600">Todavía no creó ningún proyecto.</p>
+                        ) : (
+                          <ul className="m-0 p-0 list-none flex flex-col divide-y divide-gray-100">
+                            {c.projects.map((p) => (
+                              <li key={p.id} className="flex items-center justify-between gap-2 flex-wrap py-2 text-sm text-gray-900">
+                                <span className="min-w-0 flex items-center gap-2 flex-wrap">
+                                  <span className="font-medium">{p.name}</span>
+                                  {!p.published && <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">Borrador</span>}
+                                </span>
+                                <span className="flex items-center gap-3 flex-wrap text-gray-600">
+                                  <span>{plural(p.leads, 'consulta', 'consultas')}</span>
+                                  {p.uncontacted > 0 && <span className="font-semibold text-amber-800">{p.uncontacted} sin contactar</span>}
+                                  {p.upcomingVisits > 0 && <span>{plural(p.upcomingVisits, 'visita próxima', 'visitas próximas')}</span>}
+                                  {p.published && (
+                                    <a href={`/proyecto/${p.slug}`} target="_blank" rel="noopener noreferrer" className={LINK_BTN}>
+                                      Ver sitio ↗
+                                    </a>
+                                  )}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
 
                       <div className="flex flex-col gap-2">
                         <h3 className={SECTION_TITLE}>Personas</h3>
@@ -493,20 +640,78 @@ export default function PlataformaPage() {
                         <th className="py-2 pr-3 font-semibold">Nombre</th>
                         <th className="py-2 pr-3 font-semibold">Empresa</th>
                         <th className="py-2 pr-3 font-semibold">Alta</th>
-                        <th className="py-2 font-semibold">Último ingreso</th>
+                        <th className="py-2 pr-3 font-semibold">Último ingreso</th>
+                        <th className="py-2 font-semibold"><span className="sr-only">Acciones</span></th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredPeople.map((p) => (
-                        <tr key={p.id} className="border-t border-gray-200">
-                          <td className="py-2 pr-3">{p.email ?? '—'}</td>
-                          <td className="py-2 pr-3">{p.displayName ?? '—'}</td>
-                          <td className="py-2 pr-3">
-                            {p.company ? `${p.company.name} · ${isCompanyRole(p.company.role) ? COMPANY_ROLE_LABELS[p.company.role] : p.company.role}` : '—'}
-                          </td>
-                          <td className="py-2 pr-3">{fmtDate(p.createdAt)}</td>
-                          <td className="py-2">{fmtDate(p.lastSignInAt)}</td>
-                        </tr>
+                        <Fragment key={p.id}>
+                          <tr className="border-t border-gray-200">
+                            <td className="py-2 pr-3">{p.email ?? '—'}</td>
+                            <td className="py-2 pr-3">{p.displayName ?? '—'}</td>
+                            <td className="py-2 pr-3">
+                              {p.company ? (
+                                <button type="button" onClick={() => goToCompany(p.company!.id)} className="text-left text-gray-900 hover:underline">
+                                  {p.company.name} · {roleLabel(p.company.role)}
+                                </button>
+                              ) : (
+                                <span className="text-gray-600">Sin empresa</span>
+                              )}
+                            </td>
+                            <td className="py-2 pr-3">{fmtDate(p.createdAt)}</td>
+                            <td className="py-2 pr-3">{fmtDate(p.lastSignInAt)}</td>
+                            <td className="py-2 text-right">
+                              {!p.company && p.email && assigning !== p.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setAssigning(p.id); setAssignCompany(''); setAssignRole('editor'); }}
+                                  className={`${LINK_BTN} whitespace-nowrap`}
+                                >
+                                  Sumar a empresa
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                          {assigning === p.id && (
+                            <tr>
+                              <td colSpan={6} className="pb-3">
+                                <form
+                                  className="flex gap-2 flex-wrap items-center rounded-[10px] bg-gray-50 p-3"
+                                  aria-label={`Sumar a ${p.email} a una empresa`}
+                                  onSubmit={(e) => { e.preventDefault(); assignPerson(p); }}
+                                >
+                                  <select
+                                    value={assignCompany}
+                                    onChange={(e) => setAssignCompany(e.target.value)}
+                                    required
+                                    aria-label="Empresa"
+                                    className={`${FIELD} flex-1 min-w-[200px]`}
+                                  >
+                                    <option value="" disabled>Elegí la empresa</option>
+                                    {companies
+                                      .filter((c) => c.status !== 'blocked')
+                                      .slice()
+                                      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+                                      .map((c) => (
+                                        <option key={c.id} value={c.id}>{c.name}{c.status === 'pending' ? ' (pendiente)' : ''}</option>
+                                      ))}
+                                  </select>
+                                  <select
+                                    value={assignRole}
+                                    onChange={(e) => isCompanyRole(e.target.value) && setAssignRole(e.target.value)}
+                                    aria-label="Rol"
+                                    className={FIELD}
+                                  >
+                                    {COMPANY_ROLES.map((r) => <option key={r} value={r}>{COMPANY_ROLE_LABELS[r]}</option>)}
+                                  </select>
+                                  <button type="submit" disabled={busy || !assignCompany} className={PRIMARY_BTN}>Sumar</button>
+                                  <button type="button" onClick={() => setAssigning(null)} className={LINK_BTN}>Cancelar</button>
+                                </form>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
                       ))}
                     </tbody>
                   </table>
