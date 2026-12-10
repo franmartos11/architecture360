@@ -8,9 +8,22 @@
 
 export type SignedUploadResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
+/**
+ * Caché por defecto: un año. Las rutas que firman la subida guardan cada
+ * archivo con un nombre nuevo (timestamp + azar) y sin pisar (x-upsert
+ * false), así que una URL nunca cambia de contenido y el navegador no
+ * necesita volver a preguntar. Sin header, Supabase guardaba 'no-cache' y
+ * el navegador revalidaba cada foto, plano, video y modelo en cada visita.
+ */
+export const IMMUTABLE_CACHE_CONTROL = 'max-age=31536000';
+
 export interface SignedUploadOptions {
   onProgress?: (pct: number) => void;
-  /** Header cache-control que guarda Supabase con el objeto, ej. 'max-age=31536000'. Sin esto, no-cache. */
+  /**
+   * Header cache-control que guarda Supabase con el objeto. Por defecto
+   * IMMUTABLE_CACHE_CONTROL; pasar 'no-cache' para lo que no debe quedar
+   * guardado en el navegador (ej. adjuntos privados de una conversación).
+   */
   cacheControl?: string;
 }
 
@@ -19,14 +32,14 @@ function putWithProgress(
   file: File,
   contentType: string,
   onProgress: (pct: number) => void,
-  cacheControl?: string
+  cacheControl: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
     xhr.setRequestHeader('content-type', contentType);
     xhr.setRequestHeader('x-upsert', 'false');
-    if (cacheControl) xhr.setRequestHeader('cache-control', cacheControl);
+    xhr.setRequestHeader('cache-control', cacheControl);
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && ev.total > 0) {
         onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
@@ -70,13 +83,15 @@ export async function uploadViaSignedUrl<T>(
     return { ok: false, error: 'Error de conexión al subir el archivo' };
   }
 
+  const cacheControl = options?.cacheControl ?? IMMUTABLE_CACHE_CONTROL;
+
   if (options?.onProgress && typeof XMLHttpRequest !== 'undefined') {
     const put = await putWithProgress(
       ticket.signedUrl,
       file,
       ticket.contentType ?? file.type,
       options.onProgress,
-      options.cacheControl
+      cacheControl
     );
     if (!put.ok) return { ok: false, error: put.error };
   } else {
@@ -86,7 +101,7 @@ export async function uploadViaSignedUrl<T>(
         headers: {
           'content-type': ticket.contentType ?? file.type,
           'x-upsert': 'false',
-          ...(options?.cacheControl ? { 'cache-control': options.cacheControl } : {}),
+          'cache-control': cacheControl,
         },
         body: file,
       });

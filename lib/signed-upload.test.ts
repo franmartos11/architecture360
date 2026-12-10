@@ -58,7 +58,7 @@ describe('uploadViaSignedUrl', () => {
     expect(result).toEqual({ ok: false, error: 'Error de conexión al subir el archivo' });
   });
 
-  it('sends cache-control only when asked', async () => {
+  it('caches for a year by default (every upload gets a new name); the caller can ask for another', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ signedUrl: SIGNED, url: 'u' }))
       .mockResolvedValueOnce(jsonResponse({}))
@@ -67,10 +67,10 @@ describe('uploadViaSignedUrl', () => {
     vi.stubGlobal('fetch', fetchMock);
     const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
 
-    await uploadViaSignedUrl('/api/admin/upload', file, {}, { cacheControl: 'max-age=31536000' });
+    await uploadViaSignedUrl('/api/admin/upload', file);
     expect(fetchMock.mock.calls[1][1].headers['cache-control']).toBe('max-age=31536000');
 
-    await uploadViaSignedUrl('/api/admin/upload', file);
-    expect(fetchMock.mock.calls[3][1].headers).not.toHaveProperty('cache-control');
+    await uploadViaSignedUrl('/api/conversations/c1/attachments', file, {}, { cacheControl: 'no-cache' });
+    expect(fetchMock.mock.calls[3][1].headers['cache-control']).toBe('no-cache');
   });
 });

@@ -287,7 +287,8 @@ export default function MessageThread({ conversationId, other }: { conversationI
       return;
     }
     setUploading(true);
-    const upload = await uploadViaSignedUrl<{ path: string }>(`/api/conversations/${conversationId}/attachments`, file);
+    // Adjunto privado: sin caché de un año, así no queda en el navegador de quien después pierde el acceso.
+    const upload = await uploadViaSignedUrl<{ path: string }>(`/api/conversations/${conversationId}/attachments`, file, {}, { cacheControl: 'no-cache' });
     if (!upload.ok) {
       setUploading(false);
       toast(upload.error, 'error');
