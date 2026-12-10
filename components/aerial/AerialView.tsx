@@ -279,7 +279,7 @@ export default function AerialView({ project }: AerialViewProps) {
   if (!slide) {
     const aerialLower = typeConfig.aerialLabel.toLowerCase();
     return (
-      <div className="w-full min-h-screen flex flex-col items-center justify-center gap-4 bg-white px-4 text-center">
+      <div className="w-full min-h-[calc(100dvh-4rem)] flex flex-col items-center justify-center gap-4 bg-white px-4 text-center">
         <p className="text-gray-400 text-sm">{t('resto.aerial.vacio', { vista: aerialLower })}</p>
         <Link href={basePath || '/'} className="text-sm font-medium text-brand-600 hover:text-brand-700">
           {t('resto.aerial.volverA', { nombre: project.name })}

@@ -148,7 +148,7 @@ function LocationViewInner({ project, typeConfig }: LocationViewProps) {
   }, [pois, t]);
 
   return (
-    <div className="min-h-screen bg-trevo-dark">
+    <div className="min-h-[calc(100dvh-4rem)] bg-trevo-dark">
 
       {/* ── Hero ──────────────────────────────────────────────── */}
       <div className="max-w-[1300px] mx-auto px-[16px] sm:px-[28px] pt-[26px]">

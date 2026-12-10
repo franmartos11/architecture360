@@ -691,7 +691,7 @@ export default function UnitViewer({
   }
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] bg-gray-50 overflow-hidden relative">
+    <div className="flex h-[calc(100dvh-4rem)] bg-gray-50 overflow-hidden relative">
       {/* Preload hints for adjacent images to make transitions instant */}
       {nextImgUrl && <link rel="preload" as="image" href={nextImgUrl} />}
       {prevImgUrl && <link rel="preload" as="image" href={prevImgUrl} />}

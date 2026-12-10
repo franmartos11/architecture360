@@ -109,14 +109,14 @@ function AmenitiesViewInner({ project, initialBuildingFilter, typeConfig }: Amen
 
   if (project.amenities.length === 0) {
     return (
-      <div className="min-h-screen bg-trevo-dark">
+      <div className="min-h-[calc(100dvh-4rem)] bg-trevo-dark">
         <div className="text-center py-20 text-white/40 font-light">{t('resto.amenities.vacio')}</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-trevo-dark">
+    <div className="min-h-[calc(100dvh-4rem)] bg-trevo-dark">
 
       {/* ── Hero ──────────────────────────────────────────────── */}
       <div className="max-w-[1240px] mx-auto px-[16px] sm:px-[28px] pt-[26px]">

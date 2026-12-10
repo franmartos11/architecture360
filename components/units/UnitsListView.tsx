@@ -307,7 +307,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
   const filtraPor = [!unitIsLand && t('plano.lista.hero.criterioTipologia'), hasMultipleBuildings && buildingLabelLower, t('plano.lista.hero.criterioPresupuesto')].filter(Boolean).join(', ');
 
   return (
-    <div className="min-h-screen bg-white wide:bg-trevo-light wide:pb-[120px]">
+    <div className="min-h-[calc(100dvh-4rem)] bg-white wide:bg-trevo-light wide:pb-[120px]">
 
       {/* ── Mobile: pestañas por tipo, "Ordenar y filtrar" en una hoja y la
           lista agrupada por piso. Escritorio sigue abajo, sin cambios. ── */}
