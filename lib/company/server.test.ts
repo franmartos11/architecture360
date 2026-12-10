@@ -15,6 +15,8 @@ import {
   requirePlatformAdmin,
   mapQuotaError,
   emailsOfUsers,
+  getSupportSession,
+  getWorkingCompany,
 } from '@/lib/company/server';
 
 function row(role: string, status: string) {
@@ -148,5 +150,53 @@ describe('emailsOfUsers', () => {
     expect([...res.entries()]).toEqual([['u1', 'a@x.com']]);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe('modo soporte', () => {
+  const ADMIN = { id: 'fran', email: 'franmartos11@gmail.com' };
+  const session = { id: 's1', company_id: 'c9', expires_at: '2026-12-10T15:00:00Z', company: { name: 'Otra', status: 'blocked', max_projects: 4 } };
+
+  it('getSupportSession: cualquiera que no sea admin global no consulta nada', async () => {
+    const admin = mockSupabase();
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await getSupportSession({ id: 'u1', email: 'ana@acme.com' })).toBeNull();
+    expect(await getSupportSession(null)).toBeNull();
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it('getSupportSession: sesión abierta del admin global', async () => {
+    const admin = mockSupabase({ results: [{ data: session }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await getSupportSession(ADMIN)).toEqual({
+      id: 's1', companyId: 'c9', companyName: 'Otra', companyStatus: 'blocked', maxProjects: 4, expiresAt: '2026-12-10T15:00:00Z',
+    });
+    const q = admin.from.mock.results[0].value;
+    expect(admin.from).toHaveBeenCalledWith('platform_support_sessions');
+    expect(q.eq).toHaveBeenCalledWith('user_id', 'fran');
+    expect(q.is).toHaveBeenCalledWith('ended_at', null);
+    expect(q.gt).toHaveBeenCalledWith('expires_at', expect.any(String));
+  });
+
+  it('getSupportSession: si la tabla no existe todavía, no hay sesión', async () => {
+    const admin = mockSupabase({ results: [{ data: null, error: { code: '42P01', message: 'relation does not exist' } }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await getSupportSession(ADMIN)).toBeNull();
+  });
+
+  it('getWorkingCompany: sin soporte devuelve la empresa propia', async () => {
+    setup({ id: 'u1', email: 'ana@acme.com' }, [row('editor', 'approved')]);
+    const working = await getWorkingCompany();
+    expect(working?.support).toBeNull();
+    expect(working?.company).toMatchObject({ id: 'c1', role: 'editor' });
+  });
+
+  it('getWorkingCompany: con soporte devuelve la empresa de la sesión como administrador', async () => {
+    setup(ADMIN, [row('administrador', 'approved')]);
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: session }] }) as never);
+    const working = await getWorkingCompany();
+    expect(working?.company).toEqual({ id: 'c9', name: 'Otra', status: 'blocked', maxProjects: 4, role: 'administrador' });
+    expect(working?.support?.id).toBe('s1');
   });
 });

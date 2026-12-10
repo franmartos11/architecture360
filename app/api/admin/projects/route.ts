@@ -9,7 +9,7 @@ import { sanitizeText } from '@/lib/sanitize';
 import { provisionSingleUnitStructure } from '@/lib/provision-structure';
 import { hasRole } from '@/lib/project-roles';
 import { companyRoleToProjectRole } from '@/lib/company-roles';
-import { getMyCompany, mapQuotaError } from '@/lib/company/server';
+import { getWorkingCompany, mapQuotaError } from '@/lib/company/server';
 import { serverError } from '@/lib/api-errors';
 import { getActiveDomains } from '@/lib/project-domains';
 import { readJsonObject, validateJson } from '@/lib/api-validate';
@@ -37,12 +37,19 @@ export async function GET() {
   const user = await getClaimsUser(supabase);
   if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
-  const mine = await getMyCompany();
+  // En modo soporte, los de la empresa de la sesión (la base da el acceso).
+  const mine = await getWorkingCompany();
   const company = mine?.company ?? null;
   if (!company) return NextResponse.json({ projects: [], activeProjectId: null, company: null });
-  const companyInfo = (projectCount: number) => ({ name: company.name, maxProjects: company.maxProjects, projectCount, role: company.role });
+  const companyInfo = (projectCount: number) => ({
+    name: company.name,
+    maxProjects: company.maxProjects,
+    projectCount,
+    role: company.role,
+    ...(mine?.support ? { support: true } : {}),
+  });
   // Defensivo: el proxy no deja llegar acá a una empresa sin aprobar.
-  if (company.status !== 'approved') {
+  if (company.status !== 'approved' && !mine?.support) {
     return NextResponse.json({ projects: [], activeProjectId: null, company: companyInfo(0) });
   }
 
@@ -178,7 +185,8 @@ export async function POST(request: Request) {
   const user = await getClaimsUser(supabase);
   if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
-  const mine = await getMyCompany();
+  const mine = await getWorkingCompany();
+  if (mine?.support) return NextResponse.json({ error: 'Estás en modo soporte: en otra empresa no se crean ni duplican proyectos. Salí del modo soporte para hacerlo en la tuya.' }, { status: 403 });
   const company = mine?.company ?? null;
   if (!company || company.role !== 'administrador') {
     return NextResponse.json({ error: 'Solo un administrador de tu empresa puede crear proyectos.' }, { status: 403 });

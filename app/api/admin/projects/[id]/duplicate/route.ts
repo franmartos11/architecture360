@@ -4,7 +4,7 @@ import { slugify, ensureUniqueSlug } from '@/lib/slug';
 import { remapParkingSpotFloors } from '@/lib/units';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { serverError } from '@/lib/api-errors';
-import { getMyCompany, mapQuotaError } from '@/lib/company/server';
+import { getWorkingCompany, mapQuotaError } from '@/lib/company/server';
 
 // Copia completa de un proyecto: edificios → pisos → unidades, más
 // amenidades/vistas aéreas (+ sus hotspots)/puntos de interés. Cada nivel
@@ -26,7 +26,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   const { supabase, user } = access;
 
-  const mine = await getMyCompany();
+  const mine = await getWorkingCompany();
+  if (mine?.support) return NextResponse.json({ error: 'Estás en modo soporte: en otra empresa no se crean ni duplican proyectos. Salí del modo soporte para hacerlo en la tuya.' }, { status: 403 });
   if (!mine?.company) return NextResponse.json({ error: 'Tu cuenta no pertenece a una empresa.' }, { status: 403 });
   const company = mine.company;
 

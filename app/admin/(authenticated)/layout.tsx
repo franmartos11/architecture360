@@ -1,9 +1,10 @@
 import { createClient } from '@/lib/supabase/server';
 import { getRequestUser } from '@/lib/supabase/auth';
-import { getMyCompany } from '@/lib/company/server';
+import { getWorkingCompany } from '@/lib/company/server';
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
 import AppShell from '@/components/app/AppShell';
 import NumberPasteFix from '@/components/admin/NumberPasteFix';
+import SupportBanner from '@/components/app/SupportBanner';
 
 // Todo lo que cuelga de este grupo (Mis proyectos, el portfolio propio, y
 // cada pantalla dentro de un proyecto vía (project)/layout.tsx) ya requiere
@@ -24,9 +25,11 @@ export default async function AuthenticatedAdminLayout({ children }: { children:
     avatarImage = profile?.avatar_image ?? null;
   }
 
-  const mine = user ? await getMyCompany() : null;
+  // En modo soporte, la empresa de la sesión (ver docs/superpowers/specs/2026-12-10-modo-soporte-design.md).
+  const mine = user ? await getWorkingCompany() : null;
+  const support = mine?.support ?? null;
   // Solo con la empresa aprobada: una pendiente o bloqueada no se muestra como si ya estuviera adentro.
-  const companyName = mine?.company?.status === 'approved' ? mine.company.name : null;
+  const companyName = support ? support.companyName : mine?.company?.status === 'approved' ? mine.company.name : null;
   const isPlatformAdmin = isPlatformAdminEmail(user?.email);
   const canSeeDashboard = companyName !== null && (mine?.company?.role === 'administrador' || mine?.company?.role === 'gestor');
 
@@ -39,7 +42,9 @@ export default async function AuthenticatedAdminLayout({ children }: { children:
         companyName={companyName}
         isPlatformAdmin={isPlatformAdmin}
         canSeeDashboard={canSeeDashboard}
+        inSupport={support !== null}
       />
+      {support && <SupportBanner companyName={support.companyName} companyStatus={support.companyStatus} expiresAt={support.expiresAt} />}
       <NumberPasteFix />
       <div className="pb-14 sm:pb-0">{children}</div>
     </>

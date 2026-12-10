@@ -3562,16 +3562,46 @@ $$;
 revoke execute on function my_access_state() from public, anon;
 grant execute on function my_access_state() to authenticated;
 
+-- ─── Modo soporte del admin global (2026-12-10) ──────────────────────
+-- Una sesión de soporte le da al admin global rango 4 en los proyectos de
+-- UNA empresa mientras no esté cerrada ni vencida (2 h). La escriben y
+-- leen solo las rutas /api/admin/plataforma/soporte con service role (RLS
+-- prendida y sin políticas). Queda como registro de quién entró y cuándo.
+-- Spec: docs/superpowers/specs/2026-12-10-modo-soporte-design.md
+create table if not exists platform_support_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  company_id uuid not null references companies(id) on delete cascade,
+  started_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  ended_at timestamptz
+);
+-- Una sola sesión abierta por persona: dos "Entrar" a la vez no dejan
+-- acceso en dos empresas (la ruta cierra la anterior antes de abrir).
+drop index if exists idx_support_sessions_open;
+create unique index if not exists idx_support_sessions_one_open
+  on platform_support_sessions(user_id) where ended_at is null;
+alter table platform_support_sessions enable row level security;
+-- Además de RLS sin políticas, sin permisos para el navegador.
+revoke all on platform_support_sessions from anon, authenticated;
+
 -- ─── Rango en un proyecto (reescrita) ────────────────────────────────
 -- 4 administrador, 2 gestor, 1 editor, 0 nada; solo si la empresa del
 -- proyecto está aprobada. Proyecto sin company_id (base sin migrar): el
 -- dueño vale 4 y nadie más. Ya no lee project_members. Sigue siendo
 -- security definer por lo mismo que antes ("members read projects" la
 -- llama desde una política de projects y la función lee projects).
+-- Antes que todo, una sesión de soporte abierta para la empresa del
+-- proyecto vale 4, aunque la empresa esté pendiente o bloqueada.
 create or replace function project_role_rank(p_project_id uuid) returns int
 language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce((
     select case
+      when p.company_id is not null and exists (
+        select 1 from platform_support_sessions s
+        where s.user_id = auth.uid() and s.company_id = p.company_id
+          and s.ended_at is null and s.expires_at > now()
+      ) then 4
       when p.company_id is null then
         case when p.owner_id = auth.uid() then 4 else 0 end
       when not company_is_active(p.company_id) then 0

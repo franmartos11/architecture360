@@ -478,6 +478,145 @@ begin
   end if;
 end $$;
 
+-- ─── (s) Modo soporte del admin global ──────────────────────────────
+-- Spec: docs/superpowers/specs/2026-12-10-modo-soporte-design.md
+-- La empresa A sigue bloqueada. El administrador de O (otra empresa) hace
+-- de admin global: con una sesión de soporte abierta para A tiene rango 4
+-- y edita; vencida o cerrada, vuelve a 0. Nadie toca la tabla de sesiones
+-- desde el navegador.
+reset role;
+select set_config('request.jwt.claims', '', true);
+insert into platform_support_sessions (user_id, company_id, expires_at)
+values (current_setting('t.admin_o')::uuid, current_setting('t.company_a')::uuid, now() + interval '1 hour');
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_o'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rank int := project_role_rank(current_setting('t.project')::uuid);
+  v_rows int;
+  v_sessions int;
+  v_resultado text;
+begin
+  if v_rank = 4 then
+    raise notice 'ok    (s) con una sesión de soporte abierta, rango 4 en la empresa (aunque esté bloqueada)';
+  else
+    raise notice 'FALLA (s) sesión de soporte abierta: rango %', v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  begin
+    update projects set name = 'Editado en soporte' where id = current_setting('t.project')::uuid;
+    get diagnostics v_rows = row_count;
+  exception
+    when insufficient_privilege then v_rows := 0;
+  end;
+  if v_rows = 1 then
+    raise notice 'ok    (s) en soporte se edita el proyecto';
+  else
+    raise notice 'FALLA (s) editando en soporte: % fila(s)', v_rows;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  -- Sin permisos (revoke) o sin políticas (RLS): las dos cosas cuentan como "no ve nada".
+  begin
+    select count(*) into v_sessions from platform_support_sessions;
+  exception
+    when insufficient_privilege then v_sessions := 0;
+  end;
+  begin
+    insert into platform_support_sessions (user_id, company_id, expires_at)
+    values (current_setting('t.admin_o')::uuid, current_setting('t.company_a')::uuid, now() + interval '9 hours');
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_sessions = 0 and v_resultado = 'rechazado' then
+    raise notice 'ok    (s) desde el navegador no se leen ni se abren sesiones de soporte';
+  else
+    raise notice 'FALLA (s) tabla de sesiones desde el navegador: ve % fila(s), abrir una: %', v_sessions, v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- La sesión es solo de quien la abrió: a la gente de la empresa no le da nada.
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.gestor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rank int := project_role_rank(current_setting('t.project')::uuid);
+begin
+  if v_rank = 0 then
+    raise notice 'ok    (s) la sesión de soporte de otro no le da rango al gestor de la empresa';
+  else
+    raise notice 'FALLA (s) el gestor de la empresa tiene rango % por una sesión de soporte ajena', v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Una sola sesión abierta por persona.
+reset role;
+select set_config('request.jwt.claims', '', true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into platform_support_sessions (user_id, company_id, expires_at)
+    values (current_setting('t.admin_o')::uuid, current_setting('t.company_o')::uuid, now() + interval '1 hour');
+    v_resultado := 'entró';
+  exception
+    when unique_violation then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (s) no puede haber dos sesiones de soporte abiertas a la vez';
+  else
+    raise notice 'FALLA (s) segunda sesión de soporte abierta: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Vencida: rango 0.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update platform_support_sessions set expires_at = now() - interval '1 minute'
+where user_id = current_setting('t.admin_o')::uuid;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_o'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rank int := project_role_rank(current_setting('t.project')::uuid);
+begin
+  if v_rank = 0 then
+    raise notice 'ok    (s) con la sesión de soporte vencida, rango 0';
+  else
+    raise notice 'FALLA (s) sesión de soporte vencida: rango %', v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Cerrada (aunque no haya vencido): rango 0.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update platform_support_sessions set expires_at = now() + interval '1 hour', ended_at = now()
+where user_id = current_setting('t.admin_o')::uuid;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_o'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_rank int := project_role_rank(current_setting('t.project')::uuid);
+begin
+  if v_rank = 0 then
+    raise notice 'ok    (s) con la sesión de soporte cerrada, rango 0';
+  else
+    raise notice 'FALLA (s) sesión de soporte cerrada: rango %', v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
 -- ─── Resultado ──────────────────────────────────────────────────────
 reset role;
 select set_config('request.jwt.claims', '', true);

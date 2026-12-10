@@ -54,6 +54,20 @@ interface Person {
   company: { id: string; name: string; role: string } | null;
 }
 
+interface SupportLogRow {
+  id: string;
+  companyId: string;
+  companyName: string | null;
+  startedAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+}
+
+interface SupportState {
+  active: { id: string; companyId: string; companyName: string; expiresAt: string } | null;
+  log: SupportLogRow[];
+}
+
 interface Conflict {
   userId: string;
   email: string | null;
@@ -83,6 +97,15 @@ const SECTION_TITLE = 'm-0 text-xs font-semibold uppercase tracking-wide text-gr
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-AR') : '—');
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+
+// Cómo terminó una sesión del registro.
+function supportOutcome(r: SupportLogRow, activeId: string | null): string {
+  if (r.id === activeId) return `activa hasta las ${fmtTime(r.expiresAt)}`;
+  if (r.endedAt && r.endedAt < r.expiresAt) return `salió ${fmtDateTime(r.endedAt)}`;
+  return `venció ${fmtDateTime(r.expiresAt)}`;
+}
 
 function Stat({ label, value, detail, warn = false }: { label: string; value: number; detail?: string; warn?: boolean }) {
   return (
@@ -96,11 +119,12 @@ function Stat({ label, value, detail, warn = false }: { label: string; value: nu
 
 export default function PlataformaPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<'empresas' | 'personas' | 'conflictos'>('empresas');
+  const [tab, setTab] = useState<'empresas' | 'personas' | 'soporte' | 'conflictos'>('empresas');
   // null = automático: Pendientes si hay alguna, si no Todas.
   const [chosenFilter, setFilter] = useState<'pending' | 'all' | null>(null);
   const [companies, setCompanies] = useState<CompanyRow[] | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [support, setSupport] = useState<SupportState | null>(null);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -134,8 +158,11 @@ export default function PlataformaPage() {
       get<{ companies: CompanyRow[]; summary: Summary }>('/api/admin/plataforma/empresas'),
       get<{ people: Person[] }>('/api/admin/plataforma/personas'),
       get<{ conflicts: Conflict[] }>('/api/admin/plataforma/conflictos'),
+      // Si el SQL del modo soporte todavía no se corrió, el resto del panel anda igual.
+      get<SupportState>('/api/admin/plataforma/soporte').catch(() => null),
     ])
-      .then(([c, p, k]) => {
+      .then(([c, p, k, sup]) => {
+        setSupport(sup);
         setCompanies(c.companies);
         setSummary(c.summary);
         setPeople(p.people);
@@ -290,6 +317,32 @@ export default function PlataformaPage() {
     if (done) setAssigning(null);
   };
 
+  // Abre una sesión de soporte de 2 horas y lleva a los proyectos de la empresa.
+  const enterSupport = async (c: CompanyRow) => {
+    if (!window.confirm(`¿Entrar como soporte a ${c.name}? Vas a poder ver y cambiar todos sus proyectos durante 2 horas. Queda registrado.`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/plataforma/soporte', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId: c.id }),
+      });
+      if (res.ok) {
+        window.location.assign('/admin/proyectos');
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      toast(data.error ?? 'No se pudo entrar como soporte.', 'error');
+    } catch {
+      toast('No se pudo entrar como soporte.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const leaveSupport = () =>
+    send('/api/admin/plataforma/soporte', 'DELETE', undefined, 'Saliste del modo soporte.', 'No se pudo salir del modo soporte.');
+
   // Desde el resumen: muestra todas las empresas y baja hasta la tarjeta.
   const goToCompany = (id: string) => {
     setTab('empresas');
@@ -327,6 +380,7 @@ export default function PlataformaPage() {
   const tabs = [
     { id: 'empresas' as const, label: `Empresas${pendingCount ? ` (${pendingCount})` : ''}` },
     { id: 'personas' as const, label: 'Personas' },
+    ...(support ? [{ id: 'soporte' as const, label: support.active ? 'Soporte (activo)' : 'Soporte' }] : []),
     ...(conflicts.length > 0 ? [{ id: 'conflictos' as const, label: `Conflictos (${conflicts.length})` }] : []),
   ];
 
@@ -396,6 +450,16 @@ export default function PlataformaPage() {
 
         {companies && (
           <>
+            {support?.active && (
+              <div role="status" className="rounded-[12px] border border-amber-300 bg-amber-50 px-4 py-3 flex items-center gap-3 flex-wrap text-sm text-amber-950">
+                <span>
+                  Estás en modo soporte en <strong className="font-semibold">{support.active.companyName}</strong> hasta las {fmtTime(support.active.expiresAt)}.
+                </span>
+                <a href="/admin/proyectos" className={`${LINK_BTN} ml-auto`}>Ir a sus proyectos</a>
+                <button type="button" disabled={busy} onClick={leaveSupport} className={DANGER_BTN}>Salir</button>
+              </div>
+            )}
+
             <div role="tablist" className="flex gap-2 flex-wrap">
               {tabs.map((t) => (
                 <button
@@ -480,6 +544,13 @@ export default function PlataformaPage() {
                             <button type="button" disabled={busy || quota === null} onClick={() => quota !== null && patch(c.id, { action: 'approve', maxProjects: quota }, 'Empresa aprobada.')} className={PRIMARY_BTN}>
                               Aprobar con cupo {quota ?? '—'}
                             </button>
+                          )}
+                          {support && (
+                            support.active?.companyId === c.id ? (
+                              <a href="/admin/proyectos" className={LINK_BTN}>En soporte · ir</a>
+                            ) : (
+                              <button type="button" disabled={busy} onClick={() => enterSupport(c)} className={LINK_BTN}>Entrar como soporte</button>
+                            )
                           )}
                           <button type="button" onClick={() => setOpenSettings(openSettings === c.id ? null : c.id)} aria-expanded={openSettings === c.id} className={LINK_BTN}>
                             {openSettings === c.id ? 'Cerrar ajustes' : 'Ajustes'}
@@ -717,6 +788,27 @@ export default function PlataformaPage() {
                   </table>
                 </div>
                 {people && filteredPeople.length === 0 && <p className="m-0 text-sm text-gray-600">Nadie coincide con la búsqueda.</p>}
+              </section>
+            )}
+
+            {tab === 'soporte' && support && (
+              <section className={CARD} aria-label="Registro de soporte">
+                <h2 className="m-0 text-lg font-semibold text-gray-900">Registro de soporte</h2>
+                <p className="m-0 text-sm text-gray-600">Cada vez que entraste a una empresa como soporte. Cada sesión dura 2 horas.</p>
+                {support.log.length === 0 ? (
+                  <p className="m-0 text-sm text-gray-600">Todavía no entraste a ninguna empresa.</p>
+                ) : (
+                  <ul className="m-0 p-0 list-none flex flex-col divide-y divide-gray-100">
+                    {support.log.map((r) => (
+                      <li key={r.id} className="flex items-center justify-between gap-2 flex-wrap py-2 text-sm text-gray-900">
+                        <span className="font-medium">{r.companyName ?? 'Empresa borrada'}</span>
+                        <span className="text-gray-600">
+                          entró {fmtDateTime(r.startedAt)} · {supportOutcome(r, support.active?.id ?? null)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             )}
 

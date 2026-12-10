@@ -87,6 +87,10 @@ describe('newProjectBlocker', () => {
     expect(newProjectBlocker(empresa)).toBeNull();
     expect(newProjectBlocker(null)).toBeNull();
   });
+  it('modo soporte: antes que el rol y el cupo', () => {
+    expect(newProjectBlocker({ ...empresa, support: true })).toBe('support');
+    expect(newProjectBlocker({ ...empresa, projectCount: 3, support: true })).toBe('support');
+  });
   it('gestor o editor: rol', () => {
     expect(newProjectBlocker({ ...empresa, role: 'gestor' })).toBe('role');
     expect(newProjectBlocker({ ...empresa, role: 'editor' })).toBe('role');

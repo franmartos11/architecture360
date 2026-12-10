@@ -5,10 +5,10 @@ vi.mock('@/lib/supabase/require-project-access', () => ({ requireProjectAccess: 
 
 vi.mock('@/lib/company/server', async () => {
   const actual = await vi.importActual<typeof import('@/lib/company/server')>('@/lib/company/server');
-  return { ...actual, getMyCompany: vi.fn() };
+  return { ...actual, getWorkingCompany: vi.fn() };
 });
 
-import { getMyCompany } from '@/lib/company/server';
+import { getWorkingCompany } from '@/lib/company/server';
 import { requireProjectAccess } from '@/lib/supabase/require-project-access';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { POST } from './route';
@@ -24,18 +24,32 @@ function req(id: string) {
 describe('POST /api/admin/projects/[id]/duplicate', () => {
   beforeEach(() => {
     vi.mocked(requireProjectAccess).mockReset();
-    vi.mocked(getMyCompany).mockReset().mockResolvedValue({
+    vi.mocked(getWorkingCompany).mockReset().mockResolvedValue({
       user: { id: 'user-1' },
       company: { id: 'c1', name: 'Acme', status: 'approved', maxProjects: 5, role: 'administrador' },
     } as never);
   });
 
   it('sin empresa: 403', async () => {
-    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+    vi.mocked(getWorkingCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
     const supabase = mockSupabase({ results: [{ data: { id: 'project-1', name: 'P' } }] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
     const res = await POST(req('project-1'), params('project-1'));
     expect(res.status).toBe(403);
+  });
+
+  it('modo soporte: 403 sin copiar nada', async () => {
+    vi.mocked(getWorkingCompany).mockResolvedValue({
+      user: { id: 'fran' },
+      company: { id: 'c9', name: 'Otra', status: 'approved', maxProjects: 2, role: 'administrador' },
+      support: { id: 's1', companyId: 'c9', companyName: 'Otra', companyStatus: 'blocked', maxProjects: 2, expiresAt: '2026-12-10T05:00:00Z' },
+    } as never);
+    const supabase = mockSupabase({ results: [{ data: { id: 'project-1', name: 'P' } }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'fran' } } as never);
+    const res = await POST(req('project-1'), params('project-1'));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/modo soporte/);
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 
   it('CUPO_AGOTADO al insertar la copia: 403 con el texto de cupo', async () => {

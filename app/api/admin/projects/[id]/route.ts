@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { deleteProjectStorageFiles } from '@/lib/supabase/delete-project-storage';
 import { deleteBimStorageFiles } from '@/lib/supabase/delete-bim-storage';
 import { serverError } from '@/lib/api-errors';
+import { getSupportSession } from '@/lib/company/server';
 
 // Borra un proyecto entero. El cascade de la base (ver supabase/schema.sql)
 // se lleva edificios/pisos/unidades, vistas aéreas, amenidades, ubicación,
@@ -20,6 +21,11 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const { id } = await params;
   const access = await requireProjectAccess(id, { revalidate: true, minRole: 'dueño' });
   if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+
+  // Modo soporte: se cambian cosas, pero borrar un proyecto no tiene vuelta atrás.
+  if (await getSupportSession(access.user)) {
+    return NextResponse.json({ error: 'Estás en modo soporte: los proyectos los borra la empresa. Salí del modo soporte para borrar en la tuya.' }, { status: 403 });
+  }
 
   const admin = createAdminClient();
 

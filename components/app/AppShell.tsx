@@ -19,6 +19,8 @@ interface AppShellProps {
   isPlatformAdmin: boolean;
   /** Administrador o gestor de una empresa aprobada: ve el Tablero. */
   canSeeDashboard?: boolean;
+  /** Modo soporte: companyName es la empresa de la sesión, no la propia. */
+  inSupport?: boolean;
 }
 
 // Fila de link del menú de cuenta (los botones usan MenuItem).
@@ -48,7 +50,7 @@ function AvatarCircle({ avatarImage, size = 'w-8 h-8' }: { avatarImage: string |
 // producto. Esta es la única barra, montada una vez por cada grupo de
 // rutas logueadas — ver app/(social)/layout.tsx y
 // app/admin/(authenticated)/layout.tsx.
-export default function AppShell({ userEmail, profileHandle, avatarImage, companyName, isPlatformAdmin, canSeeDashboard = false }: AppShellProps) {
+export default function AppShell({ userEmail, profileHandle, avatarImage, companyName, isPlatformAdmin, canSeeDashboard = false, inSupport = false }: AppShellProps) {
   const pathname = usePathname();
   const loggedIn = !!userEmail;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -180,7 +182,7 @@ export default function AppShell({ userEmail, profileHandle, avatarImage, compan
                         Tablero
                       </Link>
                     )}
-                    {companyName !== null && (
+                    {companyName !== null && !inSupport && (
                       <Link href="/admin/empresa" role="menuitem" onClick={() => setMenuOpen(false)} className={ITEM_LINK}>
                         <Briefcase className="w-4 h-4 text-trevo-dark/40" />
                         Mi empresa

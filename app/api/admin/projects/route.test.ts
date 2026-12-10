@@ -6,11 +6,11 @@ vi.mock('@/lib/supabase/require-project-access', () => ({ resolveActiveProjectId
 vi.mock('@/lib/provision-structure', () => ({ provisionSingleUnitStructure: vi.fn() }));
 vi.mock('@/lib/company/server', async () => {
   const actual = await vi.importActual<typeof import('@/lib/company/server')>('@/lib/company/server');
-  return { ...actual, getMyCompany: vi.fn() };
+  return { ...actual, getWorkingCompany: vi.fn() };
 });
 
 import { createClient } from '@/lib/supabase/server';
-import { getMyCompany } from '@/lib/company/server';
+import { getWorkingCompany } from '@/lib/company/server';
 import { resolveActiveProjectId } from '@/lib/supabase/require-project-access';
 import { provisionSingleUnitStructure } from '@/lib/provision-structure';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
@@ -18,7 +18,7 @@ import { GET, POST } from './route';
 
 const company = { id: 'c1', name: 'Acme', status: 'approved' as const, maxProjects: 5, role: 'administrador' as const };
 function asCompany(role: 'administrador' | 'gestor' | 'editor' = 'administrador', user = { id: 'user-1' }) {
-  vi.mocked(getMyCompany).mockResolvedValue({ user, company: { ...company, role } } as never);
+  vi.mocked(getWorkingCompany).mockResolvedValue({ user, company: { ...company, role } } as never);
 }
 
 describe('GET /api/admin/projects', () => {
@@ -138,7 +138,7 @@ describe('GET /api/admin/projects', () => {
   });
 
   it('sin empresa: lista vacía y company null, sin consultar proyectos', async () => {
-    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+    vi.mocked(getWorkingCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
     const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
     vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
@@ -149,8 +149,23 @@ describe('GET /api/admin/projects', () => {
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
+  it('modo soporte en una empresa bloqueada: lista sus proyectos igual', async () => {
+    vi.mocked(getWorkingCompany).mockResolvedValue({
+      user: { id: 'fran' },
+      company: { id: 'c9', name: 'Otra', status: 'blocked', maxProjects: 2, role: 'administrador' },
+      support: { id: 's1', companyId: 'c9', companyName: 'Otra', companyStatus: 'blocked', maxProjects: 2, expiresAt: '2026-12-10T05:00:00Z' },
+    } as never);
+    const supabase = mockSupabase({ user: { id: 'fran' }, results: [{ error: { message: 'db down' } }] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Llega a consultar los proyectos (el error lo prueba) y filtra por la empresa de la sesión.
+    expect((await GET()).status).toBe(500);
+    expect(supabase.from.mock.results[0].value.eq).toHaveBeenCalledWith('company_id', 'c9');
+  });
+
   it('empresa no aprobada: lista vacía con company completo, sin consultar proyectos', async () => {
-    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: { ...company, status: 'pending' } } as never);
+    vi.mocked(getWorkingCompany).mockResolvedValue({ user: { id: 'user-1' }, company: { ...company, status: 'pending' } } as never);
     const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
     vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
@@ -218,12 +233,27 @@ describe('POST /api/admin/projects', () => {
   });
 
   it('sin empresa: 403', async () => {
-    vi.mocked(getMyCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
+    vi.mocked(getWorkingCompany).mockResolvedValue({ user: { id: 'user-1' }, company: null } as never);
     const supabase = mockSupabase({ user: { id: 'user-1' }, results: [] });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
 
     const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre del Mar' }));
     expect(res.status).toBe(403);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('modo soporte: 403 sin crear nada', async () => {
+    vi.mocked(getWorkingCompany).mockResolvedValue({
+      user: { id: 'fran' },
+      company: { id: 'c9', name: 'Otra', status: 'approved', maxProjects: 2, role: 'administrador' },
+      support: { id: 's1', companyId: 'c9', companyName: 'Otra', companyStatus: 'blocked', maxProjects: 2, expiresAt: '2026-12-10T05:00:00Z' },
+    } as never);
+    const supabase = mockSupabase({ user: { id: 'fran' }, results: [] });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await POST(jsonRequest('http://localhost/api/admin/projects', { name: 'Torre del Mar' }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/modo soporte/);
     expect(supabase.from).not.toHaveBeenCalled();
   });
 

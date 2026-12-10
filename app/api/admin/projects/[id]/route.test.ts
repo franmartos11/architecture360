@@ -5,11 +5,13 @@ vi.mock('@/lib/supabase/require-project-access', () => ({ requireProjectAccess: 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/delete-project-storage', () => ({ deleteProjectStorageFiles: vi.fn() }));
 vi.mock('@/lib/supabase/delete-bim-storage', () => ({ deleteBimStorageFiles: vi.fn() }));
+vi.mock('@/lib/company/server', () => ({ getSupportSession: vi.fn() }));
 
 import { requireProjectAccess } from '@/lib/supabase/require-project-access';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { deleteProjectStorageFiles } from '@/lib/supabase/delete-project-storage';
 import { deleteBimStorageFiles } from '@/lib/supabase/delete-bim-storage';
+import { getSupportSession } from '@/lib/company/server';
 import { mockSupabase } from '@/lib/test-helpers/supabase-mock';
 import { DELETE } from './route';
 
@@ -27,6 +29,18 @@ describe('DELETE /api/admin/projects/[id]', () => {
     vi.mocked(createAdminClient).mockReset();
     vi.mocked(deleteProjectStorageFiles).mockReset().mockResolvedValue(undefined);
     vi.mocked(deleteBimStorageFiles).mockReset().mockResolvedValue(undefined);
+    vi.mocked(getSupportSession).mockReset().mockResolvedValue(null);
+  });
+
+  it('modo soporte: 403 sin tocar storage ni borrar nada', async () => {
+    vi.mocked(requireProjectAccess).mockResolvedValue({ user: { id: 'fran' }, supabase: mockSupabase(), role: 'dueño' } as never);
+    vi.mocked(getSupportSession).mockResolvedValue({ id: 's1' } as never);
+
+    const res = await DELETE(req('project-1'), params('project-1'));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/modo soporte/);
+    expect(createAdminClient).not.toHaveBeenCalled();
+    expect(deleteProjectStorageFiles).not.toHaveBeenCalled();
   });
 
   it('pide el rol mínimo dueño', async () => {

@@ -86,9 +86,11 @@ export function quotaReachedMessage(maxProjects?: number): string {
  * frena: decide el servidor.
  */
 export function newProjectBlocker(
-  company: { role: CompanyRole; projectCount: number; maxProjects: number } | null,
-): 'role' | 'quota' | null {
+  company: { role: CompanyRole; projectCount: number; maxProjects: number; support?: boolean } | null,
+): 'support' | 'role' | 'quota' | null {
   if (!company) return null;
+  // Modo soporte: en otra empresa no se crean proyectos (la base tampoco deja).
+  if (company.support) return 'support';
   if (company.role !== 'administrador') return 'role';
   if (company.projectCount >= company.maxProjects) return 'quota';
   return null;

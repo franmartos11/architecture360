@@ -48,6 +48,8 @@ interface CompanyInfo {
   maxProjects: number;
   projectCount: number;
   role: CompanyRole;
+  /** Modo soporte del admin global: no se crean ni duplican proyectos. */
+  support?: boolean;
 }
 
 type Filter = 'all' | 'published' | 'draft';
@@ -300,9 +302,14 @@ export default function MisProyectosPage() {
                     <a href={p.published ? getProjectHref(p.slug, p.customDomain) : getProjectPreviewHref(p.slug)} target="_blank" rel="noreferrer" onClick={() => setMenuOpenId(null)} className="flex items-center w-full min-h-[36px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100">{p.published ? 'Ver sitio público' : 'Vista previa (borrador)'}</a>
                     {p.role === 'dueño' ? (
                       <>
-                        <button type="button" onClick={() => handleDuplicate(p)} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100">Duplicar</button>
-                        <div className="h-px bg-gray-200 my-1 mx-1.5" />
-                        <button type="button" onClick={() => { setMenuOpenId(null); setDeleteTarget(p); }} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-red-700 hover:bg-red-50">Eliminar proyecto</button>
+                        {/* Modo soporte: ni duplicar ni borrar (ver docs/superpowers/specs/2026-12-10-modo-soporte-design.md). */}
+                        {!company?.support && (
+                          <>
+                            <button type="button" onClick={() => handleDuplicate(p)} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100">Duplicar</button>
+                            <div className="h-px bg-gray-200 my-1 mx-1.5" />
+                            <button type="button" onClick={() => { setMenuOpenId(null); setDeleteTarget(p); }} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-red-700 hover:bg-red-50">Eliminar proyecto</button>
+                          </>
+                        )}
                       </>
                     ) : FEATURES.perProjectMembers && p.membershipId ? (
                       <>
@@ -343,7 +350,11 @@ export default function MisProyectosPage() {
         )}
       </main>
 
-      {blocker === 'role' ? (
+      {blocker === 'support' ? (
+        <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] lg:max-w-[380px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 px-4 py-8 sm:p-7">
+          <p className="m-0 text-sm text-gray-600">Estás en modo soporte: acá podés cambiar los proyectos de la empresa, pero no crear ni duplicar.</p>
+        </aside>
+      ) : blocker === 'role' ? (
         <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] lg:max-w-[380px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 px-4 py-8 sm:p-7">
           <p className="m-0 text-sm text-gray-600">Solo un administrador de tu empresa puede crear proyectos.</p>
         </aside>

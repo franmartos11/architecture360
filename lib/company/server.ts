@@ -69,6 +69,72 @@ export async function requirePlatformAdmin(): Promise<User | null> {
   return user;
 }
 
+// ─── Modo soporte ─────────────────────────────────────────────────────
+// Spec: docs/superpowers/specs/2026-12-10-modo-soporte-design.md
+export const SUPPORT_HOURS = 2;
+
+export interface SupportSession {
+  id: string;
+  companyId: string;
+  companyName: string;
+  companyStatus: CompanyStatus;
+  maxProjects: number;
+  expiresAt: string;
+}
+
+type CompanyEmbed = { name: string; status: CompanyStatus; max_projects: number };
+
+// Sesión de soporte abierta y sin vencer del admin global, o null. Cualquier
+// error (p. ej. la tabla todavía no existe en la base) cuenta como "sin
+// sesión": el panel sigue andando como siempre.
+export async function getSupportSession(user: Pick<User, 'id' | 'email'> | null): Promise<SupportSession | null> {
+  if (!user || !isPlatformAdminEmail(user.email)) return null;
+  const { data, error } = await createAdminClient()
+    .from('platform_support_sessions')
+    .select('id, company_id, expires_at, company:companies(name, status, max_projects)')
+    .eq('user_id', user.id)
+    .is('ended_at', null)
+    .gt('expires_at', new Date().toISOString())
+    .order('started_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.error('[getSupportSession] no se pudo leer la sesión de soporte:', error);
+    return null;
+  }
+  const row = data as { id: string; company_id: string; expires_at: string; company: CompanyEmbed | CompanyEmbed[] | null } | null;
+  const company = Array.isArray(row?.company) ? row.company[0] : row?.company;
+  if (!row || !company) return null;
+  return {
+    id: row.id,
+    companyId: row.company_id,
+    companyName: company.name,
+    companyStatus: company.status,
+    maxProjects: company.max_projects,
+    expiresAt: row.expires_at,
+  };
+}
+
+// La empresa con la que se está trabajando: la de la sesión de soporte (como
+// administrador) si el admin global tiene una abierta, o la propia. null = sin sesión.
+export async function getWorkingCompany(): Promise<{ user: User; company: MyCompany | null; support: SupportSession | null } | null> {
+  const mine = await getMyCompany();
+  if (!mine) return null;
+  const support = await getSupportSession(mine.user);
+  if (!support) return { ...mine, support: null };
+  return {
+    user: mine.user,
+    company: {
+      id: support.companyId,
+      name: support.companyName,
+      status: support.companyStatus,
+      maxProjects: support.maxProjects,
+      role: 'administrador',
+    },
+    support,
+  };
+}
+
 // Traduce los errores de los triggers de cupo a un 403 en castellano.
 // Se usa includes por si PostgREST agrega contexto al mensaje. Con
 // maxProjects, el texto de cupo dice el número.
