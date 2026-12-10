@@ -316,6 +316,9 @@ export default function PlataformaPage() {
     });
   }, [lastSignIns, companies]);
 
+  // Gasto de IA del mes por empresa, para cada tarjeta (sin uso → USD 0,00).
+  const aiByCompany = useMemo(() => new Map((aiMonthly?.companies ?? []).map((x) => [x.id, x.usd])), [aiMonthly]);
+
   // La tarjeta "IA este mes" carga aparte: si falla, no aparece.
   useEffect(() => {
     let alive = true;
@@ -759,6 +762,14 @@ export default function PlataformaPage() {
                             <span className={full ? 'font-semibold text-amber-800' : ''}>{c.projectCount} / {c.maxProjects} proyectos</span>
                             {' · '}{c.memberCount} {c.memberCount === 1 ? 'persona' : 'personas'}
                             {lastSignInLabel(c.id) && <>{' · '}Último ingreso: {lastSignInLabel(c.id)}</>}
+                            {aiMonthly && (
+                              <>
+                                {' · '}
+                                <button type="button" onClick={() => setTab('ia')} className="underline decoration-gray-300 underline-offset-2 hover:text-gray-900" title="Ver el detalle en Uso de IA">
+                                  IA este mes: {fmtUsd(aiByCompany.get(c.id) ?? 0)}
+                                </button>
+                              </>
+                            )}
                           </p>
                           {c.requestedBy && (
                             <p className="m-0 text-sm text-gray-600">
