@@ -62,7 +62,7 @@ describe('GET /api/admin/empresa/consultas', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      leads: [], nextCursor: null, projects: [],
+      leads: [], nextCursor: null, projects: [], at: expect.any(String),
       counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
     });
     expect(admin.from).not.toHaveBeenCalled();
@@ -306,5 +306,32 @@ describe('GET /api/admin/empresa/consultas', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     setup([{ data: [] }, { count: null, error: new Error('boom') }, ...counts().slice(1)]);
     expect((await get()).status).toBe(500);
+  });
+
+  it('?nuevas_desde=: cuántas llegaron después, en todos los proyectos o en el elegido', async () => {
+    let admin = setup([{ count: 3 }]);
+    let res = await get('?nuevas_desde=2026-12-11T10:00:00.000Z');
+    expect(await res.json()).toEqual({ count: 3 });
+    let q = admin.from.mock.results[0].value;
+    expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
+    expect(q.is).toHaveBeenCalledWith('discarded_at', null);
+    expect(q.gt).toHaveBeenCalledWith('created_at', '2026-12-11T10:00:00.000Z');
+
+    admin = setup([{ count: 1 }]);
+    res = await get('?nuevas_desde=2026-12-11T10:00:00.000Z&project=p2');
+    expect(await res.json()).toEqual({ count: 1 });
+    q = admin.from.mock.results[0].value;
+    expect(q.in).toHaveBeenCalledWith('project_id', ['p2']);
+
+    // Un proyecto ajeno no cuenta nada (ni toca la base).
+    admin = setup([]);
+    expect(await (await get('?nuevas_desde=2026-12-11T10:00:00.000Z&project=otro')).json()).toEqual({ count: 0 });
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it('?nuevas_desde= con una fecha inválida: 400', async () => {
+    const admin = setup([]);
+    expect((await get('?nuevas_desde=ayer')).status).toBe(400);
+    expect(admin.from).not.toHaveBeenCalled();
   });
 });

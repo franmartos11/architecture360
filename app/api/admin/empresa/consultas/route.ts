@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireSalesCompany } from '@/lib/company/server';
-import { loadConsultas, loadRelacionadas } from '@/lib/company/consultas-data';
+import { countNuevas, loadConsultas, loadRelacionadas } from '@/lib/company/consultas-data';
 import { companyDataErrorResponse } from '@/lib/company/data-error';
 import { serverError } from '@/lib/api-errors';
 
@@ -10,6 +10,7 @@ import { serverError } from '@/lib/api-errors';
 // De a 50, más viejas primero (?orden=recientes, al revés); ?cursor=<nextCursor> trae la página siguiente.
 // ?id=<uuid>: solo esa consulta ({ lead }), aunque esté descartada (el link directo ?consulta=<id> del panel).
 // ?relacionadas=<uuid>: las otras consultas de la misma persona en la empresa ({ leads }; lib/lead-duplicados.ts).
+// ?nuevas_desde=<iso>[&project=<id>]: cuántas llegaron después ({ count }), para el aviso de nuevas.
 // La lógica está en loadConsultas, que también usa la página para llegar con los datos;
 // esta ruta sirve los cambios de filtro y las recargas desde el cliente.
 // Spec: docs/superpowers/specs/2026-12-10-paneles-empresa-y-plataforma-design.md
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
     const sp = new URL(request.url).searchParams;
     const relacionadas = sp.get('relacionadas');
     if (relacionadas !== null) return NextResponse.json({ leads: await loadRelacionadas(access.working.company, relacionadas) });
+    const desde = sp.get('nuevas_desde');
+    if (desde !== null) return NextResponse.json({ count: await countNuevas(access.working.company, desde, sp.get('project') || null) });
     return NextResponse.json(await loadConsultas(access.working.company, sp));
   } catch (e) {
     return companyDataErrorResponse(e) ?? serverError(e, 'No se pudieron cargar las consultas.');

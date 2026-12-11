@@ -46,6 +46,7 @@ const data = (leads: CompanyLead[], nextCursor: string | null = null, all = lead
   nextCursor,
   projects: [{ id: 'p1', name: 'Torre I' }],
 });
+const DEFAULT_FILTERS_FOR_TEST = { stage: 'all', project: '', responsable: '', orden: 'viejas', q: '' } as const;
 const TEAM = [{ userId: '11111111-1111-4111-8111-111111111111', label: 'Ana' }];
 
 class RO { observe() {} unobserve() {} disconnect() {} }
@@ -454,5 +455,25 @@ describe('ConsultasView', () => {
     render(<ConsultasView initialData={data([lead('l2', 'Beto')])} initialTeam={TEAM} />);
     await act(async () => {});
     expect(apiCalls()).toEqual([]);
+  });
+
+  it('consultas que llegan: a los 30 s avisa "Llegaron 2 consultas nuevas" y al tocarlo recarga la bandeja', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
+        url.includes('nuevas_desde=') ? { count: 2 } : { ...data([lead('l9', 'Nueva'), lead('l1', 'Ana')]), at: '2026-12-11T12:00:30.000Z' },
+      )));
+      render(<ConsultasView initialData={{ ...data([lead('l1', 'Ana')]), at: '2026-12-11T12:00:00.000Z' }} initialTeam={TEAM} initialFilters={{ ...DEFAULT_FILTERS_FOR_TEST, project: 'p1' }} />);
+      expect(screen.queryByText(/consultas nuevas/)).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(apiCalls()).toEqual(['/api/admin/empresa/consultas?nuevas_desde=2026-12-11T12%3A00%3A00.000Z&project=p1']);
+      fireEvent.click(screen.getByRole('button', { name: 'Llegaron 2 consultas nuevas · Ver' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(apiCalls()[1]).toBe('/api/admin/empresa/consultas?project=p1');
+      expect(screen.getAllByText('Nueva').length).toBeGreaterThan(0);
+      expect(screen.queryByText(/consultas nuevas/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

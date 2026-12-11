@@ -52,6 +52,8 @@ export interface ConsultasData {
   /** Para pedir la página siguiente (?cursor=); null si no hay más. */
   nextCursor: string | null;
   projects: { id: string; name: string }[];
+  /** Hora del servidor al armar la bandeja: desde ahí se cuentan las que llegan (countNuevas). */
+  at?: string;
 }
 
 export type ConsultasParams = URLSearchParams | Record<string, string | undefined | null>;
@@ -106,6 +108,24 @@ function parseCursor(c: string): { at: string; id: string } {
   return parsed;
 }
 const emptyCounts = (): ConsultasCounts => ({ all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 });
+
+/**
+ * Cuántas consultas (no descartadas) llegaron después de `desde` (la hora `at`
+ * de la bandeja) en los proyectos de la empresa, o solo en `projectId`: el
+ * aviso "N consultas nuevas" de la bandeja. 400 si la fecha no es válida.
+ */
+export async function countNuevas(company: MyCompany, desde: string, projectId: string | null): Promise<number> {
+  const t = Date.parse(desde);
+  if (!Number.isFinite(t)) throw new CompanyDataError('Fecha inválida.', 400);
+  const projects = await companyProjects(company.id);
+  const ids = projectId ? projects.filter((p) => p.id === projectId).map((p) => p.id) : projects.map((p) => p.id);
+  if (ids.length === 0) return 0;
+  const { count, error } = await createAdminClient()
+    .from('leads').select('id', { count: 'exact', head: true })
+    .in('project_id', ids).is('discarded_at', null).gt('created_at', new Date(t).toISOString());
+  if (error) throw error;
+  return count ?? 0;
+}
 
 // Cuántas otras consultas tiene cada una (misma persona, cualquier proyecto de la empresa).
 async function conRepetidas(leads: CompanyLead[], projectIds: string[]): Promise<CompanyLead[]> {
@@ -190,7 +210,8 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   const projects = await companyProjects(companyId);
   if (projectId && !projects.some((p) => p.id === projectId)) throw new CompanyDataError('Proyecto no encontrado.', 404);
   const projectsOut = projects.map((p) => ({ id: p.id, name: p.name }));
-  if (projects.length === 0) return { leads: [], counts: emptyCounts(), nextCursor: null, projects: projectsOut };
+  const at = new Date().toISOString();
+  if (projects.length === 0) return { leads: [], counts: emptyCounts(), nextCursor: null, projects: projectsOut, at };
 
   const ids = projectId ? [projectId] : projects.map((p) => p.id);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
@@ -251,5 +272,6 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
     counts,
     nextCursor: rows.length > PAGE_SIZE ? leadCursorOf(page[page.length - 1] as { created_at: string; id: string }) : null,
     projects: projectsOut,
+    at,
   };
 }

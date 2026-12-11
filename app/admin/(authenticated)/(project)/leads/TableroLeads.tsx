@@ -17,6 +17,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { notifyLeadsChanged } from '@/lib/leads-events';
+import { useLeadArrivals, useTitleCount } from '@/lib/use-lead-arrivals';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import ErrorState from '@/components/ui/ErrorState';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
@@ -293,6 +294,8 @@ interface Tablero {
   stats: { total: number; sinContactar: number; masVieja: string | null; calientes: number; conChat: number };
   refs: string[];
   repetidos?: Record<string, number>;
+  /** Hora del servidor al armarlo. */
+  at?: string;
 }
 
 // Ordenadas de la más nueva a la más vieja, como las trae la API.
@@ -329,6 +332,9 @@ export default function TableroLeads() {
   // null = todos los canales; NO_CHANNEL = sin canal; si no, el ref.
   const [canal, setCanal] = useState<string | null>(null);
   const [ahora, setAhora] = useState(() => Date.now());
+  // Las que llegaron después de armar el tablero: aviso para traerlas (no se recarga solo).
+  const nuevas = useLeadArrivals(tablero?.at ? withActiveProject(`/api/admin/leads?count=1&since=${Date.parse(tablero.at)}`, activeProjectId) : null);
+  useTitleCount(nuevas);
 
   // Las unidades y las visitas son un extra (tipología, próxima visita): si
   // fallan, los leads se ven igual.
@@ -639,6 +645,14 @@ export default function TableroLeads() {
         )}
         {/* Todos los leads (no solo los cargados): lo arma el servidor. */}
         {stats.total > 0 && <a href={withActiveProject('/api/admin/leads/exportar', activeProjectId)} download="leads.csv" className={`${btnSecondary} max-sm:hidden sm:ml-auto`}>Exportar CSV</a>}
+      </div>
+
+      <div aria-live="polite" className="empty:hidden flex justify-center -my-2">
+        {nuevas > 0 && (
+          <button type="button" onClick={() => setReload(r => r + 1)} className="min-h-[40px] px-4 rounded-full bg-brand-700 text-white text-sm font-semibold shadow-[0_6px_18px_rgba(23,25,26,.18)] hover:bg-brand-800">
+            {nuevas === 1 ? 'Llegó 1 consulta nueva' : `Llegaron ${nuevas.toLocaleString('es-AR')} consultas nuevas`} · Ver
+          </button>
+        )}
       </div>
 
       {error && <p role="alert" className="m-0 -mt-3 text-sm text-red-700">No se pudieron actualizar los leads. <button type="button" onClick={() => setReload(r => r + 1)} className="font-semibold underline">Reintentar</button></p>}

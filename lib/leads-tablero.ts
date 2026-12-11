@@ -41,6 +41,8 @@ export interface BoardData {
   refs: string[];
   /** De las cargadas: cuántas otras consultas tiene la misma persona en el proyecto (solo las que tienen). */
   repetidos: Record<string, number>;
+  /** Hora del servidor al armarlo: desde ahí se cuentan las que llegan después (?count=1&since=). */
+  at: string;
 }
 
 // Error del pedido (400). `motivo` es un texto escrito acá, seguro de mostrar.
@@ -147,5 +149,6 @@ export async function loadBoard(sb: SupabaseClient, projectId: string, p: BoardP
     stats: { total, sinContactar, calientes, conChat, masVieja: (oldest.data?.[0]?.created_at as string | undefined) ?? null },
     refs: [...new Set(refs.map((r) => r.ref))].sort(),
     repetidos,
+    at: new Date(now).toISOString(),
   };
 }

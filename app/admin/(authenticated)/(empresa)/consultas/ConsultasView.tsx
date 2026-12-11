@@ -19,6 +19,7 @@ import LeadConversation from '@/components/admin/LeadConversation';
 import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { consultasQuery } from '@/lib/consultas-query';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
+import { useLeadArrivals, useTitleCount } from '@/lib/use-lead-arrivals';
 import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
 
 // Consultas de todos los proyectos de la empresa (administradores y gestores):
@@ -292,6 +293,9 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   };
 
   const leads = data?.leads ?? [];
+  // Las que llegaron después de armar la bandeja (en el proyecto elegido, o en todos): aviso para traerlas.
+  const nuevas = useLeadArrivals(data?.at ? `/api/admin/empresa/consultas?nuevas_desde=${encodeURIComponent(data.at)}${project ? `&project=${encodeURIComponent(project)}` : ''}` : null);
+  useTitleCount(nuevas);
   // Cuántas hay en la pestaña elegida (con proyecto, responsable y búsqueda): para "50 de 312".
   const total = data ? (stage === 'all' ? data.counts.all : data.counts[stage]) : 0;
   // "Mías" va aparte, a la vista: no cuenta como filtro de "Filtros".
@@ -532,6 +536,13 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                     </div>
                   </div>
                 )}
+                <div aria-live="polite" className="empty:hidden shrink-0 border-b border-gray-100 p-2">
+                  {nuevas > 0 && (
+                    <button type="button" onClick={() => setReloadTick((t) => t + 1)} className="w-full min-h-10 rounded-[10px] bg-amber-50 text-sm font-medium text-amber-900 hover:bg-amber-100">
+                      {nuevas === 1 ? 'Llegó 1 consulta nueva' : `Llegaron ${nuevas.toLocaleString('es-AR')} consultas nuevas`} · Ver
+                    </button>
+                  )}
+                </div>
                 <div ref={listRef} className={`xl:min-h-0 xl:flex-1 xl:overflow-y-auto overscroll-contain transition-opacity${loading ? ' opacity-60' : ''}`}>
                   {leads.length === 0 ? (
                     <p className="m-0 p-4 text-sm text-gray-600">No hay consultas para estos filtros.</p>
