@@ -9,6 +9,7 @@ vi.mock('@/lib/company/server', () => ({
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 // El reparto tiene sus propios tests (lib/company/reparto.test.ts).
 vi.mock('@/lib/company/reparto', () => ({ loadReparto: vi.fn(async () => null) }));
+vi.mock('@/lib/company/cargas', () => ({ loadCargas: vi.fn(async () => ({})) }));
 
 import { getMyCompany, requireCompanyAdmin, emailsOfUsers } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -66,6 +67,7 @@ describe('GET /api/admin/empresa', () => {
       ],
       invitations: [{ id: 'i1', email: 'n@m.c', role: 'gestor', createdAt: '2026-12-01' }],
       reparto: null,
+      cargas: {},
     });
     expect(supabase.from).toHaveBeenCalledTimes(4);
   });

@@ -3,11 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/company/server', () => ({ requireCompanyAdmin: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+vi.mock('@/lib/company/cargas', () => ({ reasignarConsultas: vi.fn(async () => 3) }));
+vi.mock('@/lib/company/equipo-data', () => ({ loadEquipo: vi.fn(async () => ({ members: [{ userId: '4b2e8a2a-8bab-4c75-9c65-2f8e5b2b2c33', name: 'Carla', role: 'gestor' }] })) }));
 
 import { requireCompanyAdmin } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mockSupabase, jsonRequest, type MockResult } from '@/lib/test-helpers/supabase-mock';
 import { PATCH, DELETE } from './route';
+import { reasignarConsultas } from '@/lib/company/cargas';
 
 const U1 = '2f0c6f0e-6f8e-4a53-9a43-0d6c3f0f0a11';
 const U2 = '3a1d7f1f-7a9f-4b64-8b54-1e7d4a1a1b22';
@@ -85,4 +88,56 @@ describe('miembros/[userId]', () => {
     setup([]);
     expect((await del('abc')).status).toBe(404);
   });
+
+  describe('sus consultas abiertas', () => {
+    const U3 = '4b2e8a2a-8bab-4c75-9c65-2f8e5b2b2c33';
+    const equipo = [{ user_id: U1, role: 'administrador' }, { user_id: U2, role: 'gestor' }, { user_id: U3, role: 'gestor' }];
+    beforeEach(() => vi.mocked(reasignarConsultas).mockClear());
+
+    it('al sacarlo, se pasan a otra persona antes de sacarlo (con su nombre en el historial)', async () => {
+      const supabase = setup([{ data: equipo }, { error: null }]);
+      const res = await DELETE(new Request(`http://localhost/x?reasignar=${U3}`, { method: 'DELETE' }), params(U2));
+      expect(await res.json()).toEqual({ ok: true, reasignadas: 3 });
+      expect(reasignarConsultas).toHaveBeenCalledWith('c1', U2, U3, U1, 'Carla');
+      expect(supabase.from.mock.results[1].value.delete).toHaveBeenCalled();
+    });
+
+    it('al pasarlo a editor, quedan sin asignar si así se pide', async () => {
+      setup([{ data: equipo }, { error: null }]);
+      await patch(U2, { role: 'editor', reasignar: 'sin' });
+      expect(reasignarConsultas).toHaveBeenCalledWith('c1', U2, null, U1, 'sin asignar');
+    });
+
+    it('si sigue atendiendo (pasa a administrador), no se tocan', async () => {
+      setup([{ data: equipo }, { error: null }]);
+      await patch(U2, { role: 'administrador', reasignar: 'sin' });
+      expect(reasignarConsultas).not.toHaveBeenCalled();
+    });
+
+    it('a sí mismo, a un editor o a alguien de afuera: 400 sin cambiar nada', async () => {
+      for (const to of [U2, '5c3f9b3b-9cbc-4d86-8d76-3f9f6c3c3d44']) {
+        const supabase = setup([{ data: equipo }]);
+        expect((await patch(U2, { role: 'editor', reasignar: to })).status).toBe(400);
+        expect(supabase.from).toHaveBeenCalledTimes(1);
+      }
+      setup([{ data: [...equipo.slice(0, 2), { user_id: U3, role: 'editor' }] }]);
+      expect((await patch(U2, { role: 'editor', reasignar: U3 })).status).toBe(400);
+      expect(reasignarConsultas).not.toHaveBeenCalled();
+    });
+
+    it('reasignar mal formado: 400', async () => {
+      expect((await DELETE(new Request('http://localhost/x?reasignar=quien', { method: 'DELETE' }), params(U2))).status).toBe(400);
+      expect((await patch(U2, { role: 'editor', reasignar: 'quien' })).status).toBe(400);
+    });
+
+    it('si no se pueden pasar, no se saca a nadie', async () => {
+      vi.mocked(reasignarConsultas).mockRejectedValueOnce(new Error('boom'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const supabase = setup([{ data: equipo }]);
+      const res = await DELETE(new Request(`http://localhost/x?reasignar=${U3}`, { method: 'DELETE' }), params(U2));
+      expect(res.status).toBe(500);
+      expect(supabase.from).toHaveBeenCalledTimes(1);
+    });
+  });
 });
+

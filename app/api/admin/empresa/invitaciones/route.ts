@@ -6,10 +6,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { readJsonObject, validateJson, emailSchema } from '@/lib/api-validate';
 import { serverError } from '@/lib/api-errors';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
-import { escapeHtml } from '@/lib/sanitize';
-import { sendEmail } from '@/lib/email';
-import { siteUrl } from '@/lib/site-url';
-import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole } from '@/lib/company-roles';
+import { sendInvitationEmail } from '@/lib/company/invitation-email';
+import { COMPANY_ROLES, isCompanyRole } from '@/lib/company-roles';
 
 const UNIQUE_VIOLATION = '23505';
 const ALREADY_INVITED = 'Ya hay una invitación pendiente para ese mail.';
@@ -66,11 +64,7 @@ export async function POST(request: Request) {
   }
 
   after(async () => {
-    const link = `${siteUrl()}/admin/acceso`;
-    const html = `<p>Te invitaron a sumarte a <strong>${escapeHtml(company.name)}</strong> en Atrium como ${escapeHtml(COMPANY_ROLE_LABELS[role])}.</p>
-      <p><a href="${link}">Aceptar la invitación</a></p>
-      <p>Entrá con este mismo mail (${escapeHtml(email)}); si todavía no tenés cuenta, creala con él.</p>`;
-    await sendEmail({ to: email, subject: `Te invitaron a ${company.name} en Atrium`, html }).catch((err) =>
+    await sendInvitationEmail({ companyName: company.name, email, role }).catch((err) =>
       console.error('[empresa/invitaciones] no se pudo mandar el mail', email, err)
     );
   });

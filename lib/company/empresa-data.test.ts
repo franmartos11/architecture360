@@ -5,6 +5,7 @@ vi.mock('@/lib/company/server', () => ({ emailsOfUsers: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 // El reparto tiene sus propios tests (lib/company/reparto.test.ts).
 vi.mock('@/lib/company/reparto', () => ({ loadReparto: vi.fn(async () => null) }));
+vi.mock('@/lib/company/cargas', () => ({ loadCargas: vi.fn(async () => ({})) }));
 
 import { emailsOfUsers, type MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';

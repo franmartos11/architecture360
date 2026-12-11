@@ -3,6 +3,7 @@ import type { MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 import { loadReparto, type Reparto } from '@/lib/company/reparto';
+import { loadCargas, type Carga } from '@/lib/company/cargas';
 
 export interface EmpresaMember {
   userId: string;
@@ -21,6 +22,8 @@ export interface EmpresaData {
   invitations: { id: string; email: string; role: CompanyRole; createdAt: string }[];
   /** Reparto automático de consultas; null si la base todavía no lo tiene (falta correr schema.sql). */
   reparto: Reparto | null;
+  /** Consultas abiertas por responsable (solo quien tiene alguna); null si quien mira es editor (no ve consultas). */
+  cargas: Record<string, Carga> | null;
 }
 
 /**
@@ -43,7 +46,7 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
   const userIds = members.map((m) => m.user_id);
 
   // Todo lo que sigue depende solo de la lista de miembros: en paralelo.
-  const [profilesRes, countRes, invitationsRes, authUsers, reparto] = await Promise.all([
+  const [profilesRes, countRes, invitationsRes, authUsers, reparto, cargas] = await Promise.all([
     admin.from('profiles').select('id, handle, display_name, avatar_image').in('id', userIds),
     admin.from('projects').select('id', { count: 'exact', head: true }).eq('company_id', company.id),
     isAdmin
@@ -58,6 +61,7 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
     // dos; si falla, ese miembro queda sin mail (se muestra su nombre) y sin último ingreso.
     Promise.allSettled(userIds.map((id) => admin.auth.admin.getUserById(id))),
     loadReparto(company.id),
+    company.role === 'editor' ? Promise.resolve(null) : loadCargas(company.id),
   ]);
   if (profilesRes.error) throw profilesRes.error;
   if (countRes.error) throw countRes.error;
@@ -93,5 +97,6 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
     }),
     invitations,
     reparto,
+    cargas,
   };
 }

@@ -20,5 +20,5 @@ export default async function EmpresaPage() {
     error = 'No se pudo cargar tu empresa. Probá de nuevo en un rato.';
   }
 
-  return <EmpresaView initialData={data} initialError={error} renderedAt={requestTime()} />;
+  return <EmpresaView initialData={data} initialError={error} renderedAt={requestTime()} meId={mine.user.id} />;
 }
