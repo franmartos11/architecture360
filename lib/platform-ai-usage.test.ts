@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { monthRange, currentMonth, summarizeAiUsage } from './platform-ai-usage';
+import { monthRange, currentMonth, summarizeAiUsage, aiUsageRows, type AiUsageSummary } from './platform-ai-usage';
 
 describe('monthRange', () => {
   it('arma el mes en hora Argentina', () => {
@@ -59,5 +59,30 @@ describe('summarizeAiUsage', () => {
   it('empresas sin respuestas no aparecen', () => {
     const r = summarizeAiUsage({ rows: [row('p1', 'respuesta', 'claude-haiku-5-5')], projects, companies });
     expect(r.companies.map((c) => c.id)).toEqual(['c1']);
+  });
+});
+
+describe('aiUsageRows', () => {
+  const company = (id: string, usd: number) => ({ id, name: id, usd, responses: usd > 0 ? 1 : 0, byOrigin: {}, projects: [] });
+
+  it('reparte la parte del gasto y cuenta las empresas sin uso', () => {
+    const summary: AiUsageSummary = { totalUsd: 4, responses: 2, unpriced: 0, companies: [company('a', 3), company('b', 1)] };
+    const r = aiUsageRows(summary, [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]);
+    expect(r.rows.map((x) => [x.id, x.share])).toEqual([['a', 0.75], ['b', 0.25]]);
+    expect(r.others.count).toBe(2);
+  });
+
+  it('con total 0 la parte es 0 (sin NaN)', () => {
+    const summary: AiUsageSummary = { totalUsd: 0, responses: 1, unpriced: 1, companies: [company('a', 0)] };
+    const r = aiUsageRows(summary, [{ id: 'a' }]);
+    expect(r.rows[0].share).toBe(0);
+    expect(Number.isNaN(r.rows[0].share)).toBe(false);
+    expect(r.others.count).toBe(0);
+  });
+
+  it('sin uso en el mes: sin filas y todas son "otras"', () => {
+    const r = aiUsageRows({ totalUsd: 0, responses: 0, unpriced: 0, companies: [] }, [{ id: 'a' }, { id: 'b' }]);
+    expect(r.rows).toEqual([]);
+    expect(r.others.count).toBe(2);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPlatformOverview, daysSince, lastSignInByCompany, type PlatformOverviewInput } from './platform-overview';
+import { buildPlatformOverview, companySignals, contactLink, daysSince, lastSignInByCompany, type PlatformOverviewInput } from './platform-overview';
 
 const company = (id: string, status: string, maxProjects: number) => ({ id, name: `Empresa ${id}`, status, maxProjects });
 const project = (id: string, companyId: string, published = true) => ({
@@ -97,4 +97,64 @@ describe('daysSince', () => {
   it('hace 36 horas es 1 día', () => expect(daysSince('2026-12-09T00:00:00Z', now)).toBe(1));
   it('hace menos de un día es 0', () => expect(daysSince('2026-12-10T01:00:00Z', now)).toBe(0));
   it('hace 30 días justos es 30', () => expect(daysSince('2026-11-10T12:00:00Z', now)).toBe(30));
+});
+
+describe('companySignals', () => {
+  const base = { status: 'approved', projectCount: 1, maxProjects: 3, leads30: 2, uncontacted: 0, daysSinceLogin: 3 };
+  it('empresa sana: sin señales', () => {
+    expect(companySignals(base)).toEqual([]);
+  });
+  it('inactive: aprobada que nunca entró o hace 30 días o más', () => {
+    expect(companySignals({ ...base, daysSinceLogin: null })).toContain('inactive');
+    expect(companySignals({ ...base, daysSinceLogin: 30 })).toContain('inactive');
+    expect(companySignals({ ...base, daysSinceLogin: 29 })).not.toContain('inactive');
+  });
+  it('inactive y quiet no aplican a pendientes o bloqueadas', () => {
+    const s = companySignals({ ...base, status: 'pending', daysSinceLogin: null, leads30: 0 });
+    expect(s).not.toContain('inactive');
+    expect(s).not.toContain('quiet');
+  });
+  it('quiet: aprobada con proyectos y 0 consultas; sin proyectos no', () => {
+    expect(companySignals({ ...base, leads30: 0 })).toContain('quiet');
+    expect(companySignals({ ...base, leads30: 0, projectCount: 0 })).not.toContain('quiet');
+  });
+  it('full: proyectos >= cupo (y cupo mayor a 0)', () => {
+    expect(companySignals({ ...base, projectCount: 3 })).toContain('full');
+    expect(companySignals({ ...base, projectCount: 4 })).toContain('full');
+    expect(companySignals({ ...base, projectCount: 2 })).not.toContain('full');
+  });
+  it('full: un cupo de 0 no cuenta como lleno', () => {
+    expect(companySignals({ ...base, projectCount: 0, maxProjects: 0 })).not.toContain('full');
+    expect(companySignals({ ...base, projectCount: 1, maxProjects: 0 })).not.toContain('full');
+  });
+  it('uncontacted: más de 0 sin contactar', () => {
+    expect(companySignals({ ...base, uncontacted: 1 })).toContain('uncontacted');
+  });
+  it('mantiene el orden inactive, quiet, full, uncontacted', () => {
+    expect(companySignals({ ...base, daysSinceLogin: null, leads30: 0, projectCount: 3, uncontacted: 2 })).toEqual(['inactive', 'quiet', 'full', 'uncontacted']);
+  });
+});
+
+describe('contactLink', () => {
+  it('teléfono con espacios y +54: deja solo los dígitos', () => {
+    expect(contactLink({ contactPhone: '+54 9 11 5555-1234' }, null)).toEqual({ kind: 'whatsapp', href: 'https://wa.me/5491155551234' });
+  });
+  it('número local de AR ("11 5555-1234"): lo normaliza con el 549 adelante', () => {
+    expect(contactLink({ contactPhone: '11 5555-1234' }, null)).toEqual({ kind: 'whatsapp', href: 'https://wa.me/5491155551234' });
+  });
+  it('el teléfono gana sobre los mails', () => {
+    expect(contactLink({ contactPhone: '1155551234', contactEmail: 'a@b.com' }, 'c@d.com')?.kind).toBe('whatsapp');
+  });
+  it('sin teléfono: mail de contacto, y si no, el de quien pidió el alta', () => {
+    expect(contactLink({ contactEmail: ' a@b.com ' }, 'c@d.com')).toEqual({ kind: 'mail', href: 'mailto:a@b.com' });
+    expect(contactLink({ contactPhone: '', contactEmail: '' }, 'c@d.com')).toEqual({ kind: 'mail', href: 'mailto:c@d.com' });
+    expect(contactLink(null, 'c@d.com')).toEqual({ kind: 'mail', href: 'mailto:c@d.com' });
+  });
+  it('un teléfono sin dígitos se ignora', () => {
+    expect(contactLink({ contactPhone: 'sin dato' }, 'c@d.com')?.kind).toBe('mail');
+  });
+  it('sin datos: null', () => {
+    expect(contactLink(null, null)).toBeNull();
+    expect(contactLink({}, '')).toBeNull();
+  });
 });

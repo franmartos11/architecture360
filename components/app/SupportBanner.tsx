@@ -7,7 +7,7 @@ const STATUS_NOTE: Record<string, string> = { pending: ' (pendiente)', blocked: 
 
 // Franja del modo soporte: el admin global está trabajando en los proyectos
 // de otra empresa. No va fija: el menú lateral del proyecto ya se pega
-// debajo de la barra (md:top-14) y la franja lo taparía.
+// debajo de la barra (--app-bar-h) y la franja lo taparía.
 // Spec: docs/superpowers/specs/2026-12-10-modo-soporte-design.md
 export default function SupportBanner({ companyName, companyStatus, expiresAt }: { companyName: string; companyStatus: string; expiresAt: string }) {
   const [expired, setExpired] = useState(false);
@@ -30,19 +30,17 @@ export default function SupportBanner({ companyName, companyStatus, expiresAt }:
     }
   };
 
-  const until = new Date(expiresAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-
   return (
-    <div role="status" className={`border-b ${expired ? 'bg-red-100 border-red-200 text-red-900' : 'bg-amber-100 border-amber-200 text-amber-950'}`}>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-[44px] py-1.5 flex items-center gap-3 flex-wrap text-sm">
-        <LifeBuoy className="w-4 h-4 shrink-0" aria-hidden />
-        <span className="min-w-0">
+    <div role="status" className={`border-b ${expired ? 'bg-red-100 border-red-200 text-red-900' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-2 flex items-center gap-x-3 gap-y-2 flex-wrap text-[13px]">
+        <LifeBuoy className="w-[15px] h-[15px] shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 basis-[240px]">
           {expired ? (
             <>La sesión de soporte en <strong className="font-semibold">{companyName}</strong> venció: ya no podés guardar cambios ahí.</>
           ) : (
             <>
-              Modo soporte en <strong className="font-semibold">{companyName}</strong>{STATUS_NOTE[companyStatus] ?? ''} hasta las{' '}
-              <span suppressHydrationWarning>{until}</span>
+              <strong className="font-semibold">Modo soporte en {companyName}{STATUS_NOTE[companyStatus] ?? ''}.</strong>{' '}
+              La sesión queda registrada a tu nombre. Termina sola a las 2 horas.
             </>
           )}
         </span>
@@ -50,9 +48,9 @@ export default function SupportBanner({ companyName, companyStatus, expiresAt }:
           type="button"
           onClick={leave}
           disabled={leaving}
-          className="ml-auto min-h-[36px] px-3 rounded-[8px] bg-white/70 hover:bg-white font-semibold disabled:opacity-60"
+          className="min-h-[44px] sm:min-h-[36px] px-3 rounded-[8px] bg-white border border-amber-200 text-gray-900 text-sm font-medium whitespace-nowrap hover:bg-gray-50 disabled:opacity-60"
         >
-          {expired ? 'Volver a Plataforma' : 'Salir del soporte'}
+          {expired ? 'Volver a Plataforma' : 'Salir de soporte'}
         </button>
       </div>
     </div>

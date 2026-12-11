@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sanitizeText } from '@/lib/sanitize';
 import { LEAD_STATUSES, POI_CATEGORIES } from '@/lib/validate';
 import { finite, nullable, safeUrl, polygon, idString } from '@/lib/schema-parts';
 
@@ -79,8 +80,29 @@ export const poiCreateSchema = z.object(poiFields).partial();
 export const poiPatchSchema = z.object(poiFields).partial();
 
 // ─── Leads ──────────────────────────────────────────────────────────
-/** PATCH /api/admin/leads/[id]: hoy solo cambia el estado. */
-export const leadPatchSchema = z.object({ status: z.enum(LEAD_STATUSES) }).partial();
+/** Texto opcional que llega del panel: se recorta y el vacío vale null. */
+const blankToNull = (v: unknown) => (typeof v === 'string' ? v.trim() || null : v);
+/** Texto libre saneado (sin markup ni caracteres de control); el largo se mide después. Vacío = null. */
+const cleanOrNull = (v: unknown) => (typeof v === 'string' ? sanitizeText(v) || null : v);
+/** Id opcional: el texto vacío vale null. */
+const emptyToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v);
+
+/**
+ * PATCH /api/admin/leads/[id]: etapa, responsable, próximo paso, datos de contacto,
+ * unidad y descarte. Que el responsable sea de la empresa y la unidad del proyecto
+ * lo valida la ruta (necesita la base).
+ */
+export const leadPatchSchema = z.object({
+  status: z.enum(LEAD_STATUSES),
+  assignedTo: z.preprocess(emptyToNull, z.uuid({ message: 'Id inválido' }).nullable()),
+  nextStep: z.preprocess(cleanOrNull, z.string().max(200).nullable()),
+  nextStepAt: z.iso.date({ message: 'Fecha inválida' }).nullable(),
+  name: z.preprocess((v) => (typeof v === 'string' ? sanitizeText(v) : v), z.string().min(1, 'El nombre es obligatorio').max(200)),
+  email: z.preprocess(blankToNull, z.email({ message: 'Email inválido' }).max(254).nullable()),
+  phone: z.preprocess(cleanOrNull, z.string().max(40).nullable()),
+  unitId: z.preprocess(emptyToNull, z.uuid({ message: 'Id inválido' }).nullable()),
+  discarded: z.boolean(),
+}).partial();
 
 // ─── Proyecto activo ────────────────────────────────────────────────
 /** POST /api/admin/active-project: el id termina en una cookie, así que tiene que ser un texto acotado. */

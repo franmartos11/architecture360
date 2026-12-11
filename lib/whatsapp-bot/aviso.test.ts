@@ -53,6 +53,19 @@ describe('planearLead', () => {
     const r = planearLead(lead({ message: null, phone: '5491155551234', name: 'J', email: 'a@b.c', unit_name: '4B, 5A', wa_conversacion_id: 'c1' }), datos, ahora);
     expect(r).toEqual({ tipo: 'update', id: 'l1', cambios: { message: '[WhatsApp 20/11/2026] Quiere visitar' } });
   });
+  it('un lead descartado que vuelve a escribir se recupera (y lo avisa para el historial)', () => {
+    const r = planearLead(lead({ phone: '5491155551234', message: 'x', discarded_at: '2026-11-01T00:00:00Z' }), datos, ahora);
+    if (r.tipo !== 'update') throw new Error('update esperado');
+    expect(r.cambios.discarded_at).toBeNull();
+    expect(r.recuperada).toBe(true);
+    expect(r.cambios).not.toHaveProperty('status');
+  });
+  it('un lead activo no toca discarded_at', () => {
+    const r = planearLead(lead({ phone: '5491155551234', message: 'x', discarded_at: null }), datos, ahora);
+    if (r.tipo !== 'update') throw new Error('update esperado');
+    expect(r.cambios).not.toHaveProperty('discarded_at');
+    expect(r.recuperada).toBeUndefined();
+  });
   it('completa name y phone vacíos', () => {
     const r = planearLead(lead({ message: 'x' }), datos, ahora);
     expect(r.tipo === 'update' && r.cambios).toMatchObject({ name: 'Juan Pérez', phone: '5491155551234' });

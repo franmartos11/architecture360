@@ -12,9 +12,18 @@ const UNITS: [number, string][] = [
 // mostrar "hace 14d" indefinidamente.
 const UNITS_EN = ['second', 'minute', 'hour', 'day'];
 
-export function formatRelativeTime(iso: string, locale: Locale = 'es'): string {
+// Las fechas se muestran en hora Argentina, también en el servidor (Vercel corre
+// en UTC): si no, lo que pinta el servidor y lo que hidrata el navegador no coinciden.
+const AR_TZ = 'America/Argentina/Buenos_Aires';
+const yearInAr = (d: Date) => new Intl.DateTimeFormat('en-US', { timeZone: AR_TZ, year: 'numeric' }).format(d);
+
+/**
+ * `now` (ms): el "ahora" contra el que se cuenta. Las pantallas armadas en el
+ * servidor pasan la hora del servidor para que la hidratación diga lo mismo.
+ */
+export function formatRelativeTime(iso: string, locale: Locale = 'es', now: number = Date.now()): string {
   const en = locale === 'en';
-  const diffMs = Date.now() - new Date(iso).getTime();
+  const diffMs = now - new Date(iso).getTime();
   let seconds = Math.floor(diffMs / 1000);
   if (seconds < 5) return en ? 'just now' : 'ahora';
 
@@ -27,6 +36,6 @@ export function formatRelativeTime(iso: string, locale: Locale = 'es'): string {
   }
 
   const date = new Date(iso);
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(intlLocale(locale), { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+  const sameYear = yearInAr(date) === yearInAr(new Date(now));
+  return date.toLocaleDateString(intlLocale(locale), { timeZone: AR_TZ, day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
 }

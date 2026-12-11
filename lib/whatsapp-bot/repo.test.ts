@@ -542,6 +542,47 @@ describe('registrarAviso', () => {
     expect(upConv?.valores).toMatchObject({ lead_id: 'lead9' });
   });
 
+  it('un lead descartado con el mismo teléfono vuelve a la bandeja y queda en el historial', async () => {
+    const descartado = {
+      id: 'lead7', project_id: 'proj1', unit_id: null, unit_name: null, name: 'Ana', email: null, phone: '+54 9 11 5555-1234',
+      method: 'whatsapp', message: 'Hola', source: 'whatsapp_bot', status: 'contactado', wa_conversacion_id: null,
+      discarded_at: '2026-11-01T00:00:00.000Z', created_at: '2026-10-01T00:00:00.000Z',
+    };
+    const f = sbFalso(responderAviso((q) => (q.tabla === 'leads' && q.op === 'select' ? { data: [descartado] } : undefined)));
+    expect(await registrarAviso(f.sb, conv(), datos, bot({ vendedor_whatsapp: null }), { name: 'Torre Sol' }, 'https://app.ejemplo.com')).toBe('avisado');
+    const busqueda = f.consultas.find((q) => q.tabla === 'leads' && q.op === 'select')!;
+    expect(busqueda.columnas).toContain('discarded_at');
+    const upd = f.escrituras().find((q) => q.tabla === 'leads')!;
+    expect(upd.op).toBe('update');
+    expect(upd.valores).toMatchObject({ discarded_at: null });
+    expect(upd.valores).not.toHaveProperty('status');
+    const evento = f.escrituras().find((q) => q.tabla === 'lead_events');
+    expect(evento?.op).toBe('insert');
+    expect(evento?.valores).toEqual({ lead_id: 'lead7', project_id: 'proj1', user_id: null, kind: 'recuperada', body: 'Volvió a escribir' });
+  });
+
+  it('si no se puede escribir el historial de la recuperación, igual avisa (solo lo anota en el log)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const descartado = { id: 'lead7', phone: '5491155551234', status: 'nuevo', discarded_at: '2026-11-01T00:00:00.000Z', created_at: '2026-10-01T00:00:00.000Z' };
+    const f = sbFalso(responderAviso((q) => {
+      if (q.tabla === 'leads' && q.op === 'select') return { data: [descartado] };
+      if (q.tabla === 'lead_events') return { error: { message: 'boom' } };
+      return undefined;
+    }));
+    expect(await registrarAviso(f.sb, conv(), datos, bot({ vendedor_whatsapp: null }), { name: 'Torre Sol' }, 'https://app.ejemplo.com')).toBe('avisado');
+    expect(f.escrituras().some((q) => q.tabla === 'wa_conversaciones')).toBe(true);
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('lead_events'), expect.anything());
+    spy.mockRestore();
+  });
+
+  it('un lead activo no escribe nada en el historial', async () => {
+    const activo = { id: 'lead7', phone: '5491155551234', status: 'nuevo', discarded_at: null, created_at: '2026-10-01T00:00:00.000Z' };
+    const f = sbFalso(responderAviso((q) => (q.tabla === 'leads' && q.op === 'select' ? { data: [activo] } : undefined)));
+    await registrarAviso(f.sb, conv(), datos, bot({ vendedor_whatsapp: null }), { name: 'Torre Sol' }, 'https://app.ejemplo.com');
+    expect(f.escrituras().some((q) => q.tabla === 'lead_events')).toBe(false);
+    expect(f.escrituras().find((q) => q.tabla === 'leads')?.valores).not.toHaveProperty('discarded_at');
+  });
+
   it('sin RESEND_API_KEY no manda email ni busca al dueño', async () => {
     const f = sbFalso(responderAviso());
     await registrarAviso(f.sb, conv(), datos, bot(), { name: 'Torre Sol' }, 'https://app.ejemplo.com');

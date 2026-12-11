@@ -99,6 +99,20 @@ describe('planearLeadWeb', () => {
     expect('visitor_id' in r.cambios).toBe(false);
   });
 
+  it('un lead descartado que vuelve por el chat se recupera', () => {
+    const r = planearLeadWeb(lead({ discarded_at: '2026-11-01T00:00:00Z' }), datos, ahora);
+    if (r.tipo !== 'update') throw new Error('update esperado');
+    expect(r.cambios.discarded_at).toBeNull();
+    expect(r.recuperada).toBe(true);
+  });
+
+  it('un lead activo no toca discarded_at', () => {
+    const r = planearLeadWeb(lead({}), datos, ahora);
+    if (r.tipo !== 'update') throw new Error('update esperado');
+    expect('discarded_at' in r.cambios).toBe(false);
+    expect(r.recuperada).toBeUndefined();
+  });
+
   it('completa la charla si el lead no tenía', () => {
     const r = planearLeadWeb(lead({ wa_conversacion_id: null }), datos, ahora);
     if (r.tipo !== 'update') throw new Error('update esperado');

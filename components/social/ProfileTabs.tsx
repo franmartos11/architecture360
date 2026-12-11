@@ -247,7 +247,7 @@ export default function ProfileTabs({
   return (
     <div>
       {/* Barra de tabs — sticky debajo del header de la app (h-14 = 56px, dejamos 58px como el mockup) */}
-      <div className="sticky top-14 z-10 bg-[#f5f4f0]/95 backdrop-blur border-b border-trevo-dark/10">
+      <div className="sticky top-[var(--app-bar-h)] z-10 bg-[#f5f4f0]/95 backdrop-blur border-b border-trevo-dark/10">
         <div className="max-w-[1080px] mx-auto px-[16px] sm:px-[24px] flex items-center gap-1 overflow-x-auto no-scrollbar">
           {tabs.map(t => (
             <button

@@ -1,0 +1,378 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { useToast } from '@/components/ui/ToastProvider';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
+import ScheduleVisitSheet from '@/components/admin/ScheduleVisitSheet';
+import { Avatar, Badge, Card, CardHeader, IconButton, PageHeader, ProgressBar, SegmentedTabs, btnPrimary, fieldClass } from '@/components/admin/panel-ui';
+import { openProject as openProjectAndGo } from '@/lib/open-project';
+import { sourceLabel } from '@/lib/lead-sources';
+import type { TableroData, TableroRange, TableroVisit } from '@/lib/company/tablero-data';
+import { useStaleReload } from '@/lib/use-stale-reload';
+import { UNANSWERED_ALERT_DAYS, waLink } from '@/lib/company-dashboard';
+
+// Tablero de la empresa (administradores y gestores): lo urgente primero, la
+// semana, el inventario, el embudo del visitante a la venta y cada proyecto.
+// Cada fila lleva al proyecto, que se sigue manejando desde /admin/proyectos.
+
+type Range = TableroRange;
+type Visit = TableroVisit;
+
+const RANGES: { value: Range; label: string }[] = [
+  { value: '7', label: '7 días' },
+  { value: '30', label: '30 días' },
+  { value: 'all', label: 'Todo' },
+];
+
+const RANGE_TEXT: Record<Range, string> = { '7': 'Últimos 7 días', '30': 'Últimos 30 días', all: 'Todo el historial' };
+const AR_TZ = 'America/Argentina/Buenos_Aires';
+
+const fmtInt = (n: number) => n.toLocaleString('es-AR');
+const fmtMoney = (currency: string, amount: number) => {
+  try {
+    return new Intl.NumberFormat('es-AR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
+  } catch {
+    return `${currency} ${fmtInt(Math.round(amount))}`;
+  }
+};
+const fmtStepDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: AR_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const fmtVisit = (iso: string) =>
+  new Date(iso).toLocaleString('es-AR', { timeZone: AR_TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const dayLabel = (key: string) => {
+  const d = new Date(`${key}T12:00:00Z`);
+  return {
+    weekday: d.toLocaleDateString('es-AR', { timeZone: 'UTC', weekday: 'short' }).replace('.', ''),
+    day: d.getUTCDate(),
+  };
+};
+
+const iconProps = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+const IconWhatsApp = () => <svg {...iconProps}><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5.2A8.5 8.5 0 1 1 21 11.5Z" /></svg>;
+const IconPhone = () => <svg {...iconProps}><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" /></svg>;
+const IconMail = () => <svg {...iconProps}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
+
+const openBtn = 'inline-flex items-center justify-center min-h-[44px] sm:min-h-9 px-3 rounded-lg border border-gray-200 bg-white text-[13px] font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-60 transition-colors';
+const linkBtn = 'inline-flex items-center min-h-[44px] sm:min-h-0 text-left font-semibold text-gray-900 hover:underline disabled:opacity-60';
+
+// El servidor entrega el tablero ya armado (initialData); acá solo se vuelve a pedir
+// al cambiar el período o el proyecto, después de agendar una visita, o al volver
+// con atrás/adelante a una página vieja (renderedAt). Un initialData nuevo no pisa
+// lo que el usuario eligió.
+export default function TableroView({ initialData, initialError = null, initialProject = '', renderedAt }: {
+  initialData: TableroData | null;
+  initialError?: string | null;
+  initialProject?: string;
+  /** Cuándo armó el servidor la página (Date.now()). */
+  renderedAt?: number;
+}) {
+  const toast = useToast();
+  const [range, setRange] = useState<Range>(initialData?.range ?? '30');
+  const [projectFilter, setProjectFilter] = useState(initialProject);
+  const [data, setData] = useState<TableroData | null>(initialData);
+  const [loadError, setLoadError] = useState(initialError ?? '');
+  const [opening, setOpening] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState(false);
+  const [reload, setReload] = useState(0);
+  // Qué filtro ya está pintado: el que vino del servidor, y después el último pedido.
+  const loadedKey = useRef(`${initialData?.range ?? '30'}|${initialProject}`);
+  useStaleReload(renderedAt, () => setReload((n) => n + 1));
+
+  useEffect(() => {
+    const key = `${range}|${projectFilter}`;
+    if (reload === 0 && key === loadedKey.current) return;
+    loadedKey.current = key;
+    let cancelled = false;
+    const qs = new URLSearchParams({ range });
+    if (projectFilter) qs.set('project', projectFilter);
+    fetch(`/api/admin/empresa/tablero?${qs}`)
+      .then(async (res) => {
+        if (res.status === 401) { window.location.href = '/admin/login'; return; }
+        const body = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!res.ok) { setLoadError(body.error ?? 'No se pudo cargar el tablero.'); return; }
+        setData(body);
+        setLoadError('');
+      })
+      .catch(() => { if (!cancelled) setLoadError('No se pudo cargar el tablero. Probá de nuevo en un rato.'); });
+    return () => { cancelled = true; };
+  }, [range, projectFilter, reload]);
+
+  // Entra al proyecto y va a la pantalla pedida.
+  const openProject = async (projectId: string, href: string, key: string) => {
+    setOpening(key);
+    try {
+      await openProjectAndGo(projectId, href);
+    } catch {
+      setOpening(null);
+      toast('No se pudo entrar a ese proyecto.', 'error');
+    }
+  };
+
+  const t = data?.totals;
+  const inv = data?.inventory;
+  const todayVisits = data ? data.weekVisits.filter((v) => dayKey(v.start) === data.week.today) : [];
+
+  const weekIds = new Set(data?.weekVisits.map((v) => v.id));
+  const later = data ? data.upcoming.filter((v) => !weekIds.has(v.id)) : [];
+
+  // Cada visita lleva a la agenda de visitas de la empresa.
+  const visitRow = (v: Visit, label: string) => (
+    <li key={v.id}>
+      <a href="/admin/visitas" className="flex items-center justify-between gap-3 py-2.5 min-h-[44px] -mx-2 px-2 rounded-lg hover:bg-gray-50">
+        <span className="min-w-0 flex flex-col">
+          <span className="text-sm font-medium text-gray-900 truncate">{label}</span>
+          <span className="text-[13px] text-gray-600 truncate">{v.projectName}{v.name ? ` · ${v.name}` : ''}</span>
+        </span>
+        <Badge tone={v.status === 'confirmada' ? 'ok' : 'neutral'}>{v.status === 'confirmada' ? 'Confirmada' : 'Agendada'}</Badge>
+      </a>
+    </li>
+  );
+
+  return (
+    <div className="min-h-[calc(100vh-var(--app-bar-h))] bg-[#F5F3EE]">
+      <main className="max-w-[1240px] mx-auto px-4 py-6 sm:px-6 sm:py-8 flex flex-col gap-5">
+        <PageHeader
+          size="screen"
+          hideTitle
+          title="Tablero"
+          description={data ? `${data.company.name} · ${data.company.projectCount} de ${data.company.maxProjects} proyectos del cupo` : undefined}
+          actions={data && (
+            <button type="button" onClick={() => setScheduling(true)} className={btnPrimary}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+              Agendar visita
+            </button>
+          )}
+        />
+
+        {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}
+        {!data && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
+
+        {data && t && inv && (
+          <>
+            <div className="flex flex-wrap gap-5 items-start">
+              {/* Lo urgente primero */}
+              <div className="flex-[999_1_600px] min-w-0 w-full lg:w-auto">
+                <Card padded={false}>
+                  <div className="border-b border-gray-100 px-4 sm:px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <h2 className="m-0 text-[15px] font-semibold text-gray-900">Para hacer hoy</h2>
+                      <p className="m-0 text-[13px] text-gray-600">Lo urgente primero: cada consulta sin respuesta se enfría.</p>
+                    </div>
+                    {t.uncontacted > 0 && <Badge tone="new">{fmtInt(t.uncontacted)} {t.uncontacted === 1 ? 'pendiente' : 'pendientes'}</Badge>}
+                  </div>
+
+                  <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
+                    Responder y seguir <span className="tabular-nums">{fmtInt(data.attentionTotal)}</span>
+                    {data.attentionTotal > data.attention.length && (
+                      <Link href="/admin/consultas" className="ml-auto inline-flex items-center min-h-[44px] sm:min-h-0 normal-case tracking-normal text-[13px] font-semibold text-brand-700 hover:underline">
+                        Ver todas
+                      </Link>
+                    )}
+                  </div>
+                  {data.attention.length === 0 && <p className="m-0 px-4 sm:px-5 py-4 text-sm text-gray-600 border-b border-gray-100">No hay consultas para responder ni próximos pasos vencidos.</p>}
+                  <ul className="m-0 p-0 list-none">
+                    {data.attention.map((l) => {
+                      const wa = waLink(l.phone);
+                      const meta = [l.projectName, l.unitName, sourceLabel(l.source)].filter(Boolean).join(' · ');
+                      return (
+                        <li key={l.id} className="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-gray-100">
+                          <Avatar name={l.name} email={l.email} tone="amber" />
+                          <Link href={`/admin/consultas?consulta=${l.id}`} className="flex-1 min-w-0 sm:min-w-[220px] flex flex-col gap-px">
+                            <span className="text-sm font-medium text-gray-900 break-words">
+                              {l.name || 'Sin nombre'}
+                              {(l.phone || l.email) && <span className="font-normal text-gray-500"> · {[l.phone, l.email].filter(Boolean).join(' · ')}</span>}
+                            </span>
+                            <span className="text-[13px] text-gray-600 break-words">{meta}</span>
+                            {(l.nextStep || l.nextStepAt) && (
+                              <span className="text-[13px] text-gray-800 break-words">
+                                {l.nextStep ?? 'Próximo paso'}
+                                {l.nextStepAt && (
+                                  <span className={l.nextStepAt < data.week.today ? 'font-medium text-red-700' : 'text-gray-600'}> · {l.nextStepAt < data.week.today ? 'venció el ' : 'para el '}{fmtStepDay(l.nextStepAt)}</span>
+                                )}
+                              </span>
+                            )}
+                          </Link>
+                          <Badge tone={l.ageDays >= UNANSWERED_ALERT_DAYS ? 'danger' : 'neutral'} dot={l.ageDays >= UNANSWERED_ALERT_DAYS}>
+                            {l.ageDays === 0 ? 'Hoy' : `${l.ageDays} ${l.ageDays === 1 ? 'día' : 'días'}`}
+                          </Badge>
+                          <div className="flex items-center gap-1.5">
+                            {wa && <IconButton label="WhatsApp" href={wa}><IconWhatsApp /></IconButton>}
+                            {l.phone && <IconButton label="Llamar" href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}><IconPhone /></IconButton>}
+                            {l.email && <IconButton label="Escribir mail" href={`mailto:${l.email}`}><IconMail /></IconButton>}
+                            <Link href={`/admin/consultas?consulta=${l.id}`} className={openBtn}>Abrir</Link>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
+                    Visitas de hoy <span className="tabular-nums">{fmtInt(todayVisits.length)}</span>
+                  </div>
+                  {todayVisits.length === 0
+                    ? <p className="m-0 px-4 sm:px-5 py-3 text-sm text-gray-600">No hay visitas para hoy.</p>
+                    : <ul className="m-0 px-4 sm:px-5 list-none divide-y divide-gray-100">{todayVisits.map((v) => visitRow(v, fmtVisit(v.start)))}</ul>}
+                </Card>
+              </div>
+
+              <div className="flex-[1_1_320px] min-w-0 w-full lg:w-auto flex flex-col gap-5">
+                <Card padded={false}>
+                  <div className="px-4 sm:px-5 py-4"><CardHeader title="Esta semana" /></div>
+                  <div className="px-4 sm:px-5 pb-4 flex flex-col gap-3">
+                    <div className="grid grid-cols-7 gap-1">
+                      {data.week.days.map((d) => {
+                        const { weekday, day } = dayLabel(d);
+                        const n = data.weekVisits.filter((v) => dayKey(v.start) === d).length;
+                        const today = d === data.week.today;
+                        return (
+                          <div key={d} className={`flex flex-col items-center gap-0.5 rounded-lg py-2 border ${today ? 'border-brand-700 bg-brand-50' : 'border-gray-200'}`}>
+                            <span className="text-[11px] text-gray-600">{weekday}</span>
+                            <span className="text-sm font-semibold text-gray-900 tabular-nums">{day}</span>
+                            <span className={`text-[11px] tabular-nums ${n > 0 ? 'font-semibold text-brand-700' : 'text-gray-400'}`}>{n > 0 ? n : '·'}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {data.weekVisits.length === 0
+                      ? <p className="m-0 text-[13px] text-gray-600">Sin visitas agendadas esta semana.</p>
+                      : <ul className="m-0 p-0 list-none divide-y divide-gray-100">{data.weekVisits.map((v) => visitRow(v, `${fmtVisit(v.start)}`))}</ul>}
+                    {later.length > 0 && (
+                      <div className="flex flex-col gap-1 border-t border-gray-100 pt-3">
+                        <h3 className="m-0 text-xs font-medium uppercase tracking-[0.04em] text-gray-500">Más adelante</h3>
+                        <ul className="m-0 p-0 list-none divide-y divide-gray-100">{later.map((v) => visitRow(v, fmtVisit(v.start)))}</ul>
+                      </div>
+                    )}
+                    <p className="m-0 text-xs text-gray-500">{fmtInt(t.upcomingVisits)} {t.upcomingVisits === 1 ? 'visita próxima' : 'visitas próximas'} · {fmtInt(t.visitsDone)} {t.visitsDone === 1 ? 'realizada' : 'realizadas'} en el período</p>
+                  </div>
+                </Card>
+
+                <Card padded={false}>
+                  <div className="px-4 sm:px-5 py-4 flex items-start justify-between gap-3 flex-wrap">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <h2 className="m-0 text-[15px] font-semibold text-gray-900">Inventario</h2>
+                      <p className="m-0 text-[13px] text-gray-600">{projectFilter ? 'Un proyecto' : 'Todos los proyectos'}</p>
+                    </div>
+                    <select
+                      aria-label="Proyecto del inventario" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}
+                      className={`${fieldClass} !w-auto max-w-full !min-h-[44px] sm:!min-h-9`}
+                    >
+                      <option value="">Todos los proyectos</option>
+                      {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="px-4 sm:px-5 pb-5 flex flex-col gap-3">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-[22px] font-semibold text-gray-900 tabular-nums">{fmtInt(inv.available)}</span>
+                      <span className="text-[13px] text-gray-600">de {fmtInt(inv.total)} unidades disponibles</span>
+                    </div>
+                    <ProgressBar value={inv.sold + inv.reserved} max={inv.total} />
+                    <div className="flex gap-x-4 gap-y-1 flex-wrap text-[13px] text-gray-600">
+                      <span>{fmtInt(inv.sold)} {inv.sold === 1 ? 'vendida' : 'vendidas'}</span>
+                      <span>{fmtInt(inv.reserved)} {inv.reserved === 1 ? 'reservada' : 'reservadas'}</span>
+                      <span>{fmtInt(inv.available)} {inv.available === 1 ? 'disponible' : 'disponibles'}</span>
+                    </div>
+                    <div className="border-t border-gray-100 pt-3 flex justify-between items-baseline gap-3">
+                      <span className="text-[13px] text-gray-600">Monto vendido</span>
+                      <span className="text-base font-semibold text-gray-900 tabular-nums text-right">
+                        {inv.soldValue.length ? inv.soldValue.map((v) => fmtMoney(v.currency, v.amount)).join(' + ') : '—'}
+                      </span>
+                    </div>
+                  </div>
+                </Card>
+              </div>
+            </div>
+
+            <Card padded={false}>
+              <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <h2 className="m-0 text-[15px] font-semibold text-gray-900">Del visitante a la venta</h2>
+                  <p className="m-0 text-[13px] text-gray-600">Dónde se pierde la gente en el camino.</p>
+                </div>
+                <div className="[&_button]:min-h-[44px] sm:[&_button]:min-h-[36px]">
+                  <SegmentedTabs<Range> label="Período" value={range} options={RANGES} onChange={setRange} />
+                </div>
+              </div>
+              <div className="px-4 sm:px-5 py-4 flex flex-col gap-3.5">
+                {data.funnel.map((s, i) => {
+                  const prev = i > 0 ? data.funnel[i - 1].count : 0;
+                  const hint = i > 0 ? `${prev > 0 ? Math.round((s.count / prev) * 100) : 0} % del paso anterior` : '';
+                  return (
+                    <div key={s.key} className="grid grid-cols-[1fr_auto] sm:grid-cols-[160px_1fr_56px_170px] items-center gap-x-3 gap-y-1">
+                      <span className="text-sm text-gray-900">{s.label}</span>
+                      <span className="sm:order-3 text-sm font-semibold text-gray-900 tabular-nums text-right">{fmtInt(s.count)}</span>
+                      <div className="col-span-2 sm:col-span-1 sm:order-2"><ProgressBar value={s.pct} max={100} /></div>
+                      <span className="col-span-2 sm:col-span-1 sm:order-4 text-xs text-gray-600">{hint}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+
+            <Card padded={false}>
+              <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex flex-col gap-0.5">
+                <h2 className="m-0 text-[15px] font-semibold text-gray-900">Proyectos</h2>
+                <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · sin responder, visitas próximas y vendidas: al día de hoy</p>
+              </div>
+              <div className="sm:px-1">
+                <ResponsiveTable
+                  rows={data.projects}
+                  rowKey={(p) => p.id}
+                  empty={<p className="m-0 px-5 py-4 text-sm text-gray-600">Todavía no hay proyectos.</p>}
+                  columns={[
+                    {
+                      key: 'name', header: 'Proyecto',
+                      cell: (p) => (
+                        <span className="flex items-center gap-2 flex-wrap">
+                          <button type="button" disabled={opening !== null} onClick={() => openProject(p.id, '/admin', `proyecto-${p.id}`)} className={linkBtn}>
+                            {opening === `proyecto-${p.id}` ? 'Abriendo…' : p.name}
+                          </button>
+                          {!p.published && <Badge>Borrador</Badge>}
+                        </span>
+                      ),
+                    },
+                    { key: 'visitors', header: 'Visitantes', className: 'tabular-nums', cell: (p) => fmtInt(p.visitors) },
+                    { key: 'leads', header: 'Consultas', className: 'tabular-nums', cell: (p) => fmtInt(p.leads) },
+                    { key: 'uncontacted', header: 'Sin responder', cell: (p) => <Badge tone={p.uncontacted > 0 ? 'new' : 'neutral'}>{fmtInt(p.uncontacted)}</Badge> },
+                    { key: 'visits', header: 'Visitas', className: 'tabular-nums', cell: (p) => fmtInt(p.upcomingVisits) },
+                    {
+                      key: 'sold', header: 'Vendidas', className: 'min-w-[140px]',
+                      cell: (p) => p.unitsTotal
+                        ? <span className="flex items-center gap-2"><span className="w-16"><ProgressBar value={p.unitsSold} max={p.unitsTotal} /></span><span className="text-[13px] tabular-nums text-gray-700">{fmtInt(p.unitsSold)} / {fmtInt(p.unitsTotal)}</span></span>
+                        : <span className="text-[13px] text-gray-500">Sin unidades</span>,
+                    },
+                  ]}
+                  card={(p) => (
+                    <div className="rounded-xl border border-gray-200 bg-white p-3.5 flex flex-col gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <button type="button" disabled={opening !== null} onClick={() => openProject(p.id, '/admin', `proyecto-${p.id}`)} className={linkBtn}>
+                          {opening === `proyecto-${p.id}` ? 'Abriendo…' : p.name}
+                        </button>
+                        {!p.published && <Badge>Borrador</Badge>}
+                      </div>
+                      <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+                        <dt className="text-gray-600">Visitantes</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.visitors)}</dd>
+                        <dt className="text-gray-600">Consultas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.leads)}</dd>
+                        <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right"><Badge tone={p.uncontacted > 0 ? 'new' : 'neutral'}>{fmtInt(p.uncontacted)}</Badge></dd>
+                        <dt className="text-gray-600">Visitas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.upcomingVisits)}</dd>
+                        <dt className="text-gray-600">Vendidas</dt><dd className="m-0 text-right tabular-nums">{p.unitsTotal ? `${fmtInt(p.unitsSold)} / ${fmtInt(p.unitsTotal)}` : 'Sin unidades'}</dd>
+                      </dl>
+                    </div>
+                  )}
+                />
+              </div>
+            </Card>
+          </>
+        )}
+      </main>
+      {data && (
+        <ScheduleVisitSheet
+          open={scheduling} projects={data.projects} defaultProjectId={projectFilter}
+          onClose={() => setScheduling(false)}
+          onScheduled={() => { setScheduling(false); setReload((n) => n + 1); }}
+        />
+      )}
+    </div>
+  );
+}

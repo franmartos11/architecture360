@@ -3,6 +3,8 @@
 // cada empresa. Puro: la ruta GET /api/admin/plataforma/empresas junta las filas.
 // Spec: docs/superpowers/specs/2026-12-09-plataforma-resumen-proyectos-design.md
 
+import { waLink } from '@/lib/company-dashboard';
+
 export const OVERVIEW_DAYS = 30;
 
 export interface PlatformOverviewInput {
@@ -124,4 +126,36 @@ export function daysSince(iso: string | null, now: Date): number | null {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return null;
   return Math.max(0, Math.floor((now.getTime() - t) / 86_400_000));
+}
+
+export type CompanySignal = 'inactive' | 'quiet' | 'full' | 'uncontacted';
+
+/** Señales de una empresa para el Resumen de Plataforma (en este orden). */
+export function companySignals(c: {
+  status: string;
+  projectCount: number;
+  maxProjects: number;
+  leads30: number;
+  uncontacted: number;
+  daysSinceLogin: number | null;
+}): CompanySignal[] {
+  const out: CompanySignal[] = [];
+  const approved = c.status === 'approved';
+  if (approved && (c.daysSinceLogin === null || c.daysSinceLogin >= OVERVIEW_DAYS)) out.push('inactive');
+  if (approved && c.projectCount > 0 && c.leads30 === 0) out.push('quiet');
+  if (c.maxProjects > 0 && c.projectCount >= c.maxProjects) out.push('full');
+  if (c.uncontacted > 0) out.push('uncontacted');
+  return out;
+}
+
+/** Cómo escribirle a una empresa: WhatsApp al teléfono de las notas; si no, mail de contacto; si no, mail de quien pidió el alta. */
+export function contactLink(
+  notes: { contactPhone?: string | null; contactEmail?: string | null } | null,
+  requesterEmail: string | null,
+): { kind: 'whatsapp' | 'mail'; href: string } | null {
+  // Mismo link que el resto del panel: normaliza los números locales de AR ("11 5555-1234" → 549…).
+  const wa = waLink(notes?.contactPhone);
+  if (wa) return { kind: 'whatsapp', href: wa };
+  const mail = (notes?.contactEmail ?? '').trim() || (requesterEmail ?? '').trim();
+  return mail ? { kind: 'mail', href: `mailto:${mail}` } : null;
 }

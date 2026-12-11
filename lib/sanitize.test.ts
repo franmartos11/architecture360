@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { sanitizeText, sanitizeMultiline, sanitizeOptionalText, escapeHtml, sanitizePoint, sanitizePolygon } from './sanitize';
 
+describe('caracteres de control', () => {
+  it('se sacan (menos tab y saltos)', () => {
+    expect(sanitizeText('a\x00b\x07c')).toBe('abc');
+    expect(sanitizeMultiline('a\x00b\nc\x1f')).toBe('ab\nc');
+  });
+});
+
 describe('sanitizeText', () => {
   it('saca cualquier tag HTML', () => {
     expect(sanitizeText('<b>Hola</b> <i>mundo</i>')).toBe('Hola mundo');

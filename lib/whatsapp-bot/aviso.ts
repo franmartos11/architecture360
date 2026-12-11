@@ -58,7 +58,7 @@ export function planearLead(
   ahora: Date,
 ):
   | { tipo: 'insert'; fila: Partial<Lead> }
-  | { tipo: 'update'; id: string; cambios: Partial<Lead> } {
+  | { tipo: 'update'; id: string; cambios: Partial<Lead>; recuperada?: true } {
   const phone = normalizarTelefono(d.telefono);
   const unitName = d.unidades.length ? d.unidades.join(', ') : null;
 
@@ -91,6 +91,11 @@ export function planearLead(
   if (d.calificacion) cambios.calificacion = mezclarCalificacion(existente.calificacion, d.calificacion);
   if (existente.wa_conversacion_id !== d.conversacionId) {
     cambios.wa_conversacion_id = d.conversacionId;
+  }
+  // Volvió a escribir una consulta descartada: vuelve a la bandeja (el historial lo anota quien escribe el lead).
+  if (existente.discarded_at) {
+    cambios.discarded_at = null;
+    return { tipo: 'update', id: existente.id, cambios, recuperada: true };
   }
   return { tipo: 'update', id: existente.id, cambios };
 }

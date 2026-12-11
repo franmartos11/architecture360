@@ -37,6 +37,11 @@ function decodeHtmlEntities(input: string): string {
   });
 }
 
+// Caracteres de control (menos tab, salto de línea y retorno): no son texto.
+function stripControlChars(input: string): string {
+  return input.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
+}
+
 /**
  * Texto libre que va a la base de datos: saca cualquier tag HTML, normaliza
  * espacios en blanco y recorta a `maxLength` si se pasa. Usar en TODO
@@ -48,7 +53,7 @@ function decodeHtmlEntities(input: string): string {
  */
 export function sanitizeText(input: unknown, maxLength?: number): string {
   if (typeof input !== 'string') return '';
-  const stripped = decodeHtmlEntities(sanitizeHtml(input, STRIP_ALL_TAGS)).trim().replace(/\s+/g, ' ');
+  const stripped = stripControlChars(decodeHtmlEntities(sanitizeHtml(input, STRIP_ALL_TAGS))).trim().replace(/\s+/g, ' ');
   return maxLength ? stripped.slice(0, maxLength) : stripped;
 }
 
@@ -59,7 +64,7 @@ export function sanitizeText(input: unknown, maxLength?: number): string {
  */
 export function sanitizeMultiline(input: unknown, maxLength?: number): string {
   if (typeof input !== 'string') return '';
-  const stripped = decodeHtmlEntities(sanitizeHtml(input, STRIP_ALL_TAGS))
+  const stripped = stripControlChars(decodeHtmlEntities(sanitizeHtml(input, STRIP_ALL_TAGS)))
     .replace(/\r\n/g, '\n')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')

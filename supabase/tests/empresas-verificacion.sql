@@ -617,6 +617,23 @@ begin
   end if;
 end $$;
 
+-- ─── (s2) Motivo de la sesión de soporte ────────────────────────────
+-- La columna `reason` existe (alter table ... add column if not exists reason text).
+reset role;
+select set_config('request.jwt.claims', '', true);
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_name = 'platform_support_sessions' and column_name = 'reason' and data_type = 'text'
+  ) then
+    raise notice 'ok    (s2) platform_support_sessions.reason existe';
+  else
+    raise notice 'FALLA (s2) falta la columna platform_support_sessions.reason';
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
 -- ─── (n) Pedidos de cupo y notas internas ───────────────────────────
 -- Spec: docs/superpowers/specs/2026-12-10-paneles-empresa-y-plataforma-design.md
 -- Las dos tablas son solo de service role: el admin desde el navegador no
@@ -701,6 +718,133 @@ begin
     perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
   end if;
 end $$;
+
+-- ─── (l) Seguimiento de consultas: columnas y lead_events ───────────
+-- Las columnas existen, lead_events tiene RLS y su política de lectura, y
+-- desde el navegador (anon, authenticated) no se escribe: solo el service role.
+reset role;
+select set_config('request.jwt.claims', '', true);
+do $$
+declare
+  v_cols int;
+  v_rls boolean;
+  v_policy int;
+  v_grants int;
+  v_wa_col int;
+begin
+  select count(*) into v_cols from information_schema.columns
+  where table_name = 'leads' and column_name in ('assigned_to', 'next_step', 'next_step_at', 'discarded_at');
+  select count(*) into v_wa_col from information_schema.columns
+  where table_name = 'wa_visitas' and column_name = 'assigned_to';
+  if v_cols = 4 and v_wa_col = 1 then
+    raise notice 'ok    (l) leads tiene assigned_to, next_step, next_step_at y discarded_at; wa_visitas tiene assigned_to';
+  else
+    raise notice 'FALLA (l) columnas de seguimiento: % de 4 en leads, % de 1 en wa_visitas', v_cols, v_wa_col;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  select c.relrowsecurity into v_rls from pg_class c
+  where c.oid = to_regclass('public.lead_events');
+  select count(*) into v_policy from pg_policies
+  where schemaname = 'public' and tablename = 'lead_events' and policyname = 'team read lead_events' and cmd = 'SELECT';
+  if coalesce(v_rls, false) and v_policy = 1 then
+    raise notice 'ok    (l) lead_events existe, con RLS y la política de lectura del equipo';
+  else
+    raise notice 'FALLA (l) lead_events: RLS %, política de lectura % (esperado true y 1)', v_rls, v_policy;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  -- Ninguna política de escritura, ni permisos de escritura para anon/authenticated.
+  select count(*) into v_policy from pg_policies
+  where schemaname = 'public' and tablename = 'lead_events' and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL');
+  select count(*) into v_grants from information_schema.role_table_grants
+  where table_schema = 'public' and table_name = 'lead_events'
+    and grantee in ('anon', 'authenticated') and privilege_type in ('INSERT', 'UPDATE', 'DELETE');
+  if v_policy = 0 and v_grants = 0 then
+    raise notice 'ok    (l) lead_events no tiene políticas ni permisos de escritura para anon/authenticated';
+  else
+    raise notice 'FALLA (l) lead_events: % política(s) y % permiso(s) de escritura (esperado 0 y 0)', v_policy, v_grants;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_resultado text;
+begin
+  begin
+    insert into lead_events (lead_id, project_id, kind, body)
+    select id, project_id, 'nota', 'desde el navegador' from leads where project_id = current_setting('t.project')::uuid limit 1;
+    v_resultado := 'entró';
+  exception
+    when insufficient_privilege then v_resultado := 'rechazado';
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'rechazado' then
+    raise notice 'ok    (l) desde el navegador no se escribe en lead_events';
+  else
+    raise notice 'FALLA (l) insertar en lead_events desde el navegador: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Lectura de lead_events: el gestor de la empresa ve el evento; el editor y
+-- alguien de otra empresa, nada. La empresa A estaba bloqueada (rango 0 para
+-- todos): se aprueba un momento para esta prueba y se vuelve a bloquear.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update companies set status = 'approved' where id = current_setting('t.company_a')::uuid;
+insert into lead_events (lead_id, project_id, kind, body)
+select id, project_id, 'nota', 'evento de prueba' from leads where project_id = current_setting('t.project')::uuid limit 1;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.gestor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from lead_events where project_id = current_setting('t.project')::uuid;
+  if v_count = 1 then
+    raise notice 'ok    (l) el gestor ve el evento del historial';
+  else
+    raise notice 'FALLA (l) el gestor debería ver 1 evento y ve %', v_count;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.editor_a'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from lead_events where project_id = current_setting('t.project')::uuid;
+  if v_count = 0 then
+    raise notice 'ok    (l) el editor no ve el historial';
+  else
+    raise notice 'FALLA (l) el editor ve % evento(s) (esperado 0)', v_count;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.admin_o'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from lead_events where project_id = current_setting('t.project')::uuid;
+  if v_count = 0 then
+    raise notice 'ok    (l) alguien de otra empresa no ve el historial';
+  else
+    raise notice 'FALLA (l) otra empresa ve % evento(s) (esperado 0)', v_count;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+reset role;
+select set_config('request.jwt.claims', '', true);
+update companies set status = 'blocked' where id = current_setting('t.company_a')::uuid;
 
 -- ─── Resultado ──────────────────────────────────────────────────────
 reset role;

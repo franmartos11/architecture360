@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { formatRelativeTime } from './relativeTime';
 
+// Como en Vercel: el servidor corre en UTC; la fecha tiene que salir en hora Argentina igual.
+process.env.TZ = 'UTC';
+
 const NOW = new Date('2026-08-31T12:00:00.000Z');
 
 function isoSecondsAgo(seconds: number): string {
@@ -58,5 +61,23 @@ describe('formatRelativeTime', () => {
   it('año distinto: la fecha corta incluye el año', () => {
     const result = formatRelativeTime(new Date('2024-01-15T12:00:00.000Z').toISOString());
     expect(result).toContain('2024');
+  });
+
+  it('con el "ahora" del servidor (número): calcula contra ese, no contra el reloj', () => {
+    const serverNow = NOW.getTime() - 3600 * 1000;
+    expect(formatRelativeTime(isoSecondsAgo(3 * 3600), 'es', serverNow)).toBe('hace 2 horas');
+  });
+
+  it('la fecha corta sale en hora Argentina aunque el proceso corra en UTC', () => {
+    // 1 de agosto 01:30 UTC = 31 de julio 22:30 en Argentina.
+    const result = formatRelativeTime('2026-08-01T01:30:00.000Z');
+    expect(result).toMatch(/31/);
+    expect(result).toMatch(/jul/);
+  });
+
+  it('el año también se compara en hora Argentina', () => {
+    vi.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
+    // 1 de enero de 2026 01:30 UTC = 31 de diciembre de 2025 en Argentina: otro año.
+    expect(formatRelativeTime('2026-01-01T01:30:00.000Z')).toMatch(/2025/);
   });
 });

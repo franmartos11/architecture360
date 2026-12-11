@@ -152,9 +152,9 @@ export default function ProjectAdminShell({
 
   return (
     <ProjectTypeProvider projectType={project.project_type} saleMode={project.sale_mode}>
-    <div className="atrium-ui min-h-[calc(100dvh-3.5rem)] bg-[#F5F3EE] flex flex-col md:flex-row">
+    <div className="atrium-ui min-h-[calc(100dvh-var(--app-bar-h))] bg-[#F5F3EE] flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="carga-guiada w-full md:w-64 bg-gray-50 border-b md:border-b-0 md:border-r border-gray-200 flex-shrink-0 md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:overflow-y-auto flex flex-col">
+      <aside className="carga-guiada w-full md:w-64 bg-gray-50 border-b md:border-b-0 md:border-r border-gray-200 flex-shrink-0 md:sticky md:top-[var(--app-bar-h)] md:h-[calc(100dvh-var(--app-bar-h))] md:overflow-y-auto flex flex-col">
         <div className="px-5 pt-6 pb-4 flex items-start justify-between gap-3 md:block">
           <div className="min-w-0">
             <Link href="/admin/proyectos" className="text-xs text-gray-600 hover:text-gray-900 transition-colors inline-flex items-center gap-1.5 min-h-[36px]">

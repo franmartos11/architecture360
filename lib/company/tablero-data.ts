@@ -1,0 +1,220 @@
+import 'server-only';
+import { companyProjects, type MyCompany } from '@/lib/company/server';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { rangeSince } from '@/lib/analytics/metrics';
+import {
+  buildCompanyDashboard, leadAgeDays, mergeAttention, summarizeInventory, weekBounds,
+  type CompanyDashboardNumbers, type InventorySummary,
+} from '@/lib/company-dashboard';
+import { fetchAll } from '@/lib/supabase/fetch-all';
+
+const LIST = 8;
+const ATTENTION_COLUMNS = 'id, project_id, name, unit_name, source, phone, email, created_at, assigned_to, next_step, next_step_at';
+
+export type TableroRange = '7' | '30' | 'all';
+export interface TableroVisit { id: string; projectId: string; projectName: string; name: string | null; start: string; status: string }
+export interface TableroData extends CompanyDashboardNumbers {
+  range: TableroRange;
+  company: { name: string; maxProjects: number; projectCount: number };
+  week: { days: string[]; today: string };
+  inventory: InventorySummary;
+  attention: {
+    id: string; projectId: string; projectName: string; name: string | null; unitName: string | null; source: string | null;
+    phone: string | null; email: string | null; createdAt: string; ageDays: number; assignedTo: string | null;
+    nextStep: string | null; nextStepAt: string | null;
+  }[];
+  /** Cuántas hay en total para hacer (la lista muestra hasta 8). */
+  attentionTotal: number;
+  upcoming: TableroVisit[];
+  weekVisits: TableroVisit[];
+}
+
+interface UnitRow {
+  status: string;
+  price: number | null;
+  currency: string | null;
+  floors: { buildings: { project_id: string } | { project_id: string }[] | null } | { buildings: { project_id: string } | { project_id: string }[] | null }[] | null;
+}
+const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
+const unitProject = (u: UnitRow): string | null => one(one(u.floors)?.buildings)?.project_id ?? null;
+
+/**
+ * Tablero de la empresa: lo usan la ruta /api/admin/empresa/tablero y la página
+ * (servidor). Service role, siempre acotado a los proyectos de la empresa; los
+ * visitantes salen con la sesión (la función de métricas exige gestor en adelante).
+ * Devuelve null si `project` no es de la empresa.
+ */
+export async function loadTablero(
+  company: MyCompany,
+  opts: { range: TableroRange; project: string | null; now?: Date },
+): Promise<TableroData | null> {
+  const { range, project: projectFilter } = opts;
+  const now = opts.now ?? new Date();
+  const week = weekBounds(now);
+  const since = rangeSince(range, now.getTime());
+  const admin = createAdminClient();
+
+  const projects = await companyProjects(company.id);
+  if (projectFilter && !projects.some((p) => p.id === projectFilter)) return null;
+  const ids = projects.map((p) => p.id);
+  const nameOf = new Map(projects.map((p) => [p.id, p.name]));
+
+  const base = {
+    range,
+    company: { name: company.name, maxProjects: company.maxProjects, projectCount: projects.length },
+    week: { days: week.days, today: week.today },
+  };
+  if (ids.length === 0) {
+    return {
+      ...base,
+      ...buildCompanyDashboard({ projects, visitorsByProject: new Map(), leadsInRange: [], uncontacted: [], upcomingVisits: [], visitsDone: 0, units: [] }),
+      inventory: summarizeInventory([]),
+      attention: [],
+      attentionTotal: 0,
+      upcoming: [],
+      weekVisits: [],
+    };
+  }
+
+  // Visitantes: la función de métricas de cada proyecto, con la sesión (exige gestor en adelante).
+  const supabase = await createClient();
+  const visitorsPromise = Promise.all(
+    ids.map(async (id) => {
+      const { data, error } = await supabase.rpc('site_metrics_summary', { p_project_id: id, p_since: since });
+      if (error) throw error;
+      return [id, Number((data as { visitors?: unknown } | null)?.visitors) || 0] as const;
+    }),
+  );
+
+  const [
+    visitors,
+    leadsInRange,
+    uncontacted,
+    oldestRes,
+    overdueRes,
+    attentionCountRes,
+    upcomingVisits,
+    upcomingRes,
+    weekRes,
+    visitsDoneRes,
+    unitRows,
+  ] = await Promise.all([
+    visitorsPromise,
+    fetchAll<{ project_id: string; status: string | null }>((from, to) =>
+      admin.from('leads').select('project_id, status').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
+    ),
+    fetchAll<{ project_id: string }>((from, to) =>
+      admin.from('leads').select('project_id').in('project_id', ids).is('discarded_at', null).eq('status', 'nuevo').order('created_at').range(from, to),
+    ),
+    // Para hacer: las más viejas sin responder…
+    admin
+      .from('leads')
+      .select(ATTENTION_COLUMNS)
+      .in('project_id', ids)
+      .is('discarded_at', null)
+      .eq('status', 'nuevo')
+      .order('created_at', { ascending: true })
+      .limit(LIST),
+    // …y las que tienen el próximo paso para hoy (hora Argentina) o antes, la más vencida primero.
+    admin
+      .from('leads')
+      .select(ATTENTION_COLUMNS)
+      .in('project_id', ids)
+      .is('discarded_at', null)
+      .lte('next_step_at', week.today)
+      .order('next_step_at', { ascending: true })
+      .limit(LIST),
+    // Cuántas son en total (las dos condiciones, sin repetir), para el encabezado.
+    admin
+      .from('leads')
+      .select('id', { count: 'exact', head: true })
+      .in('project_id', ids)
+      .is('discarded_at', null)
+      .or(`status.eq.nuevo,next_step_at.lte.${week.today}`),
+    fetchAll<{ project_id: string }>((from, to) =>
+      admin.from('wa_visitas').select('project_id').in('project_id', ids).in('estado', ['agendada', 'confirmada']).gte('fin', now.toISOString()).order('inicio').range(from, to),
+    ),
+    admin
+      .from('wa_visitas')
+      .select('id, project_id, nombre, inicio, estado')
+      .in('project_id', ids)
+      .in('estado', ['agendada', 'confirmada'])
+      .gte('fin', now.toISOString())
+      .order('inicio', { ascending: true })
+      .limit(LIST),
+    admin
+      .from('wa_visitas')
+      .select('id, project_id, nombre, inicio, estado')
+      .in('project_id', ids)
+      .in('estado', ['agendada', 'confirmada'])
+      .gte('inicio', week.start)
+      .lte('inicio', week.end)
+      .order('inicio', { ascending: true }),
+    admin
+      .from('wa_visitas')
+      .select('id', { count: 'exact', head: true })
+      .in('project_id', ids)
+      .eq('estado', 'realizada')
+      .gte('inicio', since),
+    fetchAll<UnitRow>((from, to) =>
+      admin
+        .from('units')
+        .select('status, price, currency, floors!inner(buildings!inner(project_id))')
+        .in('floors.buildings.project_id', ids)
+        .order('id')
+        .range(from, to) as unknown as PromiseLike<{ data: UnitRow[] | null; error: unknown }>,
+    ),
+  ]);
+  for (const r of [oldestRes, overdueRes, attentionCountRes, upcomingRes, weekRes, visitsDoneRes]) if (r.error) throw r.error;
+
+  // Unidades: cuelgan de floors → buildings → projects. Una sola consulta con join interno
+  // (acotada a los proyectos de la empresa), en paralelo con el resto.
+  const units = unitRows.flatMap((u) => {
+    const projectId = unitProject(u);
+    return projectId ? [{ projectId, status: u.status, price: u.price, currency: u.currency }] : [];
+  });
+
+  const numbers = buildCompanyDashboard({
+    projects,
+    visitorsByProject: new Map(visitors),
+    leadsInRange,
+    uncontacted,
+    upcomingVisits,
+    visitsDone: visitsDoneRes.count ?? 0,
+    units,
+  });
+
+  const visitRow = (v: Record<string, unknown>) => ({
+    id: v.id as string,
+    projectId: v.project_id as string,
+    projectName: nameOf.get(v.project_id as string) ?? '',
+    name: (v.nombre as string | null) ?? null,
+    start: v.inicio as string,
+    status: v.estado as string,
+  });
+
+  return {
+    ...base,
+    ...numbers,
+    inventory: summarizeInventory(projectFilter ? units.filter((u) => u.projectId === projectFilter) : units),
+    attention: mergeAttention(overdueRes.data ?? [], oldestRes.data ?? [], LIST).map((l) => ({
+      id: l.id as string,
+      projectId: l.project_id as string,
+      projectName: nameOf.get(l.project_id as string) ?? '',
+      name: (l.name as string | null) ?? null,
+      unitName: (l.unit_name as string | null) ?? null,
+      source: (l.source as string | null) ?? null,
+      phone: (l.phone as string | null) ?? null,
+      email: (l.email as string | null) ?? null,
+      createdAt: l.created_at as string,
+      ageDays: leadAgeDays(l.created_at as string, now),
+      assignedTo: (l.assigned_to as string | null) ?? null,
+      nextStep: (l.next_step as string | null) ?? null,
+      nextStepAt: (l.next_step_at as string | null) ?? null,
+    })),
+    attentionTotal: attentionCountRes.count ?? 0,
+    upcoming: (upcomingRes.data ?? []).map(visitRow),
+    weekVisits: (weekRes.data ?? []).map(visitRow),
+  };
+}

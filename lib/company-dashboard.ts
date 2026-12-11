@@ -1,3 +1,5 @@
+import { normalizarTelefono } from '@/lib/whatsapp-bot/reglas';
+
 // Tablero de la empresa: suma lo de todos sus proyectos (consultas, visitas,
 // visitantes y unidades). Puro: la ruta /api/admin/empresa/tablero junta las
 // filas y esto arma los números. Spec: docs/superpowers/specs/2026-12-09-tablero-empresa-design.md
@@ -11,6 +13,15 @@ export const LEAD_STAGE_LABELS: Record<LeadStage, string> = {
   negociacion: 'En negociación',
   cerrado: 'Venta cerrada',
 };
+
+export type FunnelKey = 'visitors' | 'leads' | 'contacted' | 'negotiation' | 'closed';
+export interface FunnelStep {
+  key: FunnelKey;
+  label: string;
+  count: number;
+  /** Porcentaje del primer paso (visitantes), entero. 0 si el primero es 0. */
+  pct: number;
+}
 
 export interface DashboardProjectRow {
   id: string;
@@ -36,7 +47,7 @@ export interface CompanyDashboardNumbers {
     units: { total: number; available: number; reserved: number; sold: number };
     soldValue: { currency: string; amount: number }[];
   };
-  funnel: Record<LeadStage, number>;
+  funnel: FunnelStep[];
   projects: DashboardProjectRow[];
 }
 
@@ -59,24 +70,113 @@ const countBy = <T,>(rows: T[], key: (r: T) => string) => {
   return m;
 };
 
+const STAGE_RANK: Record<string, number> = { nuevo: 0, contactado: 1, negociacion: 2, cerrado: 3 };
+
+/** Embudo del visitante a la venta. Cada paso cuenta las consultas que llegaron hasta ahí o más lejos. */
+export function buildFunnel(visitors: number, leadsInRange: { status: string | null }[]): FunnelStep[] {
+  const reached = (rank: number) => leadsInRange.filter((l) => l.status !== null && (STAGE_RANK[l.status] ?? -1) >= rank).length;
+  const raw: { key: FunnelKey; label: string; count: number }[] = [
+    { key: 'visitors', label: 'Visitantes del sitio', count: visitors },
+    { key: 'leads', label: 'Consultas', count: leadsInRange.length },
+    { key: 'contacted', label: 'Contactadas', count: reached(1) },
+    { key: 'negotiation', label: 'En negociación', count: reached(2) },
+    { key: 'closed', label: 'Venta cerrada', count: reached(3) },
+  ];
+  const first = raw[0].count;
+  return raw.map((s) => ({ ...s, pct: first > 0 ? Math.round((s.count / first) * 100) : 0 }));
+}
+
+export interface InventorySummary {
+  total: number;
+  available: number;
+  reserved: number;
+  sold: number;
+  soldValue: { currency: string; amount: number }[];
+}
+
+export function summarizeInventory(units: CompanyDashboardInput['units']): InventorySummary {
+  const soldValue = new Map<string, number>();
+  for (const u of units) {
+    if (u.status !== 'sold' || u.price === null || !Number.isFinite(Number(u.price))) continue;
+    const currency = u.currency || 'USD';
+    soldValue.set(currency, (soldValue.get(currency) ?? 0) + Number(u.price));
+  }
+  const n = (status: string) => units.filter((u) => u.status === status).length;
+  return {
+    total: units.length,
+    available: n('available'),
+    reserved: n('reserved'),
+    sold: n('sold'),
+    soldValue: [...soldValue.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, amount })),
+  };
+}
+
+const AR_TZ = 'America/Argentina/Buenos_Aires';
+const AR_OFFSET = '-03:00'; // Argentina no tiene horario de verano.
+const WEEKDAY_INDEX: Record<string, number> = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+
+const shiftDay = (key: string, days: number) => {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Semana de lunes 00:00 a domingo 23:59:59.999 (hora Argentina) que contiene a `now`. */
+export function weekBounds(now: Date): { start: string; end: string; days: string[]; today: string } {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: AR_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: AR_TZ, weekday: 'short' }).format(now);
+  const monday = shiftDay(today, -(WEEKDAY_INDEX[weekday] ?? 0));
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(monday, i));
+  return {
+    start: new Date(`${monday}T00:00:00.000${AR_OFFSET}`).toISOString(),
+    end: new Date(`${days[6]}T23:59:59.999${AR_OFFSET}`).toISOString(),
+    days,
+    today,
+  };
+}
+
+/** Desde cuántos días sin respuesta una consulta nueva se marca en rojo (Consultas y Tablero). */
+export const UNANSWERED_ALERT_DAYS = 7;
+
+/**
+ * "Para hacer" del Tablero: junta las consultas con el próximo paso vencido y
+ * las más viejas sin responder, sin repetir, hasta `limit`. Ninguna lista tapa
+ * a la otra: cada una tiene al menos la mitad si le alcanza, y lo que una no
+ * usa lo completa la otra. Primero las vencidas.
+ */
+export function mergeAttention<T extends { id: string }>(overdue: T[], oldest: T[], limit: number): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const add = (x: T) => {
+    if (out.length >= limit || seen.has(x.id)) return;
+    seen.add(x.id);
+    out.push(x);
+  };
+  const overdueShare = Math.min(overdue.length, Math.max(Math.ceil(limit / 2), limit - oldest.length));
+  overdue.slice(0, overdueShare).forEach(add);
+  oldest.forEach(add);
+  overdue.slice(overdueShare).forEach(add);
+  return out;
+}
+
+/** Días enteros desde que se creó la consulta hasta `now` (nunca negativo). */
+export function leadAgeDays(createdAt: string, now: Date): number {
+  const ms = now.getTime() - new Date(createdAt).getTime();
+  return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 86_400_000) : 0;
+}
+
+/** Link de WhatsApp. Usa el normalizador del bot (agrega 549 a los argentinos sin código de país); null si no hay un número válido. */
+export function waLink(phone: string | null | undefined): string | null {
+  const digits = normalizarTelefono(phone);
+  return digits ? `https://wa.me/${digits}` : null;
+}
+
 export function buildCompanyDashboard(input: CompanyDashboardInput): CompanyDashboardNumbers {
   const leadsBy = countBy(input.leadsInRange, (l) => l.project_id);
   const uncontactedBy = countBy(input.uncontacted, (l) => l.project_id);
   const upcomingBy = countBy(input.upcomingVisits, (v) => v.project_id);
   const unitsBy = countBy(input.units, (u) => u.projectId);
   const soldBy = countBy(input.units.filter((u) => u.status === 'sold'), (u) => u.projectId);
-
-  const funnel = Object.fromEntries(LEAD_STAGES.map((s) => [s, 0])) as Record<LeadStage, number>;
-  for (const l of input.leadsInRange) {
-    if (l.status && (LEAD_STAGES as readonly string[]).includes(l.status)) funnel[l.status as LeadStage] += 1;
-  }
-
-  const soldValue = new Map<string, number>();
-  for (const u of input.units) {
-    if (u.status !== 'sold' || u.price === null || !Number.isFinite(Number(u.price))) continue;
-    const currency = u.currency || 'USD';
-    soldValue.set(currency, (soldValue.get(currency) ?? 0) + Number(u.price));
-  }
 
   const projects = input.projects.map((p) => ({
     ...p,
@@ -90,6 +190,7 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): CompanyDash
 
   const visitors = projects.reduce((n, p) => n + p.visitors, 0);
   const leads = input.leadsInRange.length;
+  const inventory = summarizeInventory(input.units);
 
   return {
     totals: {
@@ -99,15 +200,10 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): CompanyDash
       upcomingVisits: input.upcomingVisits.length,
       visitsDone: input.visitsDone,
       visitors,
-      units: {
-        total: input.units.length,
-        available: input.units.filter((u) => u.status === 'available').length,
-        reserved: input.units.filter((u) => u.status === 'reserved').length,
-        sold: input.units.filter((u) => u.status === 'sold').length,
-      },
-      soldValue: [...soldValue.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, amount })),
+      units: { total: inventory.total, available: inventory.available, reserved: inventory.reserved, sold: inventory.sold },
+      soldValue: inventory.soldValue,
     },
-    funnel,
+    funnel: buildFunnel(visitors, input.leadsInRange),
     projects,
   };
 }

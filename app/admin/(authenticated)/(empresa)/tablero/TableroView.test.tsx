@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/components/admin/ScheduleVisitSheet', () => ({ default: () => null }));
+
+import TableroView from './TableroView';
+import type { TableroData } from '@/lib/company/tablero-data';
+
+const data = (name: string, range: '7' | '30' | 'all' = '30'): TableroData => ({
+  range,
+  company: { name, maxProjects: 8, projectCount: 1 },
+  week: { days: ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'], today: '2026-12-10' },
+  totals: { leads: 3, conversion: null, uncontacted: 1, upcomingVisits: 0, visitsDone: 0, visitors: 5, units: { total: 2, available: 1, reserved: 0, sold: 1 }, soldValue: [] },
+  funnel: [],
+  projects: [{ id: 'p1', name: 'Torre I', slug: 't', published: true, visitors: 5, leads: 3, uncontacted: 1, upcomingVisits: 0, unitsTotal: 2, unitsSold: 1 }],
+  inventory: { total: 2, available: 1, reserved: 0, sold: 1, soldValue: [], availableValue: [] },
+  attention: [], attentionTotal: 0, upcoming: [], weekVisits: [],
+} as unknown as TableroData);
+
+class RO { observe() {} unobserve() {} disconnect() {} }
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  fetchMock = vi.fn(async () => new Response(JSON.stringify(data('Acme', '7'))));
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('ResizeObserver', RO);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('TableroView', () => {
+  it('con initialData pinta sin pedir nada al montar', () => {
+    render(<TableroView initialData={data('Acme')} />);
+    expect(screen.getByText(/Acme · 1 de 8/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('con initialError muestra el error y no pide nada', () => {
+    render(<TableroView initialData={null} initialError="No se pudo cargar el tablero." />);
+    expect(screen.getByRole('alert').textContent).toBe('No se pudo cargar el tablero.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('al cambiar el período pide el tablero de ese período', async () => {
+    render(<TableroView initialData={data('Acme')} />);
+    fireEvent.click(screen.getByRole('radio', { name: '7 días' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0][0])).toContain('range=7');
+  });
+
+  it('al cambiar el proyecto del inventario pide con ?project=', async () => {
+    render(<TableroView initialData={data('Acme')} />);
+    fireEvent.change(screen.getByLabelText('Proyecto del inventario'), { target: { value: 'p1' } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0][0])).toContain('project=p1');
+  });
+
+  it('un initialData nuevo (router.refresh) no pisa el filtro elegido ni vuelve a pedir', async () => {
+    const { rerender } = render(<TableroView initialData={data('Acme')} />);
+    fireEvent.click(screen.getByRole('radio', { name: '7 días' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    rerender(<TableroView initialData={data('Otra', '30')} />);
+    expect(screen.getByRole('radio', { name: '7 días' }).getAttribute('aria-checked')).toBe('true');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('página vieja (atrás/adelante con el caché del router): se vuelve a pedir una vez al montar', async () => {
+    render(<TableroView initialData={data('Acme')} renderedAt={Date.now() - 60_000} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/admin/empresa/tablero?range=30');
+    expect(await screen.findByText(/Acme · 1 de 8/)).toBeTruthy();
+  });
+
+  it('recién armada en el servidor: no pide nada', async () => {
+    render(<TableroView initialData={data('Acme')} renderedAt={Date.now() - 1_000} />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

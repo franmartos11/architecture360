@@ -273,7 +273,7 @@ export default function AdminPortfolioPage() {
   return (
     <m.div {...contentIn} className={poppins.className}>
 
-      <div className="sticky top-14 z-30 bg-[rgba(245,244,240,0.92)] backdrop-blur-md border-b border-[rgba(28,25,23,0.08)]">
+      <div className="sticky top-[var(--app-bar-h)] z-30 bg-[rgba(245,244,240,0.92)] backdrop-blur-md border-b border-[rgba(28,25,23,0.08)]">
         <div className="max-w-[1260px] mx-auto px-[24px] py-[12px] flex items-center gap-[16px] flex-wrap">
           <div className="shrink-0">
             <p className="font-semibold text-[15px] text-[#1c1a17]">Editar mi portfolio</p>

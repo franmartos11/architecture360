@@ -58,9 +58,26 @@ describe('puntos de interés', () => {
 });
 
 describe('lead, proyecto activo y alta de proyecto', () => {
-  it('lead: solo el estado, y es un enum', () => {
-    expect(leadPatchSchema.parse({ status: 'nuevo', email: 'x' })).toEqual({ status: 'nuevo' });
+  it('lead: etapa (enum), seguimiento y contacto; las claves ajenas se descartan', () => {
+    expect(leadPatchSchema.parse({ status: 'nuevo', project_id: 'otro' })).toEqual({ status: 'nuevo' });
     expect(ok(leadPatchSchema, { status: 'vendido' })).toBe(false);
+    const U = '8c9a3c1e-0b1f-4a52-9d8e-2f6f5b7a1c11';
+    expect(leadPatchSchema.parse({ assignedTo: U, nextStep: ' Llamar ', nextStepAt: '2026-12-15', name: ' Ana ', email: '', phone: ' ', unitId: null, discarded: true }))
+      .toEqual({ assignedTo: U, nextStep: 'Llamar', nextStepAt: '2026-12-15', name: 'Ana', email: null, phone: null, unitId: null, discarded: true });
+    expect(leadPatchSchema.parse({ assignedTo: null, nextStep: null, nextStepAt: null })).toEqual({ assignedTo: null, nextStep: null, nextStepAt: null });
+    for (const bad of [{ email: 'x' }, { assignedTo: 'x' }, { nextStepAt: '15/12/2026' }, { nextStep: 'a'.repeat(201) }, { name: '  ' }, { unitId: 'x' }, { discarded: 'si' }]) {
+      expect(ok(leadPatchSchema, bad)).toBe(false);
+    }
+  });
+  it('lead: el texto libre se sanea (markup y control) y el largo se mide después', () => {
+    expect(leadPatchSchema.parse({ name: '<b>Ana</b>\x00 Pérez', phone: '<i>11</i> 55', nextStep: '<script>x()</script>Llamar\x07' }))
+      .toEqual({ name: 'Ana Pérez', phone: '11 55', nextStep: 'Llamar' });
+    expect(leadPatchSchema.parse({ nextStep: '<b>' + 'a'.repeat(200) + '</b>' }).nextStep).toHaveLength(200);
+    expect(ok(leadPatchSchema, { name: '<b></b>' })).toBe(false);
+    expect(leadPatchSchema.parse({ nextStep: '<b></b>' })).toEqual({ nextStep: null });
+  });
+  it('lead: unitId y assignedTo vacíos valen null', () => {
+    expect(leadPatchSchema.parse({ unitId: '', assignedTo: '  ' })).toEqual({ unitId: null, assignedTo: null });
   });
   it('proyecto activo: un texto acotado', () => {
     expect(ok(activeProjectSchema, { projectId: '8c9a3c1e-0b1f-4a52-9d8e-2f6f5b7a1c11' })).toBe(true);

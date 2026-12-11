@@ -19,3 +19,15 @@ export async function unitOfProject(unitId: string | null | undefined, projectId
     .maybeSingle();
   return data ? unitId : null;
 }
+
+/** Como unitOfProject, pero devuelve también el código de la unidad (para mostrarlo). */
+export async function unitCodeInProject(unitId: string, projectId: string): Promise<{ id: string; code: string } | null> {
+  if (!isUuid(unitId)) return null;
+  const { data } = await createAdminClient()
+    .from('units')
+    .select('id, code, floors!inner(buildings!inner(project_id))')
+    .eq('id', unitId)
+    .eq('floors.buildings.project_id', projectId)
+    .maybeSingle();
+  return data ? { id: data.id as string, code: (data.code as string) ?? '' } : null;
+}

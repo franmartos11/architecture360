@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { getRequestUser } from '@/lib/supabase/auth';
-import { getWorkingCompany } from '@/lib/company/server';
+import { getWorkingCompany, getMyCompany } from '@/lib/company/server';
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
 import AppShell from '@/components/app/AppShell';
 import NumberPasteFix from '@/components/admin/NumberPasteFix';
@@ -16,22 +16,25 @@ import SupportBanner from '@/components/app/SupportBanner';
 export default async function AuthenticatedAdminLayout({ children }: { children: React.ReactNode }) {
   const user = await getRequestUser();
 
-  let profileHandle: string | null = null;
-  let avatarImage: string | null = null;
-  if (user) {
-    const supabase = await createClient();
-    const { data: profile } = await supabase.from('profiles').select('handle, avatar_image').eq('id', user.id).maybeSingle();
-    profileHandle = profile?.handle ?? null;
-    avatarImage = profile?.avatar_image ?? null;
-  }
+  // El perfil y la empresa de trabajo no dependen entre sí: van en paralelo.
+  const [profile, mine] = await Promise.all([
+    user
+      ? createClient().then(async (supabase) => (await supabase.from('profiles').select('handle, avatar_image').eq('id', user.id).maybeSingle()).data)
+      : Promise.resolve(null),
+    user ? getWorkingCompany() : Promise.resolve(null),
+  ]);
+  const profileHandle: string | null = profile?.handle ?? null;
+  const avatarImage: string | null = profile?.avatar_image ?? null;
 
   // En modo soporte, la empresa de la sesión (ver docs/superpowers/specs/2026-12-10-modo-soporte-design.md).
-  const mine = user ? await getWorkingCompany() : null;
   const support = mine?.support ?? null;
   // Solo con la empresa aprobada: una pendiente o bloqueada no se muestra como si ya estuviera adentro.
   const companyName = support ? support.companyName : mine?.company?.status === 'approved' ? mine.company.name : null;
   const isPlatformAdmin = isPlatformAdminEmail(user?.email);
   const canSeeDashboard = companyName !== null && (mine?.company?.role === 'administrador' || mine?.company?.role === 'gestor');
+
+  // El botón "← empresa" de Plataforma vuelve a la propia, también en soporte.
+  const ownCompanyName = !isPlatformAdmin ? null : support ? ((await getMyCompany())?.company?.name ?? null) : (mine?.company?.name ?? null);
 
   return (
     <>
@@ -42,11 +45,11 @@ export default async function AuthenticatedAdminLayout({ children }: { children:
         companyName={companyName}
         isPlatformAdmin={isPlatformAdmin}
         canSeeDashboard={canSeeDashboard}
-        inSupport={support !== null}
+        ownCompanyName={ownCompanyName}
       />
       {support && <SupportBanner companyName={support.companyName} companyStatus={support.companyStatus} expiresAt={support.expiresAt} />}
       <NumberPasteFix />
-      <div className="pb-14 sm:pb-0">{children}</div>
+      {children}
     </>
   );
 }

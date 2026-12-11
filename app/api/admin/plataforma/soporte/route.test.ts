@@ -73,6 +73,36 @@ describe('POST: entrar como soporte', () => {
     expect(cookieDelete).toHaveBeenCalledWith('active_project_id');
   });
 
+  it('guarda el motivo recortado y sin espacios de más; sin motivo queda null', async () => {
+    const run = async (body: Record<string, unknown>) => {
+      const admin = mockSupabase({ results: [{ data: { id: COMPANY, name: 'Otra' } }, { data: null }, { data: null }] });
+      vi.mocked(createAdminClient).mockReturnValue(admin as never);
+      const res = await POST(jsonRequest(URL, { companyId: COMPANY, ...body }));
+      expect(res.status).toBe(201);
+      return admin.from.mock.results[2].value.insert.mock.calls[0][0];
+    };
+    expect(await run({})).not.toHaveProperty('reason');
+    expect(await run({ reason: '   ' })).not.toHaveProperty('reason');
+    expect((await run({ reason: '  ayuda\n\t con   el   alta ' })).reason).toBe('ayuda con el alta');
+  });
+
+  it('un motivo de 300 caracteres se guarda en 200', async () => {
+    const admin = mockSupabase({ results: [{ data: { id: COMPANY, name: 'Otra' } }, { data: null }, { data: null }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect((await POST(jsonRequest(URL, { companyId: COMPANY, reason: 'x'.repeat(300) }))).status).toBe(201);
+    const inserted = admin.from.mock.results[2].value.insert.mock.calls[0][0];
+    expect(inserted.reason).toHaveLength(200);
+  });
+
+  it('sin la columna reason en la base: reintenta sin motivo y entra igual', async () => {
+    const admin = mockSupabase({ results: [{ data: { id: COMPANY, name: 'Otra' } }, { data: null }, { error: { code: '42703', message: 'column "reason" of relation "platform_support_sessions" does not exist' } }, { data: null }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect((await POST(jsonRequest(URL, { companyId: COMPANY, reason: 'ayuda' }))).status).toBe(201);
+    expect(admin.from.mock.results[2].value.insert.mock.calls[0][0]).toHaveProperty('reason', 'ayuda');
+    expect(admin.from.mock.results[3].value.insert.mock.calls[0][0]).not.toHaveProperty('reason');
+    expect(cookieDelete).toHaveBeenCalledWith('active_project_id');
+  });
+
   it('si falla abrir la sesión: 500 y no borra la cookie', async () => {
     const admin = mockSupabase({ results: [{ data: { id: COMPANY, name: 'Otra' } }, { data: null }, { error: { message: 'boom' } }] });
     vi.mocked(createAdminClient).mockReturnValue(admin as never);
@@ -95,14 +125,29 @@ describe('DELETE: salir del soporte', () => {
 });
 
 describe('GET: registro y sesión activa', () => {
+  it('sin la columna reason en la base: reintenta sin ella y devuelve reason null', async () => {
+    vi.mocked(getSupportSession).mockResolvedValue(null);
+    const admin = mockSupabase({
+      results: [
+        { error: { code: '42703', message: 'column platform_support_sessions.reason does not exist' } },
+        { data: [{ id: 's1', company_id: COMPANY, started_at: '2026-12-09T03:00:00Z', expires_at: '2026-12-09T05:00:00Z', ended_at: null, company: { name: 'Otra' } }] },
+      ],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect((await res.json()).log[0]).toMatchObject({ id: 's1', reason: null });
+    expect(admin.from).toHaveBeenCalledTimes(2);
+  });
+
   it('devuelve el registro con el nombre de la empresa y la sesión activa', async () => {
     const active = { id: 's2', companyId: COMPANY, companyName: 'Otra', companyStatus: 'approved', maxProjects: 3, expiresAt: '2026-12-10T05:00:00Z' };
     vi.mocked(getSupportSession).mockResolvedValue(active as never);
     const admin = mockSupabase({
       results: [{
         data: [
-          { id: 's2', company_id: COMPANY, started_at: '2026-12-10T03:00:00Z', expires_at: '2026-12-10T05:00:00Z', ended_at: null, company: { name: 'Otra' } },
-          { id: 's1', company_id: COMPANY, started_at: '2026-12-09T03:00:00Z', expires_at: '2026-12-09T05:00:00Z', ended_at: '2026-12-09T03:30:00Z', company: [{ name: 'Otra' }] },
+          { id: 's2', company_id: COMPANY, started_at: '2026-12-10T03:00:00Z', expires_at: '2026-12-10T05:00:00Z', ended_at: null, reason: 'ayuda con el alta', company: { name: 'Otra' } },
+          { id: 's1', company_id: COMPANY, started_at: '2026-12-09T03:00:00Z', expires_at: '2026-12-09T05:00:00Z', ended_at: '2026-12-09T03:30:00Z', reason: null, company: [{ name: 'Otra' }] },
         ],
       }],
     });
@@ -113,8 +158,8 @@ describe('GET: registro y sesión activa', () => {
     const body = await res.json();
     expect(body.active).toEqual(active);
     expect(body.log).toEqual([
-      { id: 's2', companyId: COMPANY, companyName: 'Otra', startedAt: '2026-12-10T03:00:00Z', expiresAt: '2026-12-10T05:00:00Z', endedAt: null },
-      { id: 's1', companyId: COMPANY, companyName: 'Otra', startedAt: '2026-12-09T03:00:00Z', expiresAt: '2026-12-09T05:00:00Z', endedAt: '2026-12-09T03:30:00Z' },
+      { id: 's2', companyId: COMPANY, companyName: 'Otra', startedAt: '2026-12-10T03:00:00Z', expiresAt: '2026-12-10T05:00:00Z', endedAt: null, reason: 'ayuda con el alta' },
+      { id: 's1', companyId: COMPANY, companyName: 'Otra', startedAt: '2026-12-09T03:00:00Z', expiresAt: '2026-12-09T05:00:00Z', endedAt: '2026-12-09T03:30:00Z', reason: null },
     ]);
   });
 });

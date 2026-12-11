@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
+import { btnPrimary, fieldClass } from '@/components/admin/panel-ui';
 
 interface PendingRequest {
   id: string;
@@ -10,9 +11,7 @@ interface PendingRequest {
   createdAt: string;
 }
 
-const FIELD = 'w-full min-h-[44px] px-3.5 rounded-[10px] border border-gray-200 bg-white text-sm text-gray-900 outline-none focus:border-brand-700 placeholder:text-gray-500';
-const PRIMARY_BTN = 'min-h-[44px] px-5 rounded-[10px] bg-brand-700 text-white text-sm font-semibold disabled:opacity-60';
-const SECONDARY_BTN = 'min-h-[44px] px-5 rounded-[10px] border border-gray-200 bg-white text-sm font-semibold text-gray-900 disabled:opacity-60';
+const CHIPS = [1, 2, 5] as const;
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' });
@@ -23,8 +22,7 @@ export default function QuotaRequestForm({ maxProjects }: { maxProjects: number 
   const toast = useToast();
   const [pending, setPending] = useState<PendingRequest | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [requestedMax, setRequestedMax] = useState(String(maxProjects + 1));
+  const [extra, setExtra] = useState<(typeof CHIPS)[number]>(1);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -46,11 +44,11 @@ export default function QuotaRequestForm({ maxProjects }: { maxProjects: number 
       const res = await fetch('/api/admin/empresa/cupo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestedMax: Number(requestedMax), note: note.trim() || undefined }),
+        body: JSON.stringify({ requestedMax: maxProjects + extra, note: note.trim() || undefined }),
       });
       if (res.ok) {
         toast('Pedido enviado. Te avisamos cuando lo veamos.');
-        setOpen(false);
+        setExtra(1);
         setNote('');
         await load();
         return;
@@ -75,46 +73,42 @@ export default function QuotaRequestForm({ maxProjects }: { maxProjects: number 
     );
   }
 
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} className={SECONDARY_BTN}>
-        Pedir más proyectos
-      </button>
-    );
-  }
-
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
+    <form onSubmit={submit} className="flex flex-col gap-3.5">
+      <div role="radiogroup" aria-labelledby="cupo-extra-label" className="flex flex-col gap-1.5">
+        <span id="cupo-extra-label" className="text-sm font-semibold text-gray-900">Pedir más proyectos</span>
+        <div className="flex gap-2 flex-wrap">
+          {CHIPS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              role="radio"
+              aria-checked={extra === n}
+              onClick={() => setExtra(n)}
+              className={`min-h-[44px] sm:min-h-10 min-w-[64px] px-4 rounded-[10px] border text-sm font-semibold transition-colors ${
+                extra === n ? 'border-brand-700 bg-brand-50 text-brand-700' : 'border-gray-300 bg-white text-gray-900 hover:border-gray-400'
+              }`}
+            >
+              +{n}
+            </button>
+          ))}
+        </div>
+        <span className="text-[13px] text-gray-600">Quedarías con {maxProjects + extra} proyectos en total.</span>
+      </div>
       <label className="flex flex-col gap-1.5 text-sm font-semibold text-gray-900">
-        ¿Cuántos proyectos querrías tener en total?
+        Para qué (opcional)
         <input
-          type="number"
-          inputMode="numeric"
-          min={maxProjects + 1}
-          step={1}
-          required
-          value={requestedMax}
-          onChange={(e) => setRequestedMax(e.target.value)}
-          className={FIELD}
-        />
-      </label>
-      <label className="flex flex-col gap-1.5 text-sm font-semibold text-gray-900">
-        Nota (opcional)
-        <textarea
+          type="text"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={1000}
-          rows={3}
-          placeholder="Contanos para qué los necesitás"
-          className={`${FIELD} py-2.5 font-normal`}
+          placeholder="Ej.: lanzamos un loteo en marzo"
+          className={`${fieldClass} font-normal`}
         />
       </label>
-      <div className="flex gap-2 flex-wrap">
-        <button type="submit" disabled={busy || Number(requestedMax) <= maxProjects} className={PRIMARY_BTN}>
+      <div>
+        <button type="submit" disabled={busy} className={btnPrimary}>
           Enviar pedido
-        </button>
-        <button type="button" onClick={() => setOpen(false)} disabled={busy} className={SECONDARY_BTN}>
-          Cancelar
         </button>
       </div>
     </form>

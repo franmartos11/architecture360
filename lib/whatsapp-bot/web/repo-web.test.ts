@@ -203,6 +203,30 @@ describe('registrarAvisoWeb', () => {
     expect(html).not.toContain('por WhatsApp');
   });
 
+  it('un lead descartado con el mismo teléfono vuelve a la bandeja y queda en el historial', async () => {
+    const descartado = { id: 'L9', project_id: 'proj1', phone: '5491122334455', source: 'sitio', status: 'contactado', discarded_at: '2026-11-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' };
+    const f = sbFalso(responder((q) => (q.tabla === 'leads' && q.op === 'select' ? { data: [descartado] } : undefined)));
+    expect(await llamar(f)).toBe('avisado');
+    const upd = f.escrituras().find((q) => q.tabla === 'leads')!;
+    expect(upd.op).toBe('update');
+    expect(upd.valores).toMatchObject({ discarded_at: null });
+    const evento = f.escrituras().find((q) => q.tabla === 'lead_events');
+    expect(evento?.valores).toEqual({ lead_id: 'L9', project_id: 'proj1', user_id: null, kind: 'recuperada', body: 'Volvió a escribir' });
+  });
+
+  it('si el historial falla, el aviso sigue', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const descartado = { id: 'L9', phone: '5491122334455', status: 'nuevo', discarded_at: '2026-11-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' };
+    const f = sbFalso(responder((q) => {
+      if (q.tabla === 'leads' && q.op === 'select') return { data: [descartado] };
+      if (q.tabla === 'lead_events') return { error: { message: 'boom' } };
+      return undefined;
+    }));
+    expect(await llamar(f)).toBe('avisado');
+    expect(f.escrituras().some((q) => q.tabla === 'wa_conversaciones')).toBe(true);
+    spy.mockRestore();
+  });
+
   it('completa un lead existente con el mismo teléfono sin pisar su origen', async () => {
     const existente = { id: 'L9', phone: '5491122334455', source: 'whatsapp_bot', ref: 'perez', wa_conversacion_id: 'c-wa', created_at: '2026-01-01T00:00:00Z', status: 'nuevo' };
     const f = sbFalso(responder((q) => (q.tabla === 'leads' && q.op === 'select' ? { data: [existente] } : undefined)));

@@ -3584,6 +3584,8 @@ create unique index if not exists idx_support_sessions_one_open
 alter table platform_support_sessions enable row level security;
 -- Además de RLS sin políticas, sin permisos para el navegador.
 revoke all on platform_support_sessions from anon, authenticated;
+-- Motivo opcional de la sesión (el admin lo escribe al entrar; la ruta lo sanea a 200).
+alter table platform_support_sessions add column if not exists reason text;
 
 -- ─── Rango en un proyecto (reescrita) ────────────────────────────────
 -- 4 administrador, 2 gestor, 1 editor, 0 nada; solo si la empresa del
@@ -3960,3 +3962,42 @@ drop policy if exists "owner manage saved_themes" on saved_themes;
 create policy "owner manage saved_themes" on saved_themes for all to authenticated
   using ((company_id is not null and company_id = (select my_company_id())) or (company_id is null and owner_id = auth.uid()))
   with check ((company_id is not null and company_id = (select my_company_id())) or (company_id is null and owner_id = auth.uid()));
+
+-- ═══════════════════════════════════════════════════════════════════
+-- Seguimiento de consultas: responsable, próximo paso, descarte e historial
+-- Spec: docs/superpowers/specs/2026-12-10-rediseno-panel-admin-design.md
+--
+-- leads suma responsable (assigned_to), próximo paso con fecha, y
+-- discarded_at (descartar no borra: la consulta sale de los conteos y se
+-- puede recuperar). lead_events es el historial: lo escribe solo el
+-- service role desde las rutas, después de sus propios chequeos de rol;
+-- el equipo (gestor en adelante, rango 2) solo lo lee.
+-- ═══════════════════════════════════════════════════════════════════
+alter table leads add column if not exists assigned_to uuid references auth.users(id) on delete set null;
+alter table leads add column if not exists next_step text;
+alter table leads add column if not exists next_step_at date;
+alter table leads add column if not exists discarded_at timestamptz;
+
+create index if not exists idx_leads_project_next_step on leads(project_id, next_step_at);
+
+alter table wa_visitas add column if not exists assigned_to uuid;
+
+create table if not exists lead_events (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid not null references leads(id) on delete cascade,
+  project_id uuid not null,
+  user_id uuid,
+  kind text not null check (kind in ('nota', 'etapa', 'responsable', 'proximo_paso', 'visita', 'descartada', 'recuperada', 'contacto', 'unidad')),
+  body text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_lead_events_lead on lead_events(lead_id, created_at desc);
+
+alter table lead_events enable row level security;
+revoke all on lead_events from anon, authenticated;
+grant select on lead_events to authenticated;
+
+drop policy if exists "team read lead_events" on lead_events;
+create policy "team read lead_events" on lead_events for select to authenticated
+  using ((select project_role_rank(lead_events.project_id)) >= 2);

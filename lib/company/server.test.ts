@@ -5,6 +5,18 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('@/lib/supabase/auth', () => ({ getRequestUser: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('server-only', () => ({}));
+// Sin contexto de render, cache de React no memoiza: se marca el envoltorio para comprobar que está puesto.
+const cacheCalls = vi.hoisted(() => [] as unknown[]);
+vi.mock('react', async (orig) => {
+  const actual = await orig<typeof import('react')>();
+  return {
+    ...actual,
+    cache: (fn: (...a: never[]) => unknown) => {
+      cacheCalls.push(fn);
+      return Object.assign((...a: never[]) => fn(...a), { __cached: true });
+    },
+  };
+});
 
 import { createClient } from '@/lib/supabase/server';
 import { getRequestUser } from '@/lib/supabase/auth';
@@ -202,6 +214,32 @@ describe('modo soporte', () => {
     expect(working?.company).toEqual({ id: 'c9', name: 'Otra', status: 'blocked', maxProjects: 4, role: 'administrador' });
     expect(working?.support?.id).toBe('s1');
   });
+
+  it('getWorkingCompany: la empresa propia y la sesión de soporte se piden en paralelo', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const own = mockSupabase({ user: ADMIN, results: [row('administrador', 'approved')] });
+    vi.mocked(getRequestUser).mockResolvedValue(ADMIN as never);
+    // La empresa propia queda colgada hasta soltarla.
+    vi.mocked(createClient).mockImplementation(async () => { await gate; return own as never; });
+    const admin = mockSupabase({ results: [{ data: session }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    const pending = getWorkingCompany();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(admin.from).toHaveBeenCalledWith('platform_support_sessions'); // sin esperar a la empresa propia
+    release();
+    const working = await pending;
+    expect(working?.support?.id).toBe('s1');
+    expect(working?.company).toMatchObject({ id: 'c9', role: 'administrador' });
+  });
+
+  it('getWorkingCompany: sin sesión, null sin consultar el soporte', async () => {
+    setup(null);
+    const admin = mockSupabase();
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await getWorkingCompany()).toBeNull();
+    expect(admin.from).not.toHaveBeenCalled();
+  });
 });
 
 describe('requireSalesCompany', () => {
@@ -289,6 +327,7 @@ describe('countUncontactedLeads', () => {
     expect(q.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
     expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
     expect(q.eq).toHaveBeenCalledWith('status', 'nuevo');
+    expect(q.is).toHaveBeenCalledWith('discarded_at', null); // las descartadas no cuentan
   });
 
   it('error de la base: 0', async () => {
@@ -306,5 +345,19 @@ describe('countUncontactedLeads', () => {
     vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: null, error: new Error('boom') }] }) as never);
     expect(await countUncontactedLeads('c1')).toBe(0);
     spy.mockRestore();
+  });
+});
+
+describe('memoización por request', () => {
+  it('envuelve con cache las cuatro lecturas', () => {
+    expect(cacheCalls.length).toBe(4);
+    for (const f of [getMyCompany, getWorkingCompany, companyProjects]) {
+      expect((f as unknown as { __cached?: boolean }).__cached).toBe(true);
+    }
+  });
+
+  it('getSupportSession delega en una función cacheada con (id, email) como clave', () => {
+    // El interior cacheado recibe strings, no el objeto usuario (que cambia de identidad).
+    expect(cacheCalls.some((f) => (f as (...a: unknown[]) => unknown).length === 2)).toBe(true);
   });
 });

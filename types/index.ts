@@ -746,6 +746,8 @@ export interface Lead {
   wa_conversacion_id: string | null;
   /** Lo completa el bot de WhatsApp al avisar (ver lib/whatsapp-bot/calificacion.ts). */
   calificacion?: CalificacionLead | null;
+  /** Descartada desde el panel (sale de la bandeja y de los conteos); null si está activa. */
+  discarded_at?: string | null;
   created_at: string;
 }
 

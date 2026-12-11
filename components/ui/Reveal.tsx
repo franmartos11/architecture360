@@ -9,7 +9,7 @@ interface RevealProps {
   y?: number;
   /** Para anclas de navegación (`#seccion`) — sin esto, quien necesitaba un
    * id terminaba envolviendo el Reveal en un <div id="..."> extra, que
-   * rompe el stretch de un grid padre (ver LandingPortfolio.tsx). */
+   * rompe el stretch de un grid padre. */
   id?: string;
 }
 

@@ -22,9 +22,11 @@ function setup(results: MockResult[]) {
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
   return admin;
 }
-const counts = (all = 0, a = 0, b = 0, c = 0, d = 0): MockResult[] => [{ count: all }, { count: a }, { count: b }, { count: c }, { count: d }];
+// Orden: total, etapas y descartadas.
+const counts = (all = 0, a = 0, b = 0, c = 0, d = 0, desc = 0): MockResult[] => [{ count: all }, { count: a }, { count: b }, { count: c }, { count: d }, { count: desc }];
 const lead = (n: number) => ({
-  id: `l${n}`, project_id: n % 2 ? 'p1' : 'p2', name: `Lead ${n}`, email: null, phone: '1155', unit_name: '3B', source: 'sitio', status: 'nuevo', created_at: '2026-12-09T10:00:00Z',
+  id: `l${n}`, project_id: n % 2 ? 'p1' : 'p2', name: `Lead ${n}`, email: null, phone: '1155', unit_id: 'u1', unit_name: '3B', source: 'sitio', status: 'nuevo', created_at: '2026-12-09T10:00:00Z',
+  assigned_to: 'user-9', next_step: 'Llamar', next_step_at: '2026-12-12',
 });
 
 describe('GET /api/admin/empresa/consultas', () => {
@@ -61,29 +63,162 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       leads: [], truncated: false, projects: [],
-      counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0 },
+      counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
     });
     expect(admin.from).not.toHaveBeenCalled();
   });
 
-  it('feliz: filtra por los proyectos de la empresa, más nuevos primero, pide 301', async () => {
-    const admin = setup([{ data: [lead(1), lead(2)] }, ...counts(2, 1, 1, 0, 0)]);
+  it('feliz: filtra por los proyectos de la empresa, consulta siempre desc, pide 301', async () => {
+    const admin = setup([{ data: [lead(2), lead(1)] }, ...counts(2, 1, 1, 0, 0)]);
     const res = await get();
     expect(res.status).toBe(200);
     const body = await res.json();
     const q = admin.from.mock.results[0].value;
     expect(admin.from).toHaveBeenCalledWith('leads');
     expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
+    expect(q.select).toHaveBeenCalledWith(expect.stringContaining('unit_id'));
     expect(q.order).toHaveBeenCalledWith('created_at', { ascending: false });
     expect(q.limit).toHaveBeenCalledWith(301);
     expect(q.eq).not.toHaveBeenCalled();
     expect(body.truncated).toBe(false);
     expect(body.projects).toEqual([{ id: 'p1', name: 'Torre I' }, { id: 'p2', name: 'Torre II' }]);
     expect(body.leads[0]).toEqual({
-      id: 'l1', projectId: 'p1', projectName: 'Torre I', name: 'Lead 1', email: null, phone: '1155', unitName: '3B', source: 'sitio', status: 'nuevo', createdAt: '2026-12-09T10:00:00Z',
+      id: 'l1', projectId: 'p1', projectName: 'Torre I', name: 'Lead 1', email: null, phone: '1155', unitId: 'u1', unitName: '3B', source: 'sitio', status: 'nuevo', createdAt: '2026-12-09T10:00:00Z',
+      assignedTo: 'user-9', nextStep: 'Llamar', nextStepAt: '2026-12-12', discardedAt: null,
     });
     expect(body.leads[1].projectName).toBe('Torre II');
-    expect(body.counts).toEqual({ all: 2, nuevo: 1, contactado: 1, negociacion: 0, cerrado: 0 });
+    expect(body.counts).toEqual({ all: 2, nuevo: 1, contactado: 1, negociacion: 0, cerrado: 0, descartadas: 0 });
+  });
+
+  it('las descartadas quedan afuera de la lista y de todos los conteos', async () => {
+    const admin = setup([{ data: [] }, ...counts()]);
+    await get();
+    for (let i = 0; i < 6; i++) expect(admin.from.mock.results[i].value.is).toHaveBeenCalledWith('discarded_at', null);
+    // La séptima consulta cuenta las descartadas.
+    expect(admin.from.mock.results[6].value.not).toHaveBeenCalledWith('discarded_at', 'is', null);
+    expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith(expect.stringContaining('next_step_at'));
+    expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith(expect.stringContaining('discarded_at'));
+  });
+
+  it('una descartada trae discardedAt', async () => {
+    setup([{ data: [{ ...lead(1), discarded_at: '2026-12-10T09:00:00Z' }] }, ...counts(0, 0, 0, 0, 0, 1)]);
+    const body = await (await get('?status=descartadas')).json();
+    expect(body.leads[0].discardedAt).toBe('2026-12-10T09:00:00Z');
+  });
+
+  describe('?responsable=', () => {
+    const ANA = '11111111-1111-4111-8111-111111111111';
+
+    it('sin: solo las que no tienen responsable, en la lista y en los conteos', async () => {
+      const admin = setup([{ data: [] }, ...counts()]);
+      expect((await get('?responsable=sin')).status).toBe(200);
+      for (let i = 0; i < 7; i++) expect(admin.from.mock.results[i].value.is).toHaveBeenCalledWith('assigned_to', null);
+      expect(admin.from).not.toHaveBeenCalledWith('company_members');
+    });
+
+    it('un administrador o gestor de la empresa: filtra por esa persona en la lista y los conteos', async () => {
+      const admin = setup([{ data: { user_id: ANA } }, { data: [] }, ...counts()]);
+      expect((await get(`?responsable=${ANA}`)).status).toBe(200);
+      const member = admin.from.mock.results[0].value;
+      expect(admin.from.mock.calls[0][0]).toBe('company_members');
+      expect(member.eq).toHaveBeenCalledWith('company_id', 'c1');
+      expect(member.eq).toHaveBeenCalledWith('user_id', ANA);
+      expect(member.in).toHaveBeenCalledWith('role', ['administrador', 'gestor']);
+      for (let i = 1; i < 8; i++) expect(admin.from.mock.results[i].value.eq).toHaveBeenCalledWith('assigned_to', ANA);
+    });
+
+    it('alguien que no es administrador ni gestor de la empresa: 400 sin listar', async () => {
+      const admin = setup([{ data: null }]);
+      const res = await get(`?responsable=${ANA}`);
+      expect(res.status).toBe(400);
+      expect(admin.from).toHaveBeenCalledTimes(1);
+    });
+
+    it('un id mal formado: 400 sin tocar la base', async () => {
+      const admin = setup([]);
+      expect((await get('?responsable=cualquiera')).status).toBe(400);
+      expect(admin.from).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('?id= (una consulta puntual, para el link directo)', () => {
+    const ID = '22222222-2222-4222-8222-222222222222';
+
+    it('la encuentra aunque esté descartada, acotada a los proyectos de la empresa', async () => {
+      const admin = setup([{ data: { ...lead(1), id: ID, discarded_at: '2026-12-10T09:00:00Z' } }]);
+      const res = await get(`?id=${ID}`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.lead).toMatchObject({ id: ID, projectName: 'Torre I', discardedAt: '2026-12-10T09:00:00Z' });
+      const q = admin.from.mock.results[0].value;
+      expect(q.eq).toHaveBeenCalledWith('id', ID);
+      expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
+      expect(q.is).not.toHaveBeenCalled();
+      expect(q.not).not.toHaveBeenCalled();
+      expect(admin.from).toHaveBeenCalledTimes(1);
+    });
+
+    it('de otra empresa o inexistente: 404', async () => {
+      setup([{ data: null }]);
+      expect((await get(`?id=${ID}`)).status).toBe(404);
+    });
+
+    it('id mal formado: 400', async () => {
+      const admin = setup([]);
+      expect((await get('?id=abc')).status).toBe(400);
+      expect(admin.from).not.toHaveBeenCalled();
+    });
+  });
+
+  it('?status=descartadas lista solo las descartadas, sin filtro de etapa, y cuenta las descartadas', async () => {
+    const admin = setup([{ data: [lead(1)] }, ...counts(5, 2, 1, 1, 1, 3)]);
+    const res = await get('?status=descartadas');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.counts.descartadas).toBe(3);
+    const list = admin.from.mock.results[0].value;
+    expect(list.not).toHaveBeenCalledWith('discarded_at', 'is', null);
+    expect(list.is).not.toHaveBeenCalled();
+    expect(list.eq).not.toHaveBeenCalled();
+    // Los conteos siguen sin las descartadas, menos el de descartadas.
+    expect(admin.from.mock.results[1].value.is).toHaveBeenCalledWith('discarded_at', null);
+    expect(admin.from.mock.results[6].value.not).toHaveBeenCalledWith('discarded_at', 'is', null);
+  });
+
+  it('sin responsable ni próximo paso: null', async () => {
+    setup([{ data: [{ ...lead(1), assigned_to: undefined, next_step: undefined, next_step_at: undefined }] }, ...counts(1, 1)]);
+    const body = await (await get()).json();
+    expect(body.leads[0]).toMatchObject({ assignedTo: null, nextStep: null, nextStepAt: null });
+  });
+
+  it('por defecto devuelve la ventana invertida (la más vieja primero); recientes la deja como viene', async () => {
+    const admin = setup([{ data: [lead(3), lead(2), lead(1)] }, ...counts(3)]);
+    const body = await (await get()).json();
+    expect(body.leads.map((l: { id: string }) => l.id)).toEqual(['l1', 'l2', 'l3']);
+    expect(admin.from.mock.results[0].value.order).toHaveBeenCalledWith('created_at', { ascending: false });
+    vi.mocked(createAdminClient).mockReset();
+    setup([{ data: [lead(3), lead(2), lead(1)] }, ...counts(3)]);
+    const rec = await (await get('?orden=recientes')).json();
+    expect(rec.leads.map((l: { id: string }) => l.id)).toEqual(['l3', 'l2', 'l1']);
+    vi.mocked(createAdminClient).mockReset();
+    setup([{ data: [lead(3), lead(2), lead(1)] }, ...counts(3)]);
+    const bad = await (await get('?orden=cualquiera')).json();
+    expect(bad.leads.map((l: { id: string }) => l.id)).toEqual(['l1', 'l2', 'l3']);
+  });
+
+  it('con más de 300 se quedan las 300 más nuevas, también en el orden por defecto', async () => {
+    // Llegan de la más nueva (0) a la más vieja (300); la 300 se descarta.
+    setup([{ data: Array.from({ length: 301 }, (_, i) => lead(i)) }, ...counts(500)]);
+    const body = await (await get()).json();
+    expect(body.leads).toHaveLength(300);
+    expect(body.leads[0].id).toBe('l299');
+    expect(body.leads[299].id).toBe('l0');
+  });
+
+  it('unitId es null si la consulta no tiene unidad', async () => {
+    setup([{ data: [{ ...lead(1), unit_id: null }] }, ...counts(1, 1)]);
+    const body = await (await get()).json();
+    expect(body.leads[0].unitId).toBeNull();
   });
 
   it('con 301 filas devuelve 300 y truncated', async () => {
@@ -118,17 +253,18 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(admin2.from.mock.results[0].value.or).toHaveBeenCalledWith('name.ilike.%ab\\%%,email.ilike.%ab\\%%,phone.ilike.%ab\\%%');
   });
 
-  it('conteos: un head count por etapa y el total, con proyecto y búsqueda', async () => {
+  it('conteos: un head count por etapa, el total y las descartadas, con proyecto y búsqueda', async () => {
     const admin = setup([{ data: [] }, ...counts()]);
     await get('?project=p1&q=ana');
-    expect(admin.from).toHaveBeenCalledTimes(6);
+    expect(admin.from).toHaveBeenCalledTimes(7);
     const stages = ['nuevo', 'contactado', 'negociacion', 'cerrado'];
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       const c = admin.from.mock.results[i].value;
       expect(c.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
       expect(c.in).toHaveBeenCalledWith('project_id', ['p1']);
       expect(c.or).toHaveBeenCalledWith('name.ilike.%ana%,email.ilike.%ana%,phone.ilike.%ana%');
       if (i === 1) expect(c.eq).not.toHaveBeenCalled();
+      else if (i === 6) expect(c.eq).not.toHaveBeenCalled();
       else expect(c.eq).toHaveBeenCalledWith('status', stages[i - 2]);
     }
   });

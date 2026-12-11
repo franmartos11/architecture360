@@ -1,4 +1,3 @@
-import { FEATURES } from '@/lib/features';
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { CURATED_FONTS } from "@/lib/fonts";
@@ -39,17 +38,15 @@ const SUPABASE_ORIGIN = (() => {
   if (!raw) return null;
   try { return new URL(raw).origin; } catch { return null; }
 })();
-const DEFAULT_TITLE = "Atrium | Portfolio y proyectos para arquitectos";
+const DEFAULT_TITLE = "Atrium | Sitio, recorrido 360° y asistente con IA para desarrolladoras";
 const DEFAULT_DESCRIPTION =
-  FEATURES.social
-    ? "Cargá tus proyectos, armá tu portfolio profesional y conectá con otros arquitectos y estudios. Masterplan interactivo, plantas y recorridos virtuales 360°."
-    : "Cargá tus proyectos, armá tu portfolio profesional y publicá el sitio de cada proyecto. Masterplan interactivo, plantas y recorridos virtuales 360°.";
+  "El sitio de cada proyecto con recorrido 360°, plantas y precios al día, un asistente con IA que contesta por WhatsApp y en la web, y un tablero para que tu equipo siga cada consulta.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
-  keywords: ["arquitectos", "portfolio", "inmobiliaria", "tour virtual", "masterplan"],
+  keywords: ["desarrolladoras", "inmobiliaria", "tour virtual 360", "masterplan", "WhatsApp", "venta en pozo"],
   openGraph: {
     type: 'website',
     locale: 'es_AR',

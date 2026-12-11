@@ -58,7 +58,7 @@ export function planearLeadWeb(
   ahora: Date,
 ):
   | { tipo: 'insert'; fila: Partial<Lead> }
-  | { tipo: 'update'; id: string; cambios: Partial<Lead> } {
+  | { tipo: 'update'; id: string; cambios: Partial<Lead>; recuperada?: true } {
   const phone = normalizarTelefono(d.telefono);
   const email = d.email?.trim() || null;
   const nombre = d.nombre?.trim() || null;
@@ -98,5 +98,10 @@ export function planearLeadWeb(
   const nota = `[Chat web ${fechaAR(ahora)}] ${d.resumen}${porLink}`;
   cambios.message = vacio(existente.message) ? nota : `${existente.message}\n\n${nota}`;
   if (d.calificacion) cambios.calificacion = mezclarCalificacion(existente.calificacion, d.calificacion);
+  // Volvió a escribir una consulta descartada: vuelve a la bandeja (el historial lo anota quien escribe el lead).
+  if (existente.discarded_at) {
+    cambios.discarded_at = null;
+    return { tipo: 'update', id: existente.id, cambios, recuperada: true };
+  }
   return { tipo: 'update', id: existente.id, cambios };
 }

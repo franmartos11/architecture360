@@ -28,6 +28,7 @@ import { downloadCsv } from '@/lib/csv';
 import { filterLeadsByChannel, leadChannelLabel, NO_CHANNEL, type Channel } from '@/lib/analytics/channels';
 import { Card, btnSecondary } from '@/components/admin/panel-ui';
 import { Avatar, ChipFiltro, Cifra, Contador, Etiqueta, PillInteres, hace } from './leads-ui';
+import { SOURCE_LABELS } from '@/lib/lead-sources';
 
 // Unidades del proyecto, por código — para mostrar "6B · 2 dorm." y la
 // ficha (estado, m², precio) de la unidad por la que preguntó cada lead.
@@ -87,7 +88,8 @@ const FILTROS: { id: Filtro; label: string }[] = [
 
 const METHOD_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', email: 'Email', phone: 'Llamada', telefono: 'Llamada', form: 'Formulario', formulario: 'Formulario', chat: 'Chat' };
 // Orígenes conocidos con su nombre legible (el resto se muestra capitalizado).
-const SOURCE_LABEL: Record<string, string> = { whatsapp_bot: 'Bot de WhatsApp', chat_web: 'Chat del sitio', sitio: 'Sitio', web: 'Sitio' };
+// Acá el bot se distingue del WhatsApp que el comprador escribió a mano (method 'whatsapp').
+const SOURCE_LABEL: Record<string, string> = { ...SOURCE_LABELS, whatsapp_bot: 'Bot de WhatsApp' };
 
 /** Origen en una sola etiqueta corta: "WhatsApp · Bot", "Formulario · Sitio". */
 function origenCorto(lead: Lead): string | null {

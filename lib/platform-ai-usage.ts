@@ -97,3 +97,16 @@ export function summarizeAiUsage(input: {
   for (const c of companies) c.projects.sort((a, b) => b.usd - a.usd || b.responses - a.responses);
   return { totalUsd, responses, unpriced, companies };
 }
+
+/**
+ * Filas de "Por empresa": cada empresa con uso y su parte del gasto (0 a 1; 0 si
+ * el total es 0). `others.count` son las empresas de `companies` sin uso en el mes.
+ */
+export function aiUsageRows(
+  summary: AiUsageSummary,
+  companies: { id: string }[],
+): { rows: (AiUsageCompany & { share: number })[]; others: { count: number } } {
+  const rows = summary.companies.map((c) => ({ ...c, share: summary.totalUsd > 0 ? c.usd / summary.totalUsd : 0 }));
+  const used = new Set(summary.companies.map((c) => c.id));
+  return { rows, others: { count: companies.filter((c) => !used.has(c.id)).length } };
+}

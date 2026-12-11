@@ -139,8 +139,10 @@ export function SkeletonStatStrip({ count = 3, className = '' }: { count?: numbe
  * derecha) y, debajo, lo que se le pase — con el mismo `gap-6` que usan las
  * pantallas reales. Es lo único que se anuncia ("Cargando").
  */
-export function PageSkeleton({ eyebrow = true, actions = 0, className = '', children }: {
+export function PageSkeleton({ eyebrow = true, title = true, actions = 0, className = '', children }: {
   eyebrow?: boolean;
+  /** Barra del título grande (sin ella, solo la línea de abajo: pantallas donde el menú ya dice dónde estás). */
+  title?: boolean;
   /** Cantidad de botones fantasma a la derecha del título. */
   actions?: number;
   className?: string;
@@ -151,7 +153,7 @@ export function PageSkeleton({ eyebrow = true, actions = 0, className = '', chil
       <div aria-hidden="true" className="flex items-end justify-between gap-x-6 gap-y-4 flex-wrap">
         <div className="min-w-0 flex flex-col gap-2.5 flex-[1_1_420px]">
           {eyebrow && <Skeleton className="h-2.5 w-24" />}
-          <Skeleton className="h-[34px] sm:h-[44px] w-[280px] max-w-full rounded-lg" />
+          {title && <Skeleton className="h-[34px] sm:h-[44px] w-[280px] max-w-full rounded-lg" />}
           <Skeleton className="h-3.5 w-[360px] max-w-full" />
         </div>
         {actions > 0 && (

@@ -76,8 +76,24 @@ describe('GET /api/admin/empresa/visitas', () => {
     expect(q.limit).toHaveBeenCalledWith(200);
     expect(await res.json()).toEqual({
       projects: [{ id: 'p1', name: 'Torre I' }, { id: 'p2', name: 'Torre II' }],
-      visits: [{ id: 'v1', projectId: 'p2', projectName: 'Torre II', name: 'Ana', phone: '1155', start: '2026-12-11T13:00:00Z', end: '2026-12-11T13:30:00Z', status: 'agendada', notes: null }],
+      visits: [{ id: 'v1', projectId: 'p2', projectName: 'Torre II', name: 'Ana', phone: '1155', start: '2026-12-11T13:00:00Z', end: '2026-12-11T13:30:00Z', status: 'agendada', notes: null, assignedTo: null, assignedName: null }],
     });
+    // Sin nadie que acompañe no se buscan perfiles.
+    expect(admin.from).toHaveBeenCalledTimes(1);
+  });
+
+  it('quién acompaña: devuelve el id y el nombre del perfil (una sola búsqueda)', async () => {
+    const admin = setup([
+      { data: [{ ...visit, assigned_to: 'u7' }, { ...visit, id: 'v2', assigned_to: 'u8' }, { ...visit, id: 'v3', assigned_to: 'u7' }] },
+      { data: [{ id: 'u7', display_name: 'Ana Gil', handle: 'ana' }, { id: 'u8', display_name: null, handle: 'beto' }] },
+    ]);
+    const body = await (await get()).json();
+    expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith(expect.stringContaining('assigned_to'));
+    expect(admin.from.mock.calls[1][0]).toBe('profiles');
+    expect(admin.from.mock.results[1].value.in).toHaveBeenCalledWith('id', ['u7', 'u8']);
+    expect(body.visits.map((v: { assignedTo: string; assignedName: string }) => [v.assignedTo, v.assignedName])).toEqual([
+      ['u7', 'Ana Gil'], ['u8', 'beto'], ['u7', 'Ana Gil'],
+    ]);
   });
 
   it('pasadas: fin < ahora, inicio en los últimos 60 días, descendente, 200', async () => {
@@ -90,6 +106,36 @@ describe('GET /api/admin/empresa/visitas', () => {
     expect(q.neq).not.toHaveBeenCalled();
     expect(q.order).toHaveBeenCalledWith('inicio', { ascending: false });
     expect(q.limit).toHaveBeenCalledWith(200);
+  });
+
+
+  it('?desde/?hasta: rango inclusivo en hora Argentina, incluye canceladas, ascendente', async () => {
+    const admin = setup([{ data: [visit] }]);
+    const res = await get('?desde=2026-12-07&hasta=2026-12-13');
+    expect(res.status).toBe(200);
+    const q = admin.from.mock.results[0].value;
+    expect(q.gte).toHaveBeenCalledWith('inicio', '2026-12-07T03:00:00.000Z');
+    expect(q.lte).toHaveBeenCalledWith('inicio', '2026-12-14T02:59:59.999Z');
+    expect(q.neq).not.toHaveBeenCalled();
+    expect(q.order).toHaveBeenCalledWith('inicio', { ascending: true });
+  });
+
+  it.each([
+    ['solo desde', '?desde=2026-12-07'],
+    ['solo hasta', '?hasta=2026-12-07'],
+    ['formato malo', '?desde=7/12/2026&hasta=2026-12-13'],
+    ['fecha inexistente', '?desde=2026-02-30&hasta=2026-03-02'],
+    ['desde > hasta', '?desde=2026-12-13&hasta=2026-12-07'],
+    ['más de 42 días', '?desde=2026-12-01&hasta=2027-01-12'],
+  ])('rango inválido (%s): 400 sin consultar', async (_n, qs) => {
+    const admin = setup([]);
+    expect((await get(qs)).status).toBe(400);
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it('rango de exactamente 42 días: 200', async () => {
+    setup([{ data: [] }]);
+    expect((await get('?desde=2026-12-01&hasta=2027-01-11')).status).toBe(200);
   });
 
   it('error de la base: 500', async () => {

@@ -16,8 +16,11 @@ import { GET, PATCH } from './route';
 const company = { id: 'c1', name: 'Acme', status: 'approved' as const, maxProjects: 5, role: 'administrador' as const };
 const user = { id: 'u1', email: 'a@b.c' };
 
+const getUserById = vi.fn();
+
 function setup(results: MockResult[]) {
   const supabase = mockSupabase({ results });
+  (supabase.auth as Record<string, unknown>).admin = { getUserById };
   vi.mocked(createAdminClient).mockReturnValue(supabase as never);
   return supabase;
 }
@@ -28,6 +31,9 @@ describe('GET /api/admin/empresa', () => {
   beforeEach(() => {
     vi.mocked(getMyCompany).mockReset().mockResolvedValue({ user, company } as never);
     vi.mocked(emailsOfUsers).mockReset().mockResolvedValue(new Map([['u1', 'a@b.c'], ['u2', 'x@y.z']]));
+    // Una lectura de Auth por miembro: mail y último ingreso.
+    const emails: Record<string, string> = { u1: 'a@b.c', u2: 'x@y.z' };
+    getUserById.mockReset().mockImplementation(async (id: string) => ({ data: { user: { email: emails[id], last_sign_in_at: null } }, error: null }));
   });
 
   it('sin sesión: 401', async () => {
@@ -53,12 +59,43 @@ describe('GET /api/admin/empresa', () => {
       company: { id: 'c1', name: 'Acme', status: 'approved', maxProjects: 5, projectCount: 3 },
       role: 'administrador',
       members: [
-        { userId: 'u1', email: 'a@b.c', displayName: 'Ana', handle: 'ana', avatarImage: 'a.png', role: 'administrador' },
-        { userId: 'u2', email: 'x@y.z', displayName: null, handle: null, avatarImage: null, role: 'editor' },
+        { userId: 'u1', email: 'a@b.c', displayName: 'Ana', handle: 'ana', avatarImage: 'a.png', role: 'administrador', lastSignInAt: null },
+        { userId: 'u2', email: 'x@y.z', displayName: null, handle: null, avatarImage: null, role: 'editor', lastSignInAt: null },
       ],
       invitations: [{ id: 'i1', email: 'n@m.c', role: 'gestor', createdAt: '2026-12-01' }],
     });
     expect(supabase.from).toHaveBeenCalledTimes(4);
+  });
+
+  const twoMembers = (): MockResult[] => [
+    { data: [{ user_id: 'u1', role: 'administrador' }, { user_id: 'u2', role: 'editor' }] },
+    { data: [] },
+    { count: 0 },
+    { data: [] },
+  ];
+
+  it('último ingreso: viene de Auth por cada miembro', async () => {
+    setup(twoMembers());
+    getUserById.mockImplementation(async (id: string) => ({
+      data: { user: { last_sign_in_at: id === 'u1' ? '2026-12-09T10:00:00Z' : null } },
+      error: null,
+    }));
+    const body = await (await GET()).json();
+    expect(body.members.map((m: { lastSignInAt: string | null }) => m.lastSignInAt)).toEqual(['2026-12-09T10:00:00Z', null]);
+    expect(getUserById).toHaveBeenCalledTimes(2);
+  });
+
+  it('Auth falla (error o rechazo) en un miembro: null para ese y sin 500', async () => {
+    setup(twoMembers());
+    getUserById.mockImplementation(async (id: string) => {
+      if (id === 'u1') throw new Error('boom');
+      return { data: { user: null }, error: { message: 'x' } };
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.members.map((m: { lastSignInAt: string | null }) => m.lastSignInAt)).toEqual([null, null]);
   });
 
   it('no administrador: invitaciones vacías sin consultarlas', async () => {

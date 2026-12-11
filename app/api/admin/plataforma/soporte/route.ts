@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { requirePlatformAdmin, getSupportSession, SUPPORT_HOURS } from '@/lib/company/server';
+import { requirePlatformAdmin, SUPPORT_HOURS } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { isMissingColumn, loadPlatformSoporte } from '@/lib/platform-data';
 import { ACTIVE_PROJECT_COOKIE } from '@/lib/supabase/require-project-access';
 import { readJsonObject, validateJson } from '@/lib/api-validate';
 import { serverError } from '@/lib/api-errors';
@@ -11,7 +12,6 @@ import { serverError } from '@/lib/api-errors';
 // el registro de las sesiones. La base da el acceso (project_role_rank).
 // Spec: docs/superpowers/specs/2026-12-10-modo-soporte-design.md
 
-const LOG_LIMIT = 50;
 const NOT_FOUND = () => NextResponse.json({ error: 'No encontrado' }, { status: 404 });
 
 // Entrar o salir deja de apuntar al proyecto en el que estaba parado.
@@ -28,34 +28,25 @@ function closeOpenSessions(userId: string) {
     .is('ended_at', null);
 }
 
-type CompanyName = { name: string };
-
 export async function GET() {
   const user = await requirePlatformAdmin();
   if (!user) return NOT_FOUND();
 
-  const { data, error } = await createAdminClient()
-    .from('platform_support_sessions')
-    .select('id, company_id, started_at, expires_at, ended_at, company:companies(name)')
-    .order('started_at', { ascending: false })
-    .limit(LOG_LIMIT);
-  if (error) return serverError(error);
-
-  const log = (data ?? []).map((r) => {
-    const company = r.company as CompanyName | CompanyName[] | null;
-    return {
-      id: r.id as string,
-      companyId: r.company_id as string,
-      companyName: (Array.isArray(company) ? company[0]?.name : company?.name) ?? null,
-      startedAt: r.started_at as string,
-      expiresAt: r.expires_at as string,
-      endedAt: (r.ended_at as string | null) ?? null,
-    };
-  });
-  return NextResponse.json({ active: await getSupportSession(user), log });
+  try {
+    return NextResponse.json(await loadPlatformSoporte(user));
+  } catch (err) {
+    return serverError(err);
+  }
 }
 
-const enterSchema = z.object({ companyId: z.uuid('Empresa inválida') });
+const REASON_MAX = 200;
+const enterSchema = z.object({ companyId: z.uuid('Empresa inválida'), reason: z.string().optional() });
+
+// Motivo opcional: sin caracteres de control ni espacios repetidos, hasta 200; vacío → null.
+function cleanReason(v: string | undefined): string | null {
+  const t = (v ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, REASON_MAX).trim();
+  return t || null;
+}
 
 export async function POST(request: Request) {
   const user = await requirePlatformAdmin();
@@ -66,6 +57,7 @@ export async function POST(request: Request) {
   const parsed = validateJson(raw.data, enterSchema);
   if ('error' in parsed) return parsed.error;
   const { companyId } = parsed.data;
+  const reason = cleanReason(parsed.data.reason);
 
   const admin = createAdminClient();
   const { data: company, error: companyError } = await admin.from('companies').select('id, name').eq('id', companyId).maybeSingle();
@@ -77,9 +69,11 @@ export async function POST(request: Request) {
   if (closeError) return serverError(closeError);
 
   const expiresAt = new Date(Date.now() + SUPPORT_HOURS * 60 * 60 * 1000).toISOString();
-  const { error } = await admin
-    .from('platform_support_sessions')
-    .insert({ user_id: user.id, company_id: companyId, expires_at: expiresAt });
+  const base = { user_id: user.id, company_id: companyId, expires_at: expiresAt };
+  const insert = (row: Record<string, unknown>) => admin.from('platform_support_sessions').insert(row);
+  // `reason` solo viaja si hay motivo; si la columna todavía no existe, se entra igual sin él.
+  let { error } = await insert(reason ? { ...base, reason } : base);
+  if (error && reason && isMissingColumn(error)) ({ error } = await insert(base));
   if (error) return serverError(error);
 
   await clearActiveProject();

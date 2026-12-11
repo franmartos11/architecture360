@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCompanyDashboard } from './company-dashboard';
+import { buildCompanyDashboard, buildFunnel, summarizeInventory, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
 
 const projects = [
   { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true },
@@ -41,7 +41,13 @@ describe('buildCompanyDashboard', () => {
       units: { total: 6, available: 1, reserved: 1, sold: 4 },
       soldValue: [{ currency: 'ARS', amount: 9000000 }, { currency: 'USD', amount: 150000 }],
     });
-    expect(d.funnel).toEqual({ nuevo: 1, contactado: 1, negociacion: 1, cerrado: 1 });
+    expect(d.funnel.map((f) => [f.key, f.count, f.pct])).toEqual([
+      ['visitors', 150, 100],
+      ['leads', 5, 3],
+      ['contacted', 3, 2],
+      ['negotiation', 2, 1],
+      ['closed', 1, 1],
+    ]);
     expect(d.projects).toEqual([
       { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true, visitors: 100, leads: 3, uncontacted: 2, upcomingVisits: 0, unitsSold: 2, unitsTotal: 3 },
       { id: 'p2', name: 'Duplex', slug: 'duplex', published: false, visitors: 50, leads: 2, uncontacted: 1, upcomingVisits: 1, unitsSold: 2, unitsTotal: 3 },
@@ -63,4 +69,107 @@ describe('buildCompanyDashboard', () => {
     expect(d.totals.soldValue).toEqual([]);
     expect(d.projects[0]).toMatchObject({ visitors: 0, leads: 0, unitsTotal: 0 });
   });
+});
+
+describe('buildFunnel', () => {
+  it('pct relativo al primer paso, entero', () => {
+    const f = buildFunnel(200, [
+      { status: 'nuevo' },
+      { status: 'contactado' },
+      { status: 'negociacion' },
+    ]);
+    expect(f.map((s) => s.pct)).toEqual([100, 2, 1, 1, 0]);
+    expect(f[2].count).toBe(2); // contactadas incluye negociación y cerradas
+  });
+
+  it('sin visitantes: todos los pct en 0, sin NaN ni Infinity', () => {
+    const f = buildFunnel(0, [{ status: 'nuevo' }]);
+    expect(f.every((s) => s.pct === 0)).toBe(true);
+    expect(f[1].count).toBe(1);
+  });
+
+  it('con 0 consultas', () => {
+    const f = buildFunnel(50, []);
+    expect(f.map((s) => s.pct)).toEqual([100, 0, 0, 0, 0]);
+  });
+});
+
+describe('summarizeInventory', () => {
+  it('cuenta por estado y suma lo vendido por moneda', () => {
+    const s = summarizeInventory([
+      { projectId: 'a', status: 'sold', price: 10, currency: 'USD' },
+      { projectId: 'a', status: 'reserved', price: 5, currency: 'USD' },
+      { projectId: 'a', status: 'available', price: 5, currency: null },
+    ]);
+    expect(s).toEqual({ total: 3, available: 1, reserved: 1, sold: 1, soldValue: [{ currency: 'USD', amount: 10 }] });
+  });
+});
+
+describe('weekBounds', () => {
+  it('jueves: de lunes 00:00 a domingo 23:59:59 hora Argentina', () => {
+    const w = weekBounds(new Date('2026-12-10T15:00:00Z'));
+    expect(w.start).toBe('2026-12-07T03:00:00.000Z');
+    expect(w.end).toBe('2026-12-14T02:59:59.999Z');
+    expect(w.days).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']);
+    expect(w.today).toBe('2026-12-10');
+  });
+
+  it('domingo a la noche en Argentina sigue en la misma semana (ya es lunes en UTC)', () => {
+    const w = weekBounds(new Date('2026-12-14T01:00:00Z')); // domingo 13 22:00 AR
+    expect(w.days[0]).toBe('2026-12-07');
+    expect(w.today).toBe('2026-12-13');
+  });
+
+  it('lunes 00:00 en Argentina abre una semana nueva', () => {
+    const w = weekBounds(new Date('2026-12-14T03:00:00Z'));
+    expect(w.days[0]).toBe('2026-12-14');
+    expect(w.start).toBe('2026-12-14T03:00:00.000Z');
+  });
+});
+
+describe('leadAgeDays', () => {
+  it('días enteros desde la creación', () => {
+    const now = new Date('2026-12-10T12:00:00Z');
+    expect(leadAgeDays('2026-12-09T13:00:00Z', now)).toBe(0);
+    expect(leadAgeDays('2026-12-03T12:00:00Z', now)).toBe(7);
+    expect(leadAgeDays('2026-12-11T12:00:00Z', now)).toBe(0);
+  });
+});
+
+describe('waLink', () => {
+  it('normaliza números argentinos a 549 + área + número', () => {
+    const esperado = 'https://wa.me/5491155551234';
+    expect(waLink('11 5555-1234')).toBe(esperado);
+    expect(waLink('011 15 5555-1234')).toBe(esperado);
+    expect(waLink('+54 9 11 5555-1234')).toBe(esperado);
+    expect(waLink('5491155551234')).toBe(esperado);
+  });
+  it('sin dígitos: null', () => {
+    expect(waLink('')).toBeNull();
+    expect(waLink(null)).toBeNull();
+    expect(waLink('abc')).toBeNull();
+  });
+});
+
+describe('mergeAttention', () => {
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
+  const mk = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}` }));
+
+  it('8 sin responder y 1 vencida: la vencida entra, primero', () => {
+    expect(ids(mergeAttention(mk('o', 1), mk('n', 8), 8))).toEqual(['o0', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6']);
+  });
+  it('muchas vencidas no tapan a las sin responder: cada lista tiene su parte', () => {
+    expect(ids(mergeAttention(mk('o', 10), mk('n', 10), 8))).toEqual(['o0', 'o1', 'o2', 'o3', 'n0', 'n1', 'n2', 'n3']);
+  });
+  it('si una lista no llena su parte, la otra completa', () => {
+    expect(ids(mergeAttention(mk('o', 10), mk('n', 1), 8))).toEqual(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'n0']);
+    expect(ids(mergeAttention([], mk('n', 10), 8))).toHaveLength(8);
+  });
+  it('una consulta en las dos listas aparece una sola vez', () => {
+    expect(ids(mergeAttention([{ id: 'a' }, { id: 'b' }], [{ id: 'a' }, { id: 'c' }], 8))).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('UNANSWERED_ALERT_DAYS', () => {
+  it('la alerta de días sin respuesta es a los 7', () => expect(UNANSWERED_ALERT_DAYS).toBe(7));
 });

@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -25,7 +26,7 @@ interface CompanyRow {
 // Empresa de la sesión actual. Una sola consulta con el cliente de sesión:
 // la RLS deja leer la fila propia de company_members y la de su empresa.
 // null = sin sesión; company null = con sesión pero sin empresa.
-export async function getMyCompany(): Promise<{ user: User; company: MyCompany | null } | null> {
+export const getMyCompany = cache(async (): Promise<{ user: User; company: MyCompany | null } | null> => {
   const user = await getRequestUser();
   if (!user) return null;
 
@@ -52,7 +53,7 @@ export async function getMyCompany(): Promise<{ user: User; company: MyCompany |
       role: row.role,
     },
   };
-}
+});
 
 // Administrador de una empresa aprobada (los gestos de administración: miembros, invitaciones).
 export async function requireCompanyAdmin(): Promise<{ user: User; company: MyCompany } | null> {
@@ -87,12 +88,13 @@ type CompanyEmbed = { name: string; status: CompanyStatus; max_projects: number 
 // Sesión de soporte abierta y sin vencer del admin global, o null. Cualquier
 // error (p. ej. la tabla todavía no existe en la base) cuenta como "sin
 // sesión": el panel sigue andando como siempre.
-export async function getSupportSession(user: Pick<User, 'id' | 'email'> | null): Promise<SupportSession | null> {
-  if (!user || !isPlatformAdminEmail(user.email)) return null;
+// La clave del cache es (id, email): el objeto usuario cambia de identidad entre llamadas.
+const supportSessionFor = cache(async (userId: string, email: string | undefined): Promise<SupportSession | null> => {
+  if (!isPlatformAdminEmail(email)) return null;
   const { data, error } = await createAdminClient()
     .from('platform_support_sessions')
     .select('id, company_id, expires_at, company:companies(name, status, max_projects)')
-    .eq('user_id', user.id)
+    .eq('user_id', userId)
     .is('ended_at', null)
     .gt('expires_at', new Date().toISOString())
     .order('started_at', { ascending: false })
@@ -113,14 +115,21 @@ export async function getSupportSession(user: Pick<User, 'id' | 'email'> | null)
     maxProjects: company.max_projects,
     expiresAt: row.expires_at,
   };
+});
+
+export async function getSupportSession(user: Pick<User, 'id' | 'email'> | null): Promise<SupportSession | null> {
+  if (!user) return null;
+  return supportSessionFor(user.id, user.email);
 }
 
 // La empresa con la que se está trabajando: la de la sesión de soporte (como
 // administrador) si el admin global tiene una abierta, o la propia. null = sin sesión.
-export async function getWorkingCompany(): Promise<{ user: User; company: MyCompany | null; support: SupportSession | null } | null> {
-  const mine = await getMyCompany();
+// Las dos lecturas necesitan solo al usuario (cacheado por request): van en paralelo.
+export const getWorkingCompany = cache(async (): Promise<{ user: User; company: MyCompany | null; support: SupportSession | null } | null> => {
+  const user = await getRequestUser();
+  if (!user) return null;
+  const [mine, support] = await Promise.all([getMyCompany(), getSupportSession(user)]);
   if (!mine) return null;
-  const support = await getSupportSession(mine.user);
   if (!support) return { ...mine, support: null };
   return {
     user: mine.user,
@@ -133,7 +142,7 @@ export async function getWorkingCompany(): Promise<{ user: User; company: MyComp
     },
     support,
   };
-}
+});
 
 // Acceso de administradores y gestores de la empresa de trabajo (Tablero,
 // Consultas, Visitas). En modo soporte vale la empresa de la sesión aunque no
@@ -151,7 +160,7 @@ export async function requireSalesCompany(): Promise<
 }
 
 // Proyectos de una empresa (service role), por nombre. Tira el error de la base.
-export async function companyProjects(companyId: string): Promise<{ id: string; name: string; slug: string; published: boolean }[]> {
+export const companyProjects = cache(async (companyId: string): Promise<{ id: string; name: string; slug: string; published: boolean }[]> => {
   const { data, error } = await createAdminClient()
     .from('projects')
     .select('id, name, slug, published')
@@ -164,7 +173,7 @@ export async function companyProjects(companyId: string): Promise<{ id: string; 
     slug: p.slug as string,
     published: p.published !== false,
   }));
-}
+});
 
 // Consultas sin contactar de la empresa (etapa 'nuevo', de cualquier fecha):
 // el mismo número que "Sin contactar" del Tablero. Cualquier error cuenta 0.
@@ -176,7 +185,8 @@ export async function countUncontactedLeads(companyId: string): Promise<number> 
       .from('leads')
       .select('id', { count: 'exact', head: true })
       .in('project_id', projects.map((p) => p.id))
-      .eq('status', 'nuevo');
+      .eq('status', 'nuevo')
+      .is('discarded_at', null);
     if (error) throw error;
     return count ?? 0;
   } catch (error) {

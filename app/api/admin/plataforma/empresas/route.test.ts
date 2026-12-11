@@ -90,6 +90,8 @@ describe('GET /api/admin/plataforma/empresas', () => {
         { data: null, error: { message: 'boom' } },
         { data: [] },
         { data: [] },
+        // Todo lo que depende solo de las empresas sale junto: también se piden estas.
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, // members, invitaciones, pedidos de cupo, notas
       ],
     });
     vi.mocked(createAdminClient).mockReturnValue(supabase as never);

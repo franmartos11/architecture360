@@ -30,7 +30,7 @@ export default async function SocialLayout({ children }: { children: React.React
   const shell = (
     <div className="min-h-screen bg-trevo-light">
       <AppShell userEmail={user?.email ?? null} profileHandle={profileHandle} avatarImage={avatarImage} companyName={null} isPlatformAdmin={false} />
-      <div className="pb-14 sm:pb-0">{children}</div>
+      {children}
     </div>
   );
   // "En línea" es de los mensajes: con la red social apagada no se abre el canal.

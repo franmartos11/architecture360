@@ -14,6 +14,7 @@ import {
   emailNuevoLead,
   encolar,
   fechaBuenosAires,
+  anotarRecuperada,
   revisar,
   vistaPrevia,
 } from '../repo';
@@ -232,6 +233,7 @@ export async function registrarAvisoWeb(
     const { error: e2 } = await sb.from('leads').update(plan.cambios).eq('id', plan.id);
     revisar('registrarAvisoWeb: update leads', e2);
     leadId = plan.id;
+    if (plan.recuperada) await anotarRecuperada(sb, plan.id, bot.project_id);
   }
 
   const vendedor = bot.vendedor_whatsapp?.trim() ? normalizarTelefono(bot.vendedor_whatsapp) : null;

@@ -1085,6 +1085,22 @@ export async function candidatosPorTelefono(sb: SupabaseClient, projectId: strin
   return (data ?? []) as unknown as Lead[];
 }
 
+/**
+ * Una consulta descartada volvió a escribir (bot o chat del sitio) y el lead
+ * volvió a la bandeja: queda anotado en su historial. Si no se puede escribir,
+ * se avisa en el log y el flujo del bot sigue.
+ */
+export async function anotarRecuperada(sb: SupabaseClient, leadId: string, projectId: string): Promise<void> {
+  try {
+    const { error } = await sb
+      .from('lead_events')
+      .insert({ lead_id: leadId, project_id: projectId, user_id: null, kind: 'recuperada', body: 'Volvió a escribir' });
+    if (error) console.error('[wa repo] no se pudo anotar la recuperación en lead_events:', error.message);
+  } catch (err) {
+    console.error('[wa repo] no se pudo anotar la recuperación en lead_events:', err instanceof Error ? err.message : 'error desconocido');
+  }
+}
+
 export async function registrarAviso(
   sb: SupabaseClient,
   conv: WaConversacion,
@@ -1129,6 +1145,7 @@ export async function registrarAviso(
     const { error: e3 } = await sb.from('leads').update(plan.cambios).eq('id', plan.id);
     revisar('registrarAviso: update leads', e3);
     leadId = plan.id;
+    if (plan.recuperada) await anotarRecuperada(sb, plan.id, bot.project_id);
   }
 
   // El aviso se encola ANTES de marcar avisado_at: si encolar falla, la IA
