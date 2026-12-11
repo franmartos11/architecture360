@@ -168,4 +168,56 @@ describe('GET /api/admin/leads', () => {
       expect(JSON.stringify(await res.json())).not.toContain('relation');
     });
   });
+
+  describe('lista acotada', () => {
+    const ID = '22222222-2222-4222-8222-222222222222';
+    function setup(results: NonNullable<Parameters<typeof mockSupabase>[0]>['results']) {
+      vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+      const supabase = mockSupabase({ results });
+      vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+      return supabase;
+    }
+
+    it('sin parámetros: las 50 más recientes, sin las descartadas', async () => {
+      const supabase = setup([{ data: [] }]);
+      await GET(get('http://localhost/api/admin/leads'));
+      const q = supabase.from.mock.results[0].value;
+      expect(q.is).toHaveBeenCalledWith('discarded_at', null);
+      expect(q.order).toHaveBeenCalledWith('created_at', { ascending: false });
+      expect(q.limit).toHaveBeenCalledWith(50);
+    });
+
+    it('?limit= respeta lo pedido hasta 200; uno inválido vuelve a 50', async () => {
+      for (const [qs, n] of [['5', 5], ['5000', 200], ['abc', 50], ['-3', 50]] as const) {
+        const supabase = setup([{ data: [] }]);
+        await GET(get(`http://localhost/api/admin/leads?limit=${qs}`));
+        expect(supabase.from.mock.results[0].value.limit).toHaveBeenCalledWith(n);
+      }
+    });
+
+    it('?id= trae ese lead del proyecto; mal formado 400, de otro proyecto 404', async () => {
+      let supabase = setup([{ data: { id: ID } }]);
+      const ok = await GET(get(`http://localhost/api/admin/leads?id=${ID}`));
+      expect(await ok.json()).toEqual({ lead: { id: ID } });
+      expect(supabase.from.mock.results[0].value.eq).toHaveBeenCalledWith('project_id', 'project-1');
+      supabase = setup([]);
+      expect((await GET(get('http://localhost/api/admin/leads?id=nope'))).status).toBe(400);
+      expect(supabase.from).not.toHaveBeenCalled();
+      setup([{ data: null }]);
+      expect((await GET(get(`http://localhost/api/admin/leads?id=${ID}`))).status).toBe(404);
+    });
+
+    it('?con_charla=1: los que tienen charla anotada más los que una charla apunta, sin repetir', async () => {
+      const supabase = setup([
+        { data: [{ id: 'l1', wa_conversacion_id: 'c1' }] },
+        { data: [{ lead_id: 'l1' }, { lead_id: 'l2' }, { lead_id: 'l2' }] },
+        { data: [{ id: 'l2', wa_conversacion_id: null }] },
+      ]);
+      const res = await GET(get('http://localhost/api/admin/leads?con_charla=1'));
+      expect((await res.json()).map((l: { id: string }) => l.id)).toEqual(['l1', 'l2']);
+      expect(supabase.from.mock.results[0].value.not).toHaveBeenCalledWith('wa_conversacion_id', 'is', null);
+      expect(supabase.from).toHaveBeenNthCalledWith(2, 'wa_conversaciones');
+      expect(supabase.from.mock.results[2].value.in).toHaveBeenCalledWith('id', ['l2']);
+    });
+  });
 });

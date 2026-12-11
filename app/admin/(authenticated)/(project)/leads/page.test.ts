@@ -26,6 +26,15 @@ const leads = [
   { id: 'l2', project_id: 'p1', unit_id: null, unit_name: null, name: 'Beto', email: 'b@x.com', phone: null, method: 'email', message: null, source: 'form', status: 'nuevo', wa_conversacion_id: null, created_at: new Date().toISOString() },
 ];
 
+// Lo que devuelve /api/admin/leads/tablero: los dos en "nuevo".
+const vacia = { leads: [], nextCursor: null, total: 0 };
+const tablero = {
+  columns: { nuevo: { leads, nextCursor: null, total: 2 }, contactado: vacia, negociacion: vacia, cerrado: vacia },
+  chips: { todos: 2, sin: 2, calientes: 0, '7d': 2 },
+  stats: { total: 2, sinContactar: 2, masVieja: leads[0].created_at, calientes: 0, conChat: 1 },
+  refs: [],
+};
+
 function montar(role: ProjectRole) {
   return render(ProjectRoleProvider({ role, children: createElement(AdminLeads) }));
 }
@@ -35,7 +44,7 @@ beforeEach(() => {
   busqueda.valor = '';
   vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
     ok: true,
-    json: async () => (url.startsWith('/api/admin/leads') ? leads : []),
+    json: async () => (url.startsWith('/api/admin/leads/tablero') ? tablero : url.startsWith('/api/admin/leads') ? leads : []),
   })));
 });
 afterEach(() => {

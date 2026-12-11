@@ -68,7 +68,8 @@ export default function AdminDashboard() {
     Promise.all([
       fetch(withActiveProject('/api/admin/units', activeProjectId)).then(res => { if (!res.ok) throw new Error(String(res.status)); return res.json(); }),
       canSeeLeads
-        ? fetch(withActiveProject('/api/admin/leads', activeProjectId)).then(res => { if (!res.ok) throw new Error(String(res.status)); return res.json(); })
+        // Solo se muestran los 5 últimos (del período elegido): no hace falta la lista entera.
+        ? fetch(withActiveProject('/api/admin/leads?limit=5', activeProjectId)).then(res => { if (!res.ok) throw new Error(String(res.status)); return res.json(); })
         : Promise.resolve([]),
       fetch(withActiveProject('/api/admin/project', activeProjectId)).then(res => { if (!res.ok) throw new Error(String(res.status)); return res.json(); }),
     ]).then(([unitsData, leadsData, projectData]) => {

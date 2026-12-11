@@ -296,14 +296,14 @@ export default function Conversaciones({ conversacionId }: { conversacionId: str
     };
   }, [activeProjectId, conversacionId, cargarDetalle, marcarLeido]);
 
-  // Leads del proyecto (para la tarjeta de cada conversación y el panel
-  // derecho): extra, si fallan el chat anda igual. La lista entera se pide al
+  // Leads del proyecto que salieron de una charla (para la tarjeta de cada
+  // conversación y el panel derecho): extra, si fallan el chat anda igual. La lista entera se pide al
   // cambiar de proyecto y de nuevo solo si aparece una conversación con un
   // lead que no está cargado (el bot acaba de crearlo), no en cada chat abierto.
   const faltaLead = lista.some(c => c.lead_id && !leads.some(l => l.id === c.lead_id));
   useEffect(() => {
     let vivo = true;
-    fetch(withActiveProject('/api/admin/leads', activeProjectId))
+    fetch(withActiveProject('/api/admin/leads?con_charla=1', activeProjectId))
       .then(r => (r.ok ? r.json() : null))
       .then((d: Lead[] | null) => { if (vivo && Array.isArray(d)) setLeads(d); })
       .catch(() => {});

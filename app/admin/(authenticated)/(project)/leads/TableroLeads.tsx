@@ -23,9 +23,8 @@ import { hasRole } from '@/lib/project-roles';
 import type { Lead } from '@/types';
 import type { WaVisita } from '@/types/whatsapp-bot';
 import { textoTurno } from '@/lib/whatsapp-bot/visitas';
-import { TEMPERATURA_LABEL, filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
-import { downloadCsv } from '@/lib/csv';
-import { filterLeadsByChannel, leadChannelLabel, NO_CHANNEL, type Channel } from '@/lib/analytics/channels';
+import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
+import { leadChannelLabel, NO_CHANNEL, type Channel } from '@/lib/analytics/channels';
 import { Card, btnSecondary } from '@/components/admin/panel-ui';
 import { Avatar, ChipFiltro, Cifra, Contador, Etiqueta, PillInteres, hace } from './leads-ui';
 import { SOURCE_LABELS } from '@/lib/lead-sources';
@@ -104,10 +103,6 @@ const haceFrase = (iso: string) => (hace(iso) === 'ayer' ? 'ayer' : `hace ${hace
 
 const estadoDe = (l: Lead) => l.status || 'nuevo';
 
-function daysSince(dateStr: string) {
-  return Math.floor((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24));
-}
-
 function leadTags(lead: Lead): string[] {
   const tags: string[] = [];
   if (lead.method) tags.push(METHOD_LABEL[lead.method.toLowerCase()] ?? lead.method);
@@ -125,16 +120,6 @@ const ProximasContext = createContext<(lead: Lead) => ProximaVisita | null>(() =
 function textoVisita(v: WaVisita): string {
   const [dia, fecha, hora] = textoTurno(new Date(v.inicio)).split(' ');
   return `${dia} ${fecha} · ${hora}`;
-}
-
-function filtrar(leads: Lead[], filtro: Filtro, q: string): Lead[] {
-  return leads.filter(l => {
-    if (q && !`${l.name ?? ''} ${l.unit_name ?? ''} ${l.phone ?? ''} ${l.email ?? ''}`.toLowerCase().includes(q)) return false;
-    if (filtro === 'sin') return estadoDe(l) === 'nuevo';
-    if (filtro === 'calientes') return l.calificacion?.temperatura === 'caliente';
-    if (filtro === '7d') return daysSince(l.created_at) <= 7;
-    return true;
-  });
 }
 
 /** Cuerpo de la tarjeta: nombre, unidad y etiquetas. Es la parte que se arrastra. */
@@ -274,6 +259,19 @@ function TarjetaMovil({ lead, onAbrir, onVerChat, onContactado }: { lead: Lead; 
   );
 }
 
+// Lo que devuelve /api/admin/leads/tablero (lib/leads-tablero.ts).
+type Estado = (typeof COLUMNS)[number]['id'];
+interface Columna { leads: Lead[]; nextCursor: string | null; total: number }
+interface Tablero {
+  columns: Record<Estado, Columna>;
+  chips: Record<Filtro, number>;
+  stats: { total: number; sinContactar: number; masVieja: string | null; calientes: number; conChat: number };
+  refs: string[];
+}
+
+// Ordenadas de la más nueva a la más vieja, como las trae la API.
+const porFecha = (a: Lead, b: Lead) => (a.created_at === b.created_at ? b.id.localeCompare(a.id) : b.created_at.localeCompare(a.created_at));
+
 export default function TableroLeads() {
   const activeProjectId = useActiveProjectId();
   // Leads es de gestor para arriba (la API responde 401 por debajo). La guarda
@@ -282,13 +280,20 @@ export default function TableroLeads() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const canSeeLeads = hasRole(useProjectRole(), 'gestor');
-  const [leads, setLeads] = useState<Lead[]>([]);
+  // El tablero viene armado del servidor: 50 por columna (más con "Cargar más"),
+  // y los números contados en la base. Antes se bajaba la lista entera.
+  const [tablero, setTablero] = useState<Tablero | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [cargandoMas, setCargandoMas] = useState<Estado | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('todos');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get('lead'));
+  // El del link ?lead= cuando no está entre los cargados (más viejo, o descartado).
+  const [suelto, setSuelto] = useState<Lead | null>(null);
   const [query, setQuery] = useState('');
+  const [q, setQ] = useState(''); // el buscador, con la espera de 300 ms
   const [unitsByCode, setUnitsByCode] = useState<Map<string, UnitInfo>>(() => new Map());
   const [visitas, setVisitas] = useState<WaVisita[]>([]);
   const [canales, setCanales] = useState<Channel[]>([]);
@@ -325,35 +330,84 @@ export default function TableroLeads() {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
   );
 
-  const fetchLeads = () => {
-    startTransition(() => {
-      setLoading(true);
-      setError(false);
-    });
-    fetch(withActiveProject('/api/admin/leads', activeProjectId))
-      .then(res => {
-        if (!res.ok) throw new Error('Request failed');
-        return res.json();
-      })
-      .then(data => {
-        setLeads(data);
-        setLoading(false);
-      })
-      .catch(error => {
-        console.error(error);
-        setError(true);
-        setLoading(false);
-      });
-  };
+  useEffect(() => {
+    const t = setTimeout(() => setQ(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  // Lo que se le pide a la API para los filtros de ahora.
+  const filtros = useMemo(() => {
+    const p = new URLSearchParams();
+    if (filtro !== 'todos') p.set('filtro', filtro);
+    if (q) p.set('q', q);
+    if (canal) p.set('canal', canal);
+    return p.toString();
+  }, [filtro, q, canal]);
+  const urlTablero = (extra = '') => withActiveProject(`/api/admin/leads/tablero${filtros || extra ? `?${[filtros, extra].filter(Boolean).join('&')}` : ''}`, activeProjectId);
+  const filtrosRef = useRef(filtros);
+  useEffect(() => { filtrosRef.current = filtros; }, [filtros]);
 
   useEffect(() => {
     if (!canSeeLeads) {
       router.replace('/admin');
       return;
     }
-    fetchLeads();
+    let vivo = true;
+    startTransition(() => {
+      setLoading(true);
+      setError(false);
+    });
+    fetch(urlTablero())
+      .then(res => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      })
+      .then((data: Tablero) => { if (vivo) setTablero(data); })
+      .catch(err => {
+        console.error(err);
+        if (vivo) setError(true);
+      })
+      .finally(() => { if (vivo) setLoading(false); });
+    return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProjectId, canSeeLeads]);
+  }, [activeProjectId, canSeeLeads, filtros, reload]);
+
+  const cargarMas = async (estado: Estado) => {
+    const cursor = tablero?.columns[estado].nextCursor;
+    if (!cursor || cargandoMas) return;
+    const pedidos = filtros;
+    setCargandoMas(estado);
+    try {
+      const res = await fetch(urlTablero(`status=${estado}&cursor=${encodeURIComponent(cursor)}`));
+      if (!res.ok) throw new Error(String(res.status));
+      const page: { leads: Lead[]; nextCursor: string | null } = await res.json();
+      if (filtrosRef.current !== pedidos) return; // cambió el filtro mientras tanto
+      setTablero(t => {
+        if (!t) return t;
+        const col = t.columns[estado];
+        const ya = new Set(col.leads.map(l => l.id));
+        return { ...t, columns: { ...t.columns, [estado]: { ...col, nextCursor: page.nextCursor, leads: [...col.leads, ...page.leads.filter(l => !ya.has(l.id))] } } };
+      });
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setCargandoMas(null);
+    }
+  };
+
+  const cargados = useMemo(() => (tablero ? COLUMNS.flatMap(c => tablero.columns[c.id].leads) : []), [tablero]);
+
+  // ?lead= de un lead que no está cargado: se busca solo ese.
+  const faltaSeleccionado = !!selectedId && !!tablero && !cargados.some(l => l.id === selectedId) && suelto?.id !== selectedId;
+  useEffect(() => {
+    if (!faltaSeleccionado || !selectedId) return;
+    let vivo = true;
+    fetch(withActiveProject(`/api/admin/leads?id=${encodeURIComponent(selectedId)}`, activeProjectId))
+      .then(res => (res.ok ? res.json() : null))
+      .then((d: { lead?: Lead } | null) => { if (vivo && d?.lead) setSuelto(d.lead); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [faltaSeleccionado, selectedId, activeProjectId]);
 
   // La ficha se cierra con Escape.
   useEffect(() => {
@@ -381,16 +435,45 @@ export default function TableroLeads() {
     window.open(`https://wa.me/${lead.phone.replace(/[^0-9]/g, '')}?text=${text}`, '_blank');
   };
 
+  // Mueve el lead de columna en lo cargado y corrige los números.
+  const mover = (t: Tablero, lead: Lead, to: string): Tablero => {
+    const from = estadoDe(lead) as Estado;
+    if (from === to || !(to in t.columns)) return t;
+    const moved = { ...lead, status: to };
+    const columns = { ...t.columns };
+    columns[from] = { ...columns[from], total: Math.max(0, columns[from].total - 1), leads: columns[from].leads.filter(l => l.id !== lead.id) };
+    // Con "Sin contactar" elegido, el que sale de Nuevos ya no se ve.
+    if (filtro !== 'sin') {
+      const dest = columns[to as Estado];
+      columns[to as Estado] = { ...dest, total: dest.total + 1, leads: [...dest.leads.filter(l => l.id !== lead.id), moved].sort(porFecha) };
+    }
+    const delta = (to === 'nuevo' ? 1 : 0) - (from === 'nuevo' ? 1 : 0);
+    return {
+      ...t,
+      columns,
+      chips: { ...t.chips, sin: Math.max(0, t.chips.sin + delta) },
+      stats: { ...t.stats, sinContactar: Math.max(0, t.stats.sinContactar + delta) },
+    };
+  };
+
   const updateLeadStatus = async (id: string, status: string) => {
+    const lead = cargados.find(l => l.id === id) ?? (suelto?.id === id ? suelto : null);
+    if (!lead) return;
+    const antes = tablero;
+    setTablero(t => (t && cargados.some(l => l.id === id) ? mover(t, lead, status) : t));
+    if (suelto?.id === id) setSuelto({ ...suelto, status });
     try {
-      await fetch(`/api/admin/leads/${id}`, {
+      const res = await fetch(`/api/admin/leads/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      setLeads(prev => prev.map(l => l.id === id ? { ...l, status } : l));
+      if (!res.ok) throw new Error(String(res.status));
     } catch (error) {
       console.error(error);
+      // Vuelve como estaba.
+      setTablero(antes);
+      if (suelto?.id === id) setSuelto(suelto);
     }
   };
 
@@ -411,7 +494,7 @@ export default function TableroLeads() {
     const { active, over } = event;
     setActiveId(null);
     if (!over) return;
-    const lead = leads.find(l => l.id === active.id);
+    const lead = cargados.find(l => l.id === active.id);
     if (!lead) return;
     const newStatus = String(over.id);
     if (estadoDe(lead) !== newStatus) {
@@ -420,44 +503,45 @@ export default function TableroLeads() {
   };
 
   if (!canSeeLeads) return null;
-  if (loading) return <LoadingSpinner text="Cargando leads..." tone="light" />;
-  if (error) return <ErrorState message="No se pudieron cargar los leads." onRetry={fetchLeads} />;
+  if (!tablero) return loading
+    ? <LoadingSpinner text="Cargando leads..." tone="light" />
+    : <ErrorState message="No se pudieron cargar los leads." onRetry={() => setReload(r => r + 1)} />;
 
-  const q = query.trim().toLowerCase();
-  const leadsDelCanal = filterLeadsByChannel(leads, canal);
-  const visibleLeads = filtrar(leadsDelCanal, filtro, q);
+  const { stats, chips } = tablero;
   // Opciones del filtro: canales registrados + refs que llegaron sin registrar.
-  const refsSueltos = [...new Set(leads.map(l => l.ref).filter((r): r is string => !!r && !canales.some(c => c.slug === r)))];
+  const refsSueltos = tablero.refs.filter(r => !canales.some(c => c.slug === r));
   const hayCanales = canales.length > 0 || refsSueltos.length > 0;
-  const sinContactar = leads.filter(l => estadoDe(l) === 'nuevo');
-  const masVieja = sinContactar.reduce<string | null>((min, l) => (!min || l.created_at < min ? l.created_at : min), null);
-  const calientes = leads.filter(l => l.calificacion?.temperatura === 'caliente').length;
   const proximasVisitas = visitas.filter(v => v.estado !== 'cancelada' && new Date(v.fin).getTime() >= ahora);
-  const conChat = leads.filter(l => l.wa_conversacion_id).length;
+  const hayResultados = COLUMNS.some(c => tablero.columns[c.id].total > 0);
 
-  const activeLead = activeId ? leads.find(l => l.id === activeId) : null;
-  const selected = selectedId ? leads.find(l => l.id === selectedId) ?? null : null;
-  const sorted = [...visibleLeads].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-
-  const exportCsv = () => {
-    downloadCsv('leads.csv', [
-      ['Nombre', 'Email', 'Teléfono', 'Unidad', 'Medio', 'Origen', 'Canal', 'Estado', 'Interés', 'Mensaje', 'Fecha'],
-      ...leads.map(l => [l.name ?? '', l.email ?? '', l.phone ?? '', l.unit_name ?? '', l.method ?? '', l.source ?? '', leadChannelLabel(l.ref, canales) ?? '', COLUMNS.find(c => c.id === estadoDe(l))?.label ?? l.status, l.calificacion ? TEMPERATURA_LABEL[l.calificacion.temperatura] : '', l.message ?? '', new Date(l.created_at).toLocaleString('es-AR')]),
-    ]);
-  };
+  const activeLead = activeId ? cargados.find(l => l.id === activeId) : null;
+  const selected = selectedId ? cargados.find(l => l.id === selectedId) ?? (suelto?.id === selectedId ? suelto : null) : null;
 
   const diasVisitas = [...new Set(proximasVisitas.slice().sort((a, b) => a.inicio.localeCompare(b.inicio)).map(v => textoTurno(new Date(v.inicio)).split(' ').slice(0, 2).join(' ')))];
+
+  // "Cargar más" de una columna: cuántas faltan.
+  const masDe = (estado: Estado, clase = '') => {
+    const col = tablero.columns[estado];
+    if (!col.nextCursor) return null;
+    const faltan = Math.max(0, col.total - col.leads.length);
+    return (
+      <button type="button" disabled={cargandoMas !== null} onClick={() => cargarMas(estado)}
+        className={`min-h-[44px] rounded-xl border border-dashed border-gray-300 text-[13px] font-semibold text-gray-700 hover:border-gray-400 disabled:opacity-60 ${clase}`}>
+        {cargandoMas === estado ? 'Cargando…' : `Cargar más (${faltan.toLocaleString('es-AR')})`}
+      </button>
+    );
+  };
 
   return (
     <UnitsContext.Provider value={unitsByCode}>
     <CanalesContext.Provider value={canales}>
     <ProximasContext.Provider value={proximaDe}>
     <div className="flex flex-col gap-6">
-      {leads.length > 0 && (
+      {stats.total > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Cifra label="Consultas" valor={leads.length} detalle={conChat > 0 ? `${conChat} por WhatsApp` : 'Del sitio'} />
-          <Cifra tono="brand" label="Sin contactar" valor={sinContactar.length} detalle={masVieja ? `La más vieja llegó ${haceFrase(masVieja)}` : 'Al día'} />
-          <Cifra label="Calientes" valor={calientes} detalle="Según el bot" />
+          <Cifra label="Consultas" valor={stats.total} detalle={stats.conChat > 0 ? `${stats.conChat} por WhatsApp` : 'Del sitio'} />
+          <Cifra tono="brand" label="Sin contactar" valor={stats.sinContactar} detalle={stats.masVieja && stats.sinContactar > 0 ? `La más vieja llegó ${haceFrase(stats.masVieja)}` : 'Al día'} />
+          <Cifra label="Calientes" valor={stats.calientes} detalle="Según el bot" />
           <Cifra label="Visitas próximas" valor={proximasVisitas.length} detalle={diasVisitas.length ? diasVisitas.slice(0, 2).join(' y ') : 'Ninguna agendada'} />
         </div>
       )}
@@ -465,17 +549,17 @@ export default function TableroLeads() {
       <div className="flex items-center gap-3 flex-wrap">
         <label className="flex items-center gap-2.5 min-h-[44px] px-3.5 rounded-[10px] border border-gray-300 bg-white w-full sm:w-[300px] focus-within:border-brand-700">
           <Search className="w-4 h-4 shrink-0 text-gray-500" aria-hidden="true" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nombre o unidad" aria-label="Buscar por nombre o unidad"
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nombre, unidad o teléfono" aria-label="Buscar por nombre o unidad"
             className="flex-1 min-w-0 bg-transparent text-[15px] text-gray-900 outline-none placeholder:text-gray-500" />
         </label>
-        {leads.length > 0 && (
+        {stats.total > 0 && (
           <div role="group" aria-label="Filtrar leads" className="flex gap-1.5 overflow-x-auto max-w-full -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
             {FILTROS.map(f => (
-              <ChipFiltro key={f.id} activo={filtro === f.id} onClick={() => setFiltro(f.id)} cantidad={filtrar(leadsDelCanal, f.id, q).length}>{f.label}</ChipFiltro>
+              <ChipFiltro key={f.id} activo={filtro === f.id} onClick={() => setFiltro(f.id)} cantidad={chips[f.id]}>{f.label}</ChipFiltro>
             ))}
           </div>
         )}
-        {leads.length > 0 && hayCanales && (
+        {stats.total > 0 && hayCanales && (
           <select
             aria-label="Filtrar por canal"
             value={canal ?? ''}
@@ -488,38 +572,42 @@ export default function TableroLeads() {
             <option value={NO_CHANNEL}>Sin canal</option>
           </select>
         )}
-        {leads.length > 0 && <button type="button" onClick={exportCsv} className={`${btnSecondary} max-sm:hidden sm:ml-auto`}>Exportar CSV</button>}
+        {/* Todos los leads (no solo los cargados): lo arma el servidor. */}
+        {stats.total > 0 && <a href={withActiveProject('/api/admin/leads/exportar', activeProjectId)} download="leads.csv" className={`${btnSecondary} max-sm:hidden sm:ml-auto`}>Exportar CSV</a>}
       </div>
 
-      {leads.length === 0 ? (
+      {error && <p role="alert" className="m-0 -mt-3 text-sm text-red-700">No se pudieron actualizar los leads. <button type="button" onClick={() => setReload(r => r + 1)} className="font-semibold underline">Reintentar</button></p>}
+
+      {stats.total === 0 ? (
         <Card className="flex flex-col gap-1.5">
           <h2 className="m-0 text-[15px] font-semibold text-gray-900">Todavía no hay leads.</h2>
           <p className="m-0 text-sm text-gray-600">Van a aparecer acá apenas alguien complete el formulario de contacto en el sitio o el bot de WhatsApp avise de un interesado.</p>
         </Card>
       ) : (
-        <>
+        <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           {/* Escritorio: tablero por etapa, con arrastrar y soltar. */}
           <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
             <div className="hidden md:block overflow-x-auto pb-2 -mx-1 px-1">
               <div className="grid gap-3.5 items-start" style={{ gridTemplateColumns: 'repeat(4, minmax(232px, 1fr))', minWidth: 976 }}>
                 {COLUMNS.map((column, ci) => {
-                  const columnLeads = visibleLeads.filter(l => estadoDe(l) === column.id);
+                  const col = tablero.columns[column.id];
                   return (
                     <section key={column.id} aria-label={column.label} className="flex flex-col gap-2.5 rounded-2xl p-3 bg-[#ECE9E3] min-h-[440px]">
                       <div className="flex items-center gap-2 px-1.5 pt-1.5 pb-1">
                         <span className="w-[9px] h-[9px] rounded-full" style={{ background: column.dot }} aria-hidden="true" />
                         <h2 className="m-0 flex-1 text-[15px] font-semibold text-gray-900">{column.label}</h2>
-                        <Contador tono="white">{columnLeads.length}</Contador>
+                        <Contador tono="white">{col.total.toLocaleString('es-AR')}</Contador>
                       </div>
                       <DroppableColumn id={column.id}>
-                        {columnLeads.map(lead => (
+                        {col.leads.map(lead => (
                           <DraggableLeadCard key={lead.id} lead={lead} selected={selected?.id === lead.id} onSelect={() => setSelectedId(lead.id)} onVerChat={handleVerChat} />
                         ))}
-                        {columnLeads.length === 0 && (
+                        {col.leads.length === 0 && (
                           <div className="rounded-xl px-3 py-5 text-center text-[13px] leading-relaxed text-gray-500 border-[1.5px] border-dashed border-gray-300">
                             {ci === 0 ? 'Los leads nuevos entran acá.' : 'Arrastrá una tarjeta hasta acá.'}
                           </div>
                         )}
+                        {masDe(column.id)}
                       </DroppableColumn>
                     </section>
                   );
@@ -537,59 +625,49 @@ export default function TableroLeads() {
             </DragOverlay>
           </DndContext>
 
-          {/* Celular: primero los que esperan respuesta, después el resto. */}
+          {/* Celular: primero los que esperan respuesta, después cada etapa. */}
           <div className="md:hidden flex flex-col gap-6">
-            {(() => {
-              const nuevos = sorted.filter(l => estadoDe(l) === 'nuevo');
-              const resto = sorted.filter(l => estadoDe(l) !== 'nuevo');
-              return (
-                <>
-                  {nuevos.length > 0 && (
-                    <section className="flex flex-col gap-3">
-                      <div className="flex items-baseline gap-2 px-1">
-                        <h2 className="m-0 text-base font-semibold text-gray-900">Sin contactar</h2>
-                        <span className="text-[13px] text-gray-600">{nuevos.length} · respondé primero</span>
-                      </div>
-                      {nuevos.map(l => (
-                        <TarjetaMovil key={l.id} lead={l} onAbrir={() => setSelectedId(l.id)} onVerChat={handleVerChat} onContactado={() => updateLeadStatus(l.id, 'contactado')} />
-                      ))}
-                    </section>
-                  )}
-                  {resto.length > 0 && (
-                    <section className="flex flex-col gap-3">
-                      <div className="flex items-baseline gap-2 px-1">
-                        <h2 className="m-0 text-base font-semibold text-gray-900">En seguimiento</h2>
-                        <span className="text-[13px] text-gray-600">{resto.length}</span>
-                      </div>
-                      <ul className="m-0 p-0 list-none rounded-2xl border border-gray-200 bg-white divide-y divide-gray-100 overflow-hidden">
-                        {resto.map(l => {
-                          const col = COLUMNS.find(c => c.id === estadoDe(l)) ?? COLUMNS[0];
-                          return (
-                            <li key={l.id}>
-                              <button type="button" onClick={() => setSelectedId(l.id)} className="w-full text-left flex items-center gap-3 px-3.5 py-3 min-h-[64px]">
-                                <Avatar nombre={l.name} tono="neutral" size={40} />
-                                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                                  <span className="text-[15px] font-semibold text-gray-900 truncate">{l.name ?? 'Sin nombre'}</span>
-                                  <span className="flex items-center gap-1.5 text-[13px] text-gray-600 truncate">
-                                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: col.dot }} aria-hidden="true" />
-                                    {col.label}{l.unit_name ? ` · ${l.unit_name}` : ''}
-                                  </span>
-                                </span>
-                                <span className="text-xs text-gray-500 shrink-0">{hace(l.created_at)}</span>
-                                <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                  )}
-                  {sorted.length === 0 && <p className="m-0 text-[13px] text-gray-600 px-1">No hay leads que coincidan.</p>}
-                </>
-              );
-            })()}
+            {tablero.columns.nuevo.leads.length > 0 && (
+              <section className="flex flex-col gap-3">
+                <div className="flex items-baseline gap-2 px-1">
+                  <h2 className="m-0 text-base font-semibold text-gray-900">Sin contactar</h2>
+                  <span className="text-[13px] text-gray-600">{tablero.columns.nuevo.total.toLocaleString('es-AR')} · respondé primero</span>
+                </div>
+                {tablero.columns.nuevo.leads.map(l => (
+                  <TarjetaMovil key={l.id} lead={l} onAbrir={() => setSelectedId(l.id)} onVerChat={handleVerChat} onContactado={() => updateLeadStatus(l.id, 'contactado')} />
+                ))}
+                {masDe('nuevo')}
+              </section>
+            )}
+            {COLUMNS.filter(c => c.id !== 'nuevo' && tablero.columns[c.id].leads.length > 0).map(col => (
+              <section key={col.id} className="flex flex-col gap-3">
+                <div className="flex items-baseline gap-2 px-1">
+                  <span className="w-2 h-2 rounded-full shrink-0 self-center" style={{ background: col.dot }} aria-hidden="true" />
+                  <h2 className="m-0 text-base font-semibold text-gray-900">{col.label}</h2>
+                  <span className="text-[13px] text-gray-600">{tablero.columns[col.id].total.toLocaleString('es-AR')}</span>
+                </div>
+                <ul className="m-0 p-0 list-none rounded-2xl border border-gray-200 bg-white divide-y divide-gray-100 overflow-hidden">
+                  {tablero.columns[col.id].leads.map(l => (
+                    <li key={l.id}>
+                      <button type="button" onClick={() => setSelectedId(l.id)} className="w-full text-left flex items-center gap-3 px-3.5 py-3 min-h-[64px]">
+                        <Avatar nombre={l.name} tono="neutral" size={40} />
+                        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                          <span className="text-[15px] font-semibold text-gray-900 truncate">{l.name ?? 'Sin nombre'}</span>
+                          <span className="text-[13px] text-gray-600 truncate">{l.unit_name ?? 'Consulta general'}</span>
+                        </span>
+                        <span className="text-xs text-gray-500 shrink-0">{hace(l.created_at)}</span>
+                        <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {masDe(col.id)}
+              </section>
+            ))}
+            {!hayResultados && <p className="m-0 text-[13px] text-gray-600 px-1">No hay leads que coincidan.</p>}
           </div>
-        </>
+          {!hayResultados && <p className="hidden md:block m-0 mt-3 text-[13px] text-gray-600 px-1">No hay leads que coincidan.</p>}
+        </div>
       )}
 
       {selected && (

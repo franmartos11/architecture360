@@ -7,6 +7,7 @@ import { escapeForOrIlike } from '@/lib/postgrest-search';
 import { CompanyDataError } from '@/lib/company/data-error';
 import { leadChannelLabel } from '@/lib/analytics/channels';
 import { leadUnitName } from '@/lib/lead-display';
+import { afterCursor, leadCursorOf, parseLeadCursor } from '@/lib/lead-cursor';
 import type { CalificacionLead } from '@/types';
 
 /** Consultas por página de la bandeja. */
@@ -96,18 +97,11 @@ async function channelsFor(rows: Record<string, unknown>[]): Promise<Channels> {
   return out;
 }
 
-// El cursor es "<created_at>|<id>" de la última consulta de la página. Va dentro
-// de un filtro .or() de PostgREST: se valida entero antes de usarlo.
-const CURSOR_AT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/;
-export const cursorOf = (l: { createdAt: string; id: string }) => `${l.createdAt}|${l.id}`;
 function parseCursor(c: string): { at: string; id: string } {
-  const i = c.lastIndexOf('|');
-  const at = c.slice(0, i);
-  const id = c.slice(i + 1);
-  if (i < 0 || !CURSOR_AT.test(at) || !isUuid(id)) throw new CompanyDataError('Cursor inválido.', 400);
-  return { at, id };
+  const parsed = parseLeadCursor(c);
+  if (!parsed) throw new CompanyDataError('Cursor inválido.', 400);
+  return parsed;
 }
-
 const emptyCounts = (): ConsultasCounts => ({ all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 });
 
 /**
@@ -196,10 +190,7 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   // Paginado por cursor (fecha + id, por si dos llegan en el mismo instante): una consulta
   // que cambia de etapa o se descarta mientras se pagina no corre a las demás.
   const asc = !recientes;
-  if (cursor) {
-    const [gt, at] = [asc ? 'gt' : 'lt', `"${cursor.at}"`];
-    list = list.or(`created_at.${gt}.${at},and(created_at.eq.${at},id.${gt}.${cursor.id})`);
-  }
+  if (cursor) list = list.or(afterCursor(cursor, asc));
   // Una de más para saber si hay otra página.
   const listPromise = list.order('created_at', { ascending: asc }).order('id', { ascending: asc }).limit(PAGE_SIZE + 1);
 
@@ -226,7 +217,7 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   return {
     leads,
     counts,
-    nextCursor: rows.length > PAGE_SIZE ? cursorOf(leads[leads.length - 1]) : null,
+    nextCursor: rows.length > PAGE_SIZE ? leadCursorOf(page[page.length - 1] as { created_at: string; id: string }) : null,
     projects: projectsOut,
   };
 }
