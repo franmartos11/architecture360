@@ -4,6 +4,8 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/company/server', async (orig) => ({ ...(await orig<typeof import('@/lib/company/server')>()), requireSalesCompany: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
+// El equipo (nombres para el tiempo de respuesta) tiene sus propios tests.
+vi.mock('@/lib/company/equipo-data', () => ({ loadEquipo: vi.fn(async () => ({ members: [] })) }));
 
 import { NextResponse } from 'next/server';
 import { requireSalesCompany } from '@/lib/company/server';
@@ -73,6 +75,7 @@ describe('GET /api/admin/empresa/tablero', () => {
         { data: [{ id: 'v2', project_id: 'p1', nombre: 'Beto', inicio: '2026-12-11T14:00:00Z', estado: 'agendada' }] }, // de la semana
         { count: 2 }, // realizadas
         { data: [{ floors: { buildings: { project_id: 'p1' } }, status: 'sold', price: 100, currency: 'USD' }, { floors: { buildings: { project_id: 'p1' } }, status: 'available', price: 90, currency: 'USD' }] }, // units (join interno)
+        { data: [] }, // cambios de etapa (tiempo de respuesta)
       ],
       [{ data: { visitors: 40 } }],
     );
@@ -133,6 +136,7 @@ describe('GET /api/admin/empresa/tablero', () => {
         { data: [row('vencida', { status: 'contactado', created_at: '2026-12-01T10:00:00Z', next_step: 'Mandar planos', next_step_at: '2026-12-02' })] },
         { count: 23 }, // total
         { data: [] }, { data: [] }, { data: [] }, { count: 0 }, { data: [] },
+        { data: [] }, // cambios de etapa (tiempo de respuesta)
       ],
       [{ data: { visitors: 0 } }],
     );
@@ -166,6 +170,7 @@ describe('GET /api/admin/empresa/tablero', () => {
         { data: [{ id: 'p1', name: 'A', slug: 'a', published: true }, { id: 'p2', name: 'B', slug: 'b', published: true }] },
         { data: [] }, { data: [] }, { data: [] }, { data: [] }, { count: 0 }, { data: [] }, { data: [] }, { data: [] }, { count: 0 },
         { data: [{ floors: { buildings: { project_id: 'p1' } }, status: 'sold', price: 10, currency: 'USD' }, { floors: { buildings: { project_id: 'p2' } }, status: 'available', price: 5, currency: 'USD' }, { floors: { buildings: { project_id: 'p2' } }, status: 'available', price: 5, currency: 'USD' }] }, // units
+        { data: [] }, // cambios de etapa (tiempo de respuesta)
       ],
       [{ data: { visitors: 1 } }, { data: { visitors: 1 } }],
     );

@@ -78,4 +78,31 @@ describe('TableroView', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('tiempo de respuesta: el típico de la empresa y una fila por persona; sin asignar solo con sus pendientes', () => {
+    const H = 3_600_000;
+    const conRespuesta = {
+      ...data('Acme'),
+      respuesta: {
+        respondidas: 3, medianaMs: 3 * H,
+        filas: [
+          { userId: 'u1', name: 'Agustín', respondidas: 2, medianaMs: 2 * H, enElDia: 1, sinResponder: 0 },
+          { userId: null, name: 'Sin asignar', respondidas: 0, medianaMs: null, enElDia: 0, sinResponder: 4 },
+        ],
+      },
+    } as TableroData;
+    render(<TableroView initialData={conRespuesta} />);
+    const card = screen.getByRole('heading', { name: 'Tiempo de respuesta' }).closest('div')!.parentElement!.parentElement!;
+    expect(card.textContent).toContain('Típico de la empresa: 3 h');
+    expect(card.textContent).toContain('Agustín');
+    expect(card.textContent).toContain('2 h');
+    expect(card.textContent).toContain('50 %');
+    expect(card.textContent).toContain('Sin asignar');
+  });
+
+  it('sin el dato (respuesta vieja de la API) no muestra la tarjeta', () => {
+    render(<TableroView initialData={data('Acme')} />);
+    expect(screen.queryByRole('heading', { name: 'Tiempo de respuesta' })).toBeNull();
+  });
 });
+

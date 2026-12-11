@@ -11,6 +11,7 @@ import { sourceLabel } from '@/lib/lead-sources';
 import type { TableroData, TableroRange, TableroVisit } from '@/lib/company/tablero-data';
 import { useStaleReload } from '@/lib/use-stale-reload';
 import { UNANSWERED_ALERT_DAYS, waLink } from '@/lib/company-dashboard';
+import { fmtDuracion } from '@/lib/response-times';
 
 // Tablero de la empresa (administradores y gestores): lo urgente primero, la
 // semana, el inventario, el embudo del visitante a la venta y cada proyecto.
@@ -309,6 +310,47 @@ export default function TableroView({ initialData, initialError = null, initialP
                 })}
               </div>
             </Card>
+
+            {data.respuesta && (
+              <Card padded={false}>
+                <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3 flex-wrap">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <h2 className="m-0 text-[15px] font-semibold text-gray-900">Tiempo de respuesta</h2>
+                    <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · desde que llega hasta que alguien la pasa de Nuevo · sin responder: al día de hoy</p>
+                  </div>
+                  {data.respuesta.medianaMs !== null && (
+                    <p className="m-0 text-[13px] text-gray-600">
+                      Típico de la empresa: <span className="text-sm font-semibold text-gray-900">{fmtDuracion(data.respuesta.medianaMs)}</span>
+                    </p>
+                  )}
+                </div>
+                <div className="sm:px-1">
+                  <ResponsiveTable
+                    rows={data.respuesta.filas}
+                    rowKey={(f) => f.userId ?? 'sin-asignar'}
+                    empty={<p className="m-0 px-5 py-4 text-sm text-gray-600">Todavía no hay consultas respondidas en este período.</p>}
+                    columns={[
+                      { key: 'name', header: 'Persona', cell: (f) => <span className={f.userId ? 'text-gray-900' : 'text-gray-600'}>{f.name}</span> },
+                      { key: 'respondidas', header: 'Respondidas', className: 'tabular-nums', cell: (f) => (f.userId ? fmtInt(f.respondidas) : '—') },
+                      { key: 'mediana', header: 'Tiempo típico', className: 'tabular-nums', cell: (f) => (f.medianaMs !== null ? fmtDuracion(f.medianaMs) : '—') },
+                      { key: 'dia', header: 'En el día', className: 'tabular-nums', cell: (f) => (f.respondidas ? `${Math.round((f.enElDia / f.respondidas) * 100)} %` : '—') },
+                      { key: 'sin', header: 'Sin responder', cell: (f) => <Badge tone={f.sinResponder > 0 ? 'new' : 'neutral'}>{fmtInt(f.sinResponder)}</Badge> },
+                    ]}
+                    card={(f) => (
+                      <div className="rounded-xl border border-gray-200 bg-white p-3.5 flex flex-col gap-2.5">
+                        <span className={`text-sm font-semibold ${f.userId ? 'text-gray-900' : 'text-gray-600'}`}>{f.name}</span>
+                        <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+                          {f.userId && <><dt className="text-gray-600">Respondidas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(f.respondidas)}</dd></>}
+                          {f.medianaMs !== null && <><dt className="text-gray-600">Tiempo típico</dt><dd className="m-0 text-right tabular-nums">{fmtDuracion(f.medianaMs)}</dd></>}
+                          {f.respondidas > 0 && <><dt className="text-gray-600">En el día</dt><dd className="m-0 text-right tabular-nums">{Math.round((f.enElDia / f.respondidas) * 100)} %</dd></>}
+                          <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right"><Badge tone={f.sinResponder > 0 ? 'new' : 'neutral'}>{fmtInt(f.sinResponder)}</Badge></dd>
+                        </dl>
+                      </div>
+                    )}
+                  />
+                </div>
+              </Card>
+            )}
 
             <Card padded={false}>
               <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex flex-col gap-0.5">

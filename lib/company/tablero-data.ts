@@ -9,6 +9,8 @@ import {
 } from '@/lib/company-dashboard';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { leadUnitName } from '@/lib/lead-display';
+import { loadEquipo } from '@/lib/company/equipo-data';
+import { tiemposDeRespuesta, type FilaRespuesta } from '@/lib/response-times';
 
 const LIST = 8;
 const ATTENTION_COLUMNS = 'id, project_id, name, unit_name, source, phone, email, created_at, assigned_to, next_step, next_step_at';
@@ -29,6 +31,8 @@ export interface TableroData extends CompanyDashboardNumbers {
   attentionTotal: number;
   upcoming: TableroVisit[];
   weekVisits: TableroVisit[];
+  /** Tiempo de respuesta por persona en el período (lib/response-times.ts), con su nombre. */
+  respuesta: { filas: (FilaRespuesta & { name: string })[]; respondidas: number; medianaMs: number | null };
 }
 
 interface UnitRow {
@@ -75,6 +79,7 @@ export async function loadTablero(
       attentionTotal: 0,
       upcoming: [],
       weekVisits: [],
+      respuesta: { filas: [], respondidas: 0, medianaMs: null },
     };
   }
 
@@ -100,13 +105,15 @@ export async function loadTablero(
     weekRes,
     visitsDoneRes,
     unitRows,
+    etapaEvents,
+    equipo,
   ] = await Promise.all([
     visitorsPromise,
-    fetchAll<{ project_id: string; status: string | null }>((from, to) =>
-      admin.from('leads').select('project_id, status').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
+    fetchAll<{ id: string; project_id: string; status: string | null; created_at: string }>((from, to) =>
+      admin.from('leads').select('id, project_id, status, created_at').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
     ),
-    fetchAll<{ project_id: string }>((from, to) =>
-      admin.from('leads').select('project_id').in('project_id', ids).is('discarded_at', null).eq('status', 'nuevo').order('created_at').range(from, to),
+    fetchAll<{ project_id: string; assigned_to: string | null }>((from, to) =>
+      admin.from('leads').select('project_id, assigned_to').in('project_id', ids).is('discarded_at', null).eq('status', 'nuevo').order('created_at').range(from, to),
     ),
     // Para hacer: las más viejas sin responder…
     admin
@@ -166,6 +173,11 @@ export async function loadTablero(
         .order('id')
         .range(from, to) as unknown as PromiseLike<{ data: UnitRow[] | null; error: unknown }>,
     ),
+    // Cambios de etapa desde el comienzo del período (los de consultas que llegaron antes se descartan al calcular).
+    fetchAll<{ lead_id: string; user_id: string | null; created_at: string }>((from, to) =>
+      admin.from('lead_events').select('lead_id, user_id, created_at').in('project_id', ids).eq('kind', 'etapa').gte('created_at', since).order('created_at').range(from, to),
+    ),
+    loadEquipo(company),
   ]);
   for (const r of [oldestRes, overdueRes, attentionCountRes, upcomingRes, weekRes, visitsDoneRes]) if (r.error) throw r.error;
 
@@ -185,6 +197,14 @@ export async function loadTablero(
     visitsDone: visitsDoneRes.count ?? 0,
     units,
   });
+
+  // Tiempo de respuesta: de todas las del período, y las sin responder de hoy por responsable.
+  const tiempos = tiemposDeRespuesta(leadsInRange, etapaEvents, uncontacted);
+  const memberName = new Map(equipo.members.map((m) => [m.userId, m.name]));
+  const respuesta = {
+    ...tiempos,
+    filas: tiempos.filas.map((f) => ({ ...f, name: f.userId === null ? 'Sin asignar' : memberName.get(f.userId) ?? 'Alguien que ya no está' })),
+  };
 
   const visitRow = (v: Record<string, unknown>) => ({
     id: v.id as string,
@@ -217,5 +237,6 @@ export async function loadTablero(
     attentionTotal: attentionCountRes.count ?? 0,
     upcoming: (upcomingRes.data ?? []).map(visitRow),
     weekVisits: (weekRes.data ?? []).map(visitRow),
+    respuesta,
   };
 }

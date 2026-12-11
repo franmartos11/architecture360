@@ -4,21 +4,23 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/company/server', () => ({ companyProjects: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
+vi.mock('@/lib/company/equipo-data', () => ({ loadEquipo: vi.fn() }));
 
 import { companyProjects, type MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { mockSupabase, type MockResult } from '@/lib/test-helpers/supabase-mock';
 import { loadTablero } from './tablero-data';
+import { loadEquipo } from '@/lib/company/equipo-data';
 
 const company = { id: 'c1', name: 'Acme', status: 'approved', maxProjects: 8, role: 'administrador' } as MyCompany;
 const P1 = { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true };
 const unit = (project: string, status: string, price: number) => ({ floors: { buildings: { project_id: project } }, status, price, currency: 'USD' });
 
-// leads período, sin contactar, más viejas, vencidas, total, visitas próximas, lista, semana, realizadas, unidades
-const queue = (units: MockResult): MockResult[] => [
-  { data: [{ project_id: 'p1', status: 'nuevo' }] }, { data: [{ project_id: 'p1' }] }, { data: [] }, { data: [] }, { count: 0 },
-  { data: [] }, { data: [] }, { data: [] }, { count: 0 }, units,
+// leads período, sin contactar, más viejas, vencidas, total, visitas próximas, lista, semana, realizadas, unidades, cambios de etapa
+const queue = (units: MockResult, etapas: MockResult = { data: [] }): MockResult[] => [
+  { data: [{ id: 'l1', project_id: 'p1', status: 'nuevo', created_at: '2026-12-10T10:00:00Z' }] }, { data: [{ project_id: 'p1', assigned_to: null }] }, { data: [] }, { data: [] }, { count: 0 },
+  { data: [] }, { data: [] }, { data: [] }, { count: 0 }, units, etapas,
 ];
 
 function setup(results: MockResult[], rpc: MockResult[] = [{ data: { visitors: 10 } }]) {
@@ -32,6 +34,7 @@ function setup(results: MockResult[], rpc: MockResult[] = [{ data: { visitors: 1
 describe('loadTablero', () => {
   beforeEach(() => {
     vi.mocked(companyProjects).mockReset().mockResolvedValue([P1]);
+    vi.mocked(loadEquipo).mockReset().mockResolvedValue({ members: [{ userId: 'u1', name: 'Agustín', role: 'gestor' }] });
   });
 
   it('devuelve la forma del tablero con los números de la empresa', async () => {
@@ -65,6 +68,33 @@ describe('loadTablero', () => {
     setup(queue({ data: [arr('p1', 'sold'), arr('p1', 'available')] }));
     const data = await loadTablero(company, { range: '30', project: null });
     expect(data!.totals.units).toMatchObject({ total: 2, sold: 1, available: 1 });
+  });
+
+  it('tiempo de respuesta: el primer cambio de etapa de cada consulta del período, con el nombre de quien lo hizo', async () => {
+    const leads = { data: [
+      { id: 'l1', project_id: 'p1', status: 'contactado', created_at: '2026-12-10T10:00:00Z' },
+      { id: 'l2', project_id: 'p1', status: 'nuevo', created_at: '2026-12-10T12:00:00Z' },
+    ] };
+    const etapas = { data: [
+      { lead_id: 'l1', user_id: 'u1', created_at: '2026-12-10T12:00:00Z' },
+      { lead_id: 'viejo', user_id: 'u9', created_at: '2026-12-10T12:00:00Z' },
+    ] };
+    const q = queue({ data: [] }, etapas);
+    q[0] = leads;
+    q[1] = { data: [{ project_id: 'p1', assigned_to: 'u9' }] };
+    const { admin } = setup(q);
+    const data = await loadTablero(company, { range: '30', project: null });
+    expect(data!.respuesta).toEqual({
+      respondidas: 1,
+      medianaMs: 2 * 3_600_000,
+      filas: [
+        { userId: 'u1', name: 'Agustín', respondidas: 1, medianaMs: 2 * 3_600_000, enElDia: 1, sinResponder: 0 },
+        { userId: 'u9', name: 'Alguien que ya no está', respondidas: 0, medianaMs: null, enElDia: 0, sinResponder: 1 },
+      ],
+    });
+    const ev = admin.from.mock.results[admin.from.mock.calls.findIndex((c) => c[0] === 'lead_events')].value;
+    expect(ev.eq).toHaveBeenCalledWith('kind', 'etapa');
+    expect(ev.in).toHaveBeenCalledWith('project_id', ['p1']);
   });
 
   it('project de otra empresa: null sin consultar nada más', async () => {
