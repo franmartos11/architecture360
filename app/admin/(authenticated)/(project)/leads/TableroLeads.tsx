@@ -14,6 +14,9 @@ import {
 } from '@dnd-kit/core';
 import { ArrowRight, CalendarDays, Check, ChevronRight, Mail, MessageCircle, Phone, Search, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useToast } from '@/components/ui/ToastProvider';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { notifyLeadsChanged } from '@/lib/leads-events';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import ErrorState from '@/components/ui/ErrorState';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
@@ -77,12 +80,14 @@ const COLUMNS = [
 ] as const;
 
 
-type Filtro = 'todos' | 'sin' | 'calientes' | '7d';
+type Filtro = 'todos' | 'sin' | 'calientes' | '7d' | 'descartados';
 const FILTROS: { id: Filtro; label: string }[] = [
   { id: 'todos', label: 'Todos' },
   { id: 'sin', label: 'Sin contactar' },
   { id: 'calientes', label: 'Calientes' },
   { id: '7d', label: 'Últimos 7 días' },
+  // Solo aparece si hay alguna: muestra únicamente las descartadas, para recuperarlas.
+  { id: 'descartados', label: 'Descartados' },
 ];
 
 const METHOD_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', email: 'Email', phone: 'Llamada', telefono: 'Llamada', form: 'Formulario', formulario: 'Formulario', chat: 'Chat' };
@@ -176,8 +181,9 @@ function LeadCardPie({ lead, onVerChat, replica }: { lead: Lead; onVerChat?: (id
 
 const CARD_CLASS = 'bg-white rounded-xl flex flex-col transition-shadow';
 
-function DraggableLeadCard({ lead, selected, onSelect, onVerChat }: { lead: Lead; selected: boolean; onSelect: () => void; onVerChat: (conversacionId: string) => void }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: lead.id });
+function DraggableLeadCard({ lead, selected, onSelect, onVerChat, fija = false }: { lead: Lead; selected: boolean; onSelect: () => void; onVerChat: (conversacionId: string) => void; fija?: boolean }) {
+  // `fija`: no se arrastra (las descartadas no cambian de etapa hasta recuperarlas).
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: lead.id, disabled: fija });
   // dnd-kit mide el bloque entero (para que el DragOverlay tenga el mismo alto),
   // pero se arrastra y se abre solo desde el cuerpo.
   return (
@@ -194,7 +200,7 @@ function DraggableLeadCard({ lead, selected, onSelect, onVerChat }: { lead: Lead
         aria-pressed={selected}
         aria-label={`${lead.name ?? 'Sin nombre'}${lead.unit_name ? `, ${lead.unit_name}` : ''}`}
         className="px-3.5 pt-3.5 pb-3 flex flex-col gap-2 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
-        style={{ cursor: 'grab', touchAction: 'none' }}
+        style={{ cursor: fija ? 'pointer' : 'grab', touchAction: fija ? undefined : 'none' }}
       >
         <LeadCardBody lead={lead} />
       </div>
@@ -280,6 +286,8 @@ export default function TableroLeads() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const canSeeLeads = hasRole(useProjectRole(), 'gestor');
+  const toast = useToast();
+  const confirm = useConfirm();
   // El tablero viene armado del servidor: 50 por columna (más con "Cargar más"),
   // y los números contados en la base. Antes se bajaba la lista entera.
   const [tablero, setTablero] = useState<Tablero | null>(null);
@@ -288,6 +296,7 @@ export default function TableroLeads() {
   const [reload, setReload] = useState(0);
   const [cargandoMas, setCargandoMas] = useState<Estado | null>(null);
   const [filtro, setFiltro] = useState<Filtro>('todos');
+  const verDescartados = filtro === 'descartados';
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get('lead'));
   // El del link ?lead= cuando no está entre los cargados (más viejo, o descartado).
@@ -477,6 +486,37 @@ export default function TableroLeads() {
     }
   };
 
+  // Descartar o recuperar desde la ficha. La ficha sigue abierta con lo que
+  // devuelve la API (queda como "suelto") y el tablero se vuelve a pedir.
+  const [descartando, setDescartando] = useState(false);
+  const toggleDescarte = async (lead: Lead) => {
+    const descartada = !!lead.discarded_at;
+    if (!descartada && !(await confirm({ title: 'Descartar consulta', message: 'Sale del tablero y de los conteos. Podés recuperarla desde el chip Descartados.', confirmLabel: 'Descartar', cancelLabel: 'Cancelar', danger: true }))) return;
+    setDescartando(true);
+    try {
+      const res = await fetch(`/api/admin/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ discarded: !descartada }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const guardado = (await res.json()) as Lead;
+      const marcar = (l: Lead) => (l.id === lead.id ? { ...l, discarded_at: guardado.discarded_at ?? null } : l);
+      // Marcado ya en lo cargado (la ficha lo muestra al instante); el tablero
+      // que se vuelve a pedir lo saca de la vista.
+      setTablero(t => t && { ...t, columns: Object.fromEntries(COLUMNS.map(c => [c.id, { ...t.columns[c.id], leads: t.columns[c.id].leads.map(marcar) }])) as Tablero['columns'] });
+      setSuelto(marcar(lead));
+      setReload(n => n + 1);
+      notifyLeadsChanged();
+      toast(descartada ? 'Consulta recuperada.' : 'Consulta descartada.');
+    } catch (error) {
+      console.error(error);
+      toast(descartada ? 'No se pudo recuperar la consulta.' : 'No se pudo descartar la consulta.', 'error');
+    } finally {
+      setDescartando(false);
+    }
+  };
+
   // "Ver chat": pasa a la pestaña Conversaciones con ese chat abierto.
   function handleVerChat(conversacionId: string) {
     const next = new URLSearchParams(searchParams.toString());
@@ -493,7 +533,7 @@ export default function TableroLeads() {
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
-    if (!over) return;
+    if (!over || verDescartados) return;
     const lead = cargados.find(l => l.id === active.id);
     if (!lead) return;
     const newStatus = String(over.id);
@@ -554,7 +594,7 @@ export default function TableroLeads() {
         </label>
         {stats.total > 0 && (
           <div role="group" aria-label="Filtrar leads" className="flex gap-1.5 overflow-x-auto max-w-full -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
-            {FILTROS.map(f => (
+            {FILTROS.filter(f => f.id !== 'descartados' || chips.descartados > 0 || verDescartados).map(f => (
               <ChipFiltro key={f.id} activo={filtro === f.id} onClick={() => setFiltro(f.id)} cantidad={chips[f.id]}>{f.label}</ChipFiltro>
             ))}
           </div>
@@ -600,11 +640,11 @@ export default function TableroLeads() {
                       </div>
                       <DroppableColumn id={column.id}>
                         {col.leads.map(lead => (
-                          <DraggableLeadCard key={lead.id} lead={lead} selected={selected?.id === lead.id} onSelect={() => setSelectedId(lead.id)} onVerChat={handleVerChat} />
+                          <DraggableLeadCard key={lead.id} lead={lead} fija={verDescartados} selected={selected?.id === lead.id} onSelect={() => setSelectedId(lead.id)} onVerChat={handleVerChat} />
                         ))}
                         {col.leads.length === 0 && (
                           <div className="rounded-xl px-3 py-5 text-center text-[13px] leading-relaxed text-gray-500 border-[1.5px] border-dashed border-gray-300">
-                            {ci === 0 ? 'Los leads nuevos entran acá.' : 'Arrastrá una tarjeta hasta acá.'}
+                            {verDescartados ? 'Ninguna descartada en esta etapa.' : ci === 0 ? 'Los leads nuevos entran acá.' : 'Arrastrá una tarjeta hasta acá.'}
                           </div>
                         )}
                         {masDe(column.id)}
@@ -627,7 +667,7 @@ export default function TableroLeads() {
 
           {/* Celular: primero los que esperan respuesta, después cada etapa. */}
           <div className="md:hidden flex flex-col gap-6">
-            {tablero.columns.nuevo.leads.length > 0 && (
+            {!verDescartados && tablero.columns.nuevo.leads.length > 0 && (
               <section className="flex flex-col gap-3">
                 <div className="flex items-baseline gap-2 px-1">
                   <h2 className="m-0 text-base font-semibold text-gray-900">Sin contactar</h2>
@@ -639,7 +679,7 @@ export default function TableroLeads() {
                 {masDe('nuevo')}
               </section>
             )}
-            {COLUMNS.filter(c => c.id !== 'nuevo' && tablero.columns[c.id].leads.length > 0).map(col => (
+            {COLUMNS.filter(c => (verDescartados || c.id !== 'nuevo') && tablero.columns[c.id].leads.length > 0).map(col => (
               <section key={col.id} className="flex flex-col gap-3">
                 <div className="flex items-baseline gap-2 px-1">
                   <span className="w-2 h-2 rounded-full shrink-0 self-center" style={{ background: col.dot }} aria-hidden="true" />
@@ -677,6 +717,8 @@ export default function TableroLeads() {
           onClose={() => setSelectedId(null)}
           onWhatsApp={() => handleWhatsApp(selected)}
           onMove={status => updateLeadStatus(selected.id, status)}
+          onDescarte={() => toggleDescarte(selected)}
+          descartando={descartando}
           onVerVisitas={() => router.replace('?tab=visitas', { scroll: false })}
         />
       )}
@@ -688,14 +730,18 @@ export default function TableroLeads() {
 }
 
 /** Ficha del lead elegido: panel a la derecha (en el celular, pantalla completa con acciones abajo). */
-function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas }: {
+function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas, onDescarte, descartando }: {
   lead: Lead;
   proxima: ProximaVisita | null;
   onClose: () => void;
   onWhatsApp: () => void;
   onMove: (status: string) => void;
   onVerVisitas: () => void;
+  /** Descarta la consulta, o la recupera si ya está descartada. */
+  onDescarte: () => void;
+  descartando: boolean;
 }) {
+  const descartada = !!lead.discarded_at;
   const ci = Math.max(0, COLUMNS.findIndex(c => c.id === estadoDe(lead)));
   const column = COLUMNS[ci];
   const unit = useLeadUnit(lead.unit_name);
@@ -753,12 +799,20 @@ function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas }
               </div>
             ))}
           </div>
-          {column.next && (
+          {descartada && (
+            <div className="flex flex-col gap-2.5 rounded-xl bg-gray-100 px-4 py-3.5">
+              <p className="m-0 text-sm text-gray-700">Esta consulta está descartada. Recuperala para seguir trabajándola.</p>
+              <button type="button" disabled={descartando} onClick={onDescarte} className="self-start min-h-[40px] px-3.5 rounded-[10px] border border-gray-900 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-60">
+                Recuperar consulta
+              </button>
+            </div>
+          )}
+          {!descartada && column.next && (
             <button type="button" onClick={() => onMove(COLUMNS[ci + 1].id)} className="min-h-[44px] rounded-[10px] border border-gray-900 bg-white text-sm font-semibold text-gray-900 flex items-center justify-center gap-2 hover:bg-gray-50">
               {column.next}<ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
-          {ci > 0 && (
+          {!descartada && ci > 0 && (
             <button type="button" onClick={() => onMove(COLUMNS[ci - 1].id)} className="self-start min-h-[32px] text-[13px] text-gray-600 hover:text-gray-900 underline-offset-2 hover:underline">
               Volver a {COLUMNS[ci - 1].label.toLowerCase()}
             </button>
@@ -822,6 +876,12 @@ function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas }
             <dt className="text-gray-600">Fecha</dt><dd className="m-0 text-gray-900">{new Date(lead.created_at).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</dd>
           </dl>
         </div>
+
+        {!descartada && (
+          <button type="button" disabled={descartando} onClick={onDescarte} className="self-start min-h-[36px] text-[13px] text-gray-600 hover:text-gray-900 underline underline-offset-2 disabled:opacity-60">
+            Descartar consulta
+          </button>
+        )}
       </div>
     </aside>
   );

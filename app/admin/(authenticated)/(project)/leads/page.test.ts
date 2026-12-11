@@ -3,7 +3,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createElement, type ReactNode } from 'react';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
-const { replace, busqueda } = vi.hoisted(() => ({ replace: vi.fn(), busqueda: { valor: '' } }));
+const { replace, busqueda, confirmar } = vi.hoisted(() => ({ replace: vi.fn(), busqueda: { valor: '' }, confirmar: vi.fn() }));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => confirmar }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(busqueda.valor),
@@ -30,7 +32,7 @@ const leads = [
 const vacia = { leads: [], nextCursor: null, total: 0 };
 const tablero = {
   columns: { nuevo: { leads, nextCursor: null, total: 2 }, contactado: vacia, negociacion: vacia, cerrado: vacia },
-  chips: { todos: 2, sin: 2, calientes: 0, '7d': 2 },
+  chips: { todos: 2, sin: 2, calientes: 0, '7d': 2, descartados: 0 },
   stats: { total: 2, sinContactar: 2, masVieja: leads[0].created_at, calientes: 0, conChat: 1 },
   refs: [],
 };
@@ -113,5 +115,60 @@ describe('Tablero: ficha del lead', () => {
     montar('gestor');
     const ficha = await screen.findByRole('complementary', { name: 'Ficha del lead' });
     expect(ficha.textContent).toContain('Ana');
+  });
+});
+
+describe('Tablero: descartados', () => {
+  const tableroCon = (descartados: number) => ({ ...tablero, chips: { ...tablero.chips, descartados } });
+  // Como la base: después del PATCH, Beto ya no está en el tablero (sale de la vista).
+  function fetchCon(t: typeof tablero) {
+    let descartado = false;
+    const sinBeto = { ...t, columns: { ...t.columns, nuevo: { leads: [leads[0]], nextCursor: null, total: 1 } } };
+    const f = vi.fn(async (url: string, init?: RequestInit) => ({
+      ok: true,
+      json: async () => {
+        if (init?.method === 'PATCH') { descartado = true; return { ...leads[1], discarded_at: '2026-12-11T10:00:00Z' }; }
+        return url.startsWith('/api/admin/leads/tablero') ? (descartado ? sinBeto : t) : url.startsWith('/api/admin/leads') ? leads : [];
+      },
+    }));
+    vi.stubGlobal('fetch', f);
+    return f;
+  }
+
+  it('el chip "Descartados" aparece solo si hay alguna', async () => {
+    fetchCon(tableroCon(0));
+    const { unmount } = montar('gestor');
+    await screen.findAllByText('Ana');
+    expect(screen.queryByRole('button', { name: /Descartados/ })).toBeNull();
+    unmount();
+    fetchCon(tableroCon(3));
+    montar('gestor');
+    await screen.findAllByText('Ana');
+    expect(screen.getByRole('button', { name: /Descartados/ })).toBeTruthy();
+  });
+
+  it('descartar desde la ficha pide confirmación, manda el PATCH y vuelve a pedir el tablero', async () => {
+    const f = fetchCon(tableroCon(0));
+    confirmar.mockResolvedValue(true);
+    montar('gestor');
+    await screen.findAllByText('Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Beto' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Descartar consulta' }));
+    await waitFor(() => expect(f).toHaveBeenCalledWith('/api/admin/leads/l2', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ discarded: true }) })));
+    expect(confirmar).toHaveBeenCalled();
+    // La ficha queda abierta, ahora con "Recuperar".
+    expect(await screen.findByRole('button', { name: 'Recuperar consulta' })).toBeTruthy();
+    await waitFor(() => expect(f.mock.calls.filter(([u]) => String(u).startsWith('/api/admin/leads/tablero')).length).toBeGreaterThan(1));
+  });
+
+  it('si no confirma, no descarta', async () => {
+    const f = fetchCon(tableroCon(0));
+    confirmar.mockResolvedValue(false);
+    montar('gestor');
+    await screen.findAllByText('Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Beto' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Descartar consulta' }));
+    await waitFor(() => expect(confirmar).toHaveBeenCalled());
+    expect(f.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
 });

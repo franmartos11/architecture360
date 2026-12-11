@@ -17,7 +17,7 @@ function setup(results: MockResult[]) {
   vi.mocked(requireProjectAccess).mockResolvedValue({ supabase } as never);
   return supabase;
 }
-// Orden de .from() en loadBoard: 4 columnas, 4 totales, 4 chips, 5 cifras (la última, la más vieja sin contactar) y los refs.
+// Orden de .from() en loadBoard: 4 columnas, 4 totales, 5 chips (el último, Descartados), 5 cifras (la última, la más vieja sin contactar) y los refs.
 const board = (cols: MockResult[], totals: number[], chips: number[], stats: [number, number, number, number], oldest: string | null, refs: string[]): MockResult[] => [
   ...cols, ...totals.map((count) => ({ count })), ...chips.map((count) => ({ count })),
   ...stats.map((count) => ({ count })), { data: oldest ? [{ created_at: oldest }] : [] }, { data: refs.map((ref) => ({ ref })) },
@@ -42,7 +42,7 @@ describe('GET /api/admin/leads/tablero', () => {
     const nuevos = Array.from({ length: 51 }, (_, i) => lead(i));
     const supabase = setup(board(
       [{ data: nuevos }, { data: [lead(60, 'contactado')] }, { data: [] }, { data: [] }],
-      [120, 1, 0, 0], [121, 120, 3, 10], [121, 120, 3, 7], '2026-11-01T00:00:00Z', ['remax', 'remax', 'ig'],
+      [120, 1, 0, 0], [121, 120, 3, 10, 4], [121, 120, 3, 7], '2026-11-01T00:00:00Z', ['remax', 'remax', 'ig'],
     ));
     const res = await get();
     expect(res.status).toBe(200);
@@ -51,13 +51,16 @@ describe('GET /api/admin/leads/tablero', () => {
     expect(body.columns.nuevo.nextCursor).toBe(`${nuevos[49].created_at}|${nuevos[49].id}`);
     expect(body.columns.nuevo.total).toBe(120);
     expect(body.columns.contactado).toMatchObject({ total: 1, nextCursor: null });
-    expect(body.chips).toEqual({ todos: 121, sin: 120, calientes: 3, '7d': 10 });
+    expect(body.chips).toEqual({ todos: 121, sin: 120, calientes: 3, '7d': 10, descartados: 4 });
     expect(body.stats).toEqual({ total: 121, sinContactar: 120, calientes: 3, conChat: 7, masVieja: '2026-11-01T00:00:00Z' });
     expect(body.refs).toEqual(['ig', 'remax']);
-    // Todo del proyecto y sin descartadas; cada columna con su etapa, de la más nueva a la más vieja.
-    for (let i = 0; i < 17; i++) {
-      expect(supabase.from.mock.results[i].value.eq).toHaveBeenCalledWith('project_id', 'p1');
-      expect(supabase.from.mock.results[i].value.is).toHaveBeenCalledWith('discarded_at', null);
+    // Todo del proyecto y sin descartadas (salvo el chip Descartados, que cuenta solo esas);
+    // cada columna con su etapa, de la más nueva a la más vieja.
+    for (let i = 0; i < 18; i++) {
+      const q = supabase.from.mock.results[i].value;
+      expect(q.eq).toHaveBeenCalledWith('project_id', 'p1');
+      if (i === 12) expect(q.not).toHaveBeenCalledWith('discarded_at', 'is', null);
+      else expect(q.is).toHaveBeenCalledWith('discarded_at', null);
     }
     expect(supabase.from.mock.results[1].value.eq).toHaveBeenCalledWith('status', 'contactado');
     expect(supabase.from.mock.results[0].value.order).toHaveBeenCalledWith('created_at', { ascending: false });
@@ -67,7 +70,7 @@ describe('GET /api/admin/leads/tablero', () => {
   it('búsqueda, canal y chip van a la base; con "Sin contactar" solo se pide Nuevos', async () => {
     const supabase = setup([
       { data: [] }, { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 },
-      { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }, { data: [] }, { data: [] },
+      { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }, { data: [] }, { data: [] },
     ]);
     const res = await get('?filtro=sin&q=ana&canal=__none__');
     const body = await res.json();
@@ -77,7 +80,23 @@ describe('GET /api/admin/leads/tablero', () => {
     expect(lista.or).toHaveBeenCalledWith('name.ilike.%ana%,unit_name.ilike.%ana%,phone.ilike.%ana%,email.ilike.%ana%');
     expect(body.columns.contactado).toEqual({ leads: [], nextCursor: null, total: 0 });
     // Las cifras de arriba no llevan los filtros.
-    expect(supabase.from.mock.results[6].value.or).not.toHaveBeenCalled();
+    expect(supabase.from.mock.results[7].value.or).not.toHaveBeenCalled();
+  });
+
+  it('con "Descartados" las columnas traen solo las descartadas; las cifras siguen sin ellas', async () => {
+    const supabase = setup(board(
+      [{ data: [] }, { data: [lead(3, 'contactado')] }, { data: [] }, { data: [] }],
+      [0, 1, 0, 0], [5, 2, 0, 1, 1], [5, 2, 0, 0], null, [],
+    ));
+    const body = await (await get('?filtro=descartados')).json();
+    expect(body.columns.contactado.leads).toEqual([lead(3, 'contactado')]);
+    for (const i of [0, 1, 2, 3, 4]) {
+      const q = supabase.from.mock.results[i].value;
+      expect(q.not).toHaveBeenCalledWith('discarded_at', 'is', null);
+      expect(q.is).not.toHaveBeenCalledWith('discarded_at', null);
+    }
+    expect(supabase.from.mock.results[13].value.is).toHaveBeenCalledWith('discarded_at', null);
+    expect(body.stats.total).toBe(5);
   });
 
   it('?status=&cursor= trae la página siguiente de esa columna', async () => {

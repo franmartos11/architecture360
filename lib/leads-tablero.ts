@@ -13,12 +13,13 @@ import type { Lead } from '@/types';
 // los números (columnas, chips, cifras de arriba) son conteos de la base. Antes
 // se bajaba la lista entera y se contaba en el navegador, lo que con muchos
 // leads pesaba y además se cortaba en 1000 (el tope de PostgREST) sin avisar.
-// Las descartadas (desde Consultas) no están en el tablero.
+// Las descartadas no están en el tablero salvo con el chip "Descartados", que
+// muestra solo esas (cada una en la columna de su etapa) para recuperarlas.
 
 export const BOARD_PAGE = 50;
 export type BoardStatus = (typeof LEAD_STATUSES)[number];
 export const BOARD_STATUSES = LEAD_STATUSES;
-export const BOARD_FILTROS = ['todos', 'sin', 'calientes', '7d'] as const;
+export const BOARD_FILTROS = ['todos', 'sin', 'calientes', '7d', 'descartados'] as const;
 export type BoardFiltro = (typeof BOARD_FILTROS)[number];
 
 export interface BoardParams {
@@ -55,16 +56,18 @@ export function boardParams(sp: URLSearchParams): BoardParams {
   return { q: escapeForOrIlike(sp.get('q') ?? ''), filtro: filtro as BoardFiltro, canal: sp.get('canal') || null };
 }
 
-// Cualquier consulta de leads del tablero: del proyecto, no descartada, con
-// canal, búsqueda y el filtro del chip que se pida.
+// Cualquier consulta de leads del tablero: del proyecto, no descartada (o solo
+// descartadas, con ese chip), con canal, búsqueda y el filtro del chip que se pida.
 type Filterable = {
   eq: (c: string, v: string) => Filterable;
   is: (c: string, v: null) => Filterable;
   or: (f: string) => Filterable;
+  not: (c: string, op: string, v: null) => Filterable;
   gte: (c: string, v: string) => Filterable;
 };
 function filtered<T>(query: T, projectId: string, p: BoardParams, chip: BoardFiltro, now: number): T {
-  let q = (query as unknown as Filterable).eq('project_id', projectId).is('discarded_at', null);
+  const base = (query as unknown as Filterable).eq('project_id', projectId);
+  let q = chip === 'descartados' ? base.not('discarded_at', 'is', null) : base.is('discarded_at', null);
   if (p.canal === NO_CHANNEL) q = q.is('ref', null);
   else if (p.canal) q = q.eq('ref', p.canal);
   if (p.q) q = q.or(['name', 'unit_name', 'phone', 'email'].map((c) => `${c}.ilike.%${p.q}%`).join(','));
