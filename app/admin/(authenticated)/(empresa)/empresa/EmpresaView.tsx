@@ -5,7 +5,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
-import { Avatar, Badge, Card, CardHeader, ProgressBar, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
+import { Avatar, Badge, Card, CardHeader, ProgressBar, screenLeadClass, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
 import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 import { formatRelativeTime } from '@/lib/relativeTime';
 import type { EmpresaData, EmpresaMember } from '@/lib/company/empresa-data';
@@ -154,7 +154,7 @@ export default function EmpresaView({ initialData, initialError = null, rendered
       <main className="max-w-[1240px] mx-auto px-4 py-6 sm:px-8 sm:py-8 flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <h1 className="sr-only">Equipo</h1>
-          {data && <p className="m-0 text-sm text-gray-600">Quién trabaja en {data.company.name} y cuánto cupo te queda</p>}
+          {data && <p className={screenLeadClass}>Quién trabaja en {data.company.name} y cuánto cupo te queda</p>}
         </div>
 
         {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}

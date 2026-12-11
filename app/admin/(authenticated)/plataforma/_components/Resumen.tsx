@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { companySignals, contactLink, OVERVIEW_DAYS, type CompanySignal } from '@/lib/platform-overview';
-import { Badge, Card, CardHeader, IconButton, ProgressBar, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
+import { Badge, Card, CardHeader, IconButton, screenLeadClass, ProgressBar, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import Sheet from '@/components/admin/Sheet';
 import { usePlatformData, useLastSignIns, type PlatformInitial } from '../_lib/use-platform-data';
@@ -138,10 +138,10 @@ export default function Resumen({ initial, renderedAt }: { initial?: PlatformIni
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-x-6 gap-y-3 flex-wrap">
+      <div className="flex items-center justify-between gap-x-6 gap-y-3 flex-wrap">
         <div className="min-w-0 flex flex-col gap-1">
           <h1 className="sr-only">Resumen</h1>
-          <p suppressHydrationWarning className="m-0 text-sm text-gray-600">{today} · últimos {OVERVIEW_DAYS} días</p>
+          <p suppressHydrationWarning className={screenLeadClass}>{today} · últimos {OVERVIEW_DAYS} días</p>
         </div>
         <button type="button" onClick={() => setCreating(true)} className={`${btnPrimary} max-sm:w-full`}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>

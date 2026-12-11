@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams, useSelectedLayoutSegment } from 'next/navigation';
 import { buildCompanyRows, companyEstado, countByEstado, filterCompanies, parseEstado, parseSenal, type Estado } from '@/lib/platform-companies';
-import { Badge, Card, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
+import { Badge, Card, screenLeadClass, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
 import SegmentedTabs from '@/components/admin/SegmentedTabs';
 import { usePlatformData, useLastSignIns, type PlatformInitial } from '../_lib/use-platform-data';
 import { usePlatformActions } from '../_lib/use-platform-actions';
@@ -74,10 +74,10 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
   return (
     <EmpresasProvider value={ctx}>
       <div className="flex flex-col gap-5">
-        <div className={`${hasId ? 'max-xl:hidden ' : ''}flex items-end justify-between gap-x-6 gap-y-3 flex-wrap`}>
+        <div className={`${hasId ? 'max-xl:hidden ' : ''}flex items-center justify-between gap-x-6 gap-y-3 flex-wrap`}>
           <div className="min-w-0 flex flex-col gap-1">
             <h1 className="sr-only">Empresas</h1>
-            {companies && <p className="m-0 text-sm text-gray-600">{counts.activas} {counts.activas === 1 ? 'activa' : 'activas'}</p>}
+            {companies && <p className={screenLeadClass}>{counts.activas} {counts.activas === 1 ? 'activa' : 'activas'}</p>}
           </div>
           <button type="button" onClick={() => setCreating(true)} className={`${btnPrimary} max-sm:w-full`}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>

@@ -20,17 +20,23 @@ export function PageHeader({ eyebrow, title, description, actions, back, size = 
 }) {
   const screen = size === 'screen';
   return (
-    <div className="flex items-end justify-between gap-x-6 gap-y-4 flex-wrap">
+    <div className={`flex ${hideTitle ? 'items-center' : 'items-end'} justify-between gap-x-6 gap-y-4 flex-wrap`}>
       <div className={`min-w-0 flex flex-col ${screen ? 'gap-1' : 'gap-2.5'} flex-[1_1_420px]`}>
         {back && <div className="text-[13px] text-gray-600">{back}</div>}
         {eyebrow && <p className="m-0 text-[11px] font-semibold uppercase tracking-[0.1em] text-gray-500">{eyebrow}</p>}
         <h1 className={hideTitle ? 'sr-only' : screen ? 'm-0 font-sans text-2xl font-semibold text-gray-900' : 'm-0 text-[34px] sm:text-[44px] leading-[1.05] font-semibold text-gray-900'}>{title}</h1>
-        {description && <p className={screen ? 'm-0 text-sm text-gray-600' : 'm-0 text-[15px] leading-relaxed text-gray-600 max-w-[640px]'}>{description}</p>}
+        {description && <p className={hideTitle ? screenLeadClass : screen ? 'm-0 text-sm text-gray-600' : 'm-0 text-[15px] leading-relaxed text-gray-600 max-w-[640px]'}>{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2 flex-wrap">{actions}</div>}
     </div>
   );
 }
+
+/**
+ * Línea de arriba de las pantallas con menú a la izquierda (empresa y Plataforma): hace de título
+ * visible. El nombre de la sección ya está en el menú, así que queda solo en un h1 para lectores.
+ */
+export const screenLeadClass = 'm-0 text-lg sm:text-xl font-semibold leading-snug text-gray-900';
 
 /** Tarjeta blanca del diseño (borde #E4E0D8, radio 14–16). */
 export function Card({ children, className = '', padded = true }: { children: ReactNode; className?: string; padded?: boolean }) {

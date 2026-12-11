@@ -4,9 +4,9 @@ export default function Loading() {
   return (
     <div className="min-h-[calc(100vh-var(--app-bar-h))] bg-[#F5F3EE]" aria-hidden="true">
       <div className="max-w-[1240px] mx-auto px-4 py-6 sm:px-6 sm:py-7 flex flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-2">
-            <div className="h-4 w-56 rounded-lg bg-gray-100 animate-pulse" />
+            <div className="h-6 w-72 max-w-full rounded-lg bg-gray-100 animate-pulse" />
           </div>
           <div className="h-11 w-72 max-w-full rounded-xl bg-gray-100 animate-pulse" />
         </div>

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { COMPANY_ROLES, COMPANY_ROLE_LABELS, isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 import { countPeople, filterPeople, parsePersonFilter, type PersonFilter } from '@/lib/platform-people';
-import { Avatar, Badge, Card, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
+import { Avatar, Badge, Card, screenLeadClass, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import SegmentedTabs from '@/components/admin/SegmentedTabs';
 import Dialog from '@/components/ui/Dialog';
@@ -104,7 +104,7 @@ export default function PersonasSection() {
       <div className="flex items-end justify-between gap-x-6 gap-y-3 flex-wrap">
         <div className="min-w-0 flex flex-col gap-1">
           <h1 className="sr-only">Personas</h1>
-          <p className="m-0 text-sm text-gray-600">Cuentas registradas en la plataforma</p>
+          <p className={screenLeadClass}>Cuentas registradas en la plataforma</p>
         </div>
       </div>
 

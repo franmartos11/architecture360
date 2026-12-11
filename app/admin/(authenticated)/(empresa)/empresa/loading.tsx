@@ -5,7 +5,7 @@ export default function Loading() {
     <div className="min-h-[calc(100vh-var(--app-bar-h))] bg-[#F5F3EE]" aria-hidden="true">
       <div className="max-w-[1240px] mx-auto px-4 py-6 sm:px-8 sm:py-8 flex flex-col gap-5">
         <div className="flex flex-col gap-2">
-          <div className="h-4 w-64 rounded-lg bg-gray-100 animate-pulse" />
+          <div className="h-6 w-80 max-w-full rounded-lg bg-gray-100 animate-pulse" />
         </div>
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px] items-start">
           <div className="h-80 rounded-2xl bg-gray-100 animate-pulse" />

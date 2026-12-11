@@ -150,11 +150,12 @@ export function PageSkeleton({ eyebrow = true, title = true, actions = 0, classN
 }) {
   return (
     <div role="status" aria-label="Cargando" className={`flex flex-col gap-6 ${className}`}>
-      <div aria-hidden="true" className="flex items-end justify-between gap-x-6 gap-y-4 flex-wrap">
+      <div aria-hidden="true" className={`flex ${title ? 'items-end' : 'items-center'} justify-between gap-x-6 gap-y-4 flex-wrap`}>
         <div className="min-w-0 flex flex-col gap-2.5 flex-[1_1_420px]">
           {eyebrow && <Skeleton className="h-2.5 w-24" />}
           {title && <Skeleton className="h-[34px] sm:h-[44px] w-[280px] max-w-full rounded-lg" />}
-          <Skeleton className="h-3.5 w-[360px] max-w-full" />
+          {/* Sin título grande, la línea de abajo hace de título (ver screenLeadClass en panel-ui). */}
+          <Skeleton className={title ? 'h-3.5 w-[360px] max-w-full' : 'h-6 w-[280px] max-w-full rounded-lg'} />
         </div>
         {actions > 0 && (
           <div className="flex items-center gap-2 flex-wrap">

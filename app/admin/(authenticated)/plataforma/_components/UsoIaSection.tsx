@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { aiUsageRows, currentMonth, type AiUsageCompany, type AiUsageSummary } from '@/lib/platform-ai-usage';
-import { Card, ProgressBar, StatStrip, fieldClass } from '@/components/admin/panel-ui';
+import { Card, ProgressBar, screenLeadClass, StatStrip, fieldClass } from '@/components/admin/panel-ui';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { getJson, usePlatformData } from '../_lib/use-platform-data';
 import { SECTION_TITLE, fmtUsd, plural } from '../_lib/format';
@@ -94,10 +94,10 @@ export default function UsoIaSection() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-end justify-between gap-x-6 gap-y-3 flex-wrap">
+      <div className="flex items-center justify-between gap-x-6 gap-y-3 flex-wrap">
         <div className="min-w-0 flex flex-col gap-1">
           <h1 className="sr-only">Uso de IA</h1>
-          <p className="m-0 text-sm text-gray-600">Gasto de IA de todas las empresas</p>
+          <p className={screenLeadClass}>Gasto de IA de todas las empresas</p>
         </div>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-gray-700 max-sm:w-full">
           Mes

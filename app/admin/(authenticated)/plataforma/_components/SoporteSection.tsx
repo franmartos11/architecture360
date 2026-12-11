@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supportDurationMinutes } from '@/lib/platform-people';
-import { Badge, Card, CardHeader, btnPrimary, fieldClass } from '@/components/admin/panel-ui';
+import { Badge, Card, CardHeader, screenLeadClass, btnPrimary, fieldClass } from '@/components/admin/panel-ui';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { usePlatformData } from '../_lib/use-platform-data';
 import { usePlatformActions } from '../_lib/use-platform-actions';
@@ -45,7 +45,7 @@ export default function SoporteSection() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <h1 className="sr-only">Soporte</h1>
-        <p className="m-0 text-sm text-gray-600">Ayudá a una empresa desde adentro de su panel</p>
+        <p className={screenLeadClass}>Ayudá a una empresa desde adentro de su panel</p>
       </div>
 
       {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}

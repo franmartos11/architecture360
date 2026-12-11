@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { notifyLeadsChanged } from '@/lib/leads-events';
 import { useToast } from '@/components/ui/ToastProvider';
-import { Avatar, Badge, Card, SegmentedTabs, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
+import { Avatar, Badge, Card, SegmentedTabs, screenLeadClass, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
 import { openProject } from '@/lib/open-project';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import LeadFollowUp, { UNSAVED_MESSAGE, type Assignee, type FollowUpLead } from '@/components/admin/LeadFollowUp';
@@ -216,10 +216,10 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   return (
     <div className="min-h-[calc(100vh-var(--app-bar-h))] bg-[#F5F3EE]">
       <main className="max-w-[1240px] mx-auto px-4 py-6 sm:px-6 sm:py-7 flex flex-col gap-5">
-        <div className={`${hasId ? 'max-xl:hidden ' : ''}flex items-end justify-between gap-x-4 gap-y-3 flex-wrap`}>
+        <div className={`${hasId ? 'max-xl:hidden ' : ''}flex items-center justify-between gap-x-4 gap-y-3 flex-wrap`}>
           <div className="flex flex-col gap-1">
             <h1 className="sr-only">Consultas</h1>
-            {data && <p className="m-0 text-sm text-gray-600">{data.counts.nuevo === 0 ? 'Todas respondidas' : `${data.counts.nuevo.toLocaleString('es-AR')} sin responder`}</p>}
+            {data && <p className={screenLeadClass}>{data.counts.nuevo === 0 ? 'Todas respondidas' : `${data.counts.nuevo.toLocaleString('es-AR')} sin responder`}</p>}
           </div>
           {data && data.projects.length > 0 && <button type="button" onClick={openNew} className={btnMain}>Cargar consulta</button>}
         </div>

@@ -15,6 +15,7 @@ import { getProjectHref, getProjectPreviewHref } from '@/lib/project-url';
 import { slugify } from '@/lib/slug';
 import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_SALE_MODE } from '@/lib/project-types';
 import { pluralize } from '@/lib/units';
+import { screenLeadClass } from '@/components/admin/panel-ui';
 import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import { FEATURES } from '@/lib/features';
 import { newProjectBlocker, quotaReachedMessage, type CompanyRole } from '@/lib/company-roles';
@@ -208,10 +209,10 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   return (
     <m.div {...contentIn} className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE] flex flex-wrap items-stretch">
       <main className="flex-[999_1_640px] min-w-0 px-4 py-8 sm:px-10 sm:py-10 flex flex-col gap-6">
-        <div className="flex items-end justify-between gap-x-6 gap-y-4 flex-wrap">
+        <div className="flex items-center justify-between gap-x-6 gap-y-4 flex-wrap">
           <div className="min-w-0">
             <h1 className="sr-only">Mis proyectos</h1>
-            <p className="m-0 mt-2 text-sm text-gray-600">
+            <p className={screenLeadClass}>
               {total > 0 ? `${total} proyecto${total === 1 ? '' : 's'} · ${publishedCount} publicado${publishedCount === 1 ? '' : 's'}` : 'Todavía no hay proyectos en tu empresa.'}
             </p>
             {company && (
