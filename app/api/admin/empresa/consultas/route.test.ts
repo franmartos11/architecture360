@@ -85,7 +85,7 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(body.projects).toEqual([{ id: 'p1', name: 'Torre I' }, { id: 'p2', name: 'Torre II' }]);
     expect(body.leads[1]).toEqual({
       id: 'l1', projectId: 'p1', projectName: 'Torre I', name: 'Lead 1', email: null, phone: '1155', unitId: 'u1', unitName: '3B', source: 'sitio', status: 'nuevo', createdAt: '2026-12-09T10:00:00Z',
-      assignedTo: 'user-9', nextStep: 'Llamar', nextStepAt: '2026-12-12', discardedAt: null, message: null, channel: null, calificacion: null,
+      assignedTo: 'user-9', nextStep: 'Llamar', nextStepAt: '2026-12-12', discardedAt: null, message: null, channel: null, calificacion: null, conversationId: null,
     });
     expect(body.leads[0].projectName).toBe('Torre II');
     expect(body.counts).toEqual({ all: 2, nuevo: 1, contactado: 1, negociacion: 0, cerrado: 0, descartadas: 0 });

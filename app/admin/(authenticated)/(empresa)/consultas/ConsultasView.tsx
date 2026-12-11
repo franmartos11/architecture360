@@ -14,7 +14,8 @@ import { ChevronDown, ChevronUp, MoreHorizontal, SlidersHorizontal, UserRound } 
 import Popover, { MenuItem } from '@/components/ui/Popover';
 import { LEAD_STAGES, LEAD_STAGE_LABELS, LEAD_STAGE_LABEL_ONE, UNANSWERED_ALERT_DAYS, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
 import { sourceLabel, sourceOrigin } from '@/lib/lead-sources';
-import { leadDisplayName, messagePreview } from '@/lib/lead-display';
+import { leadDisplayName, messagePreview, whatsappGreeting, withWhatsappText } from '@/lib/lead-display';
+import LeadConversation from '@/components/admin/LeadConversation';
 import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { consultasQuery } from '@/lib/consultas-query';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
@@ -65,7 +66,7 @@ const tabLabel = (name: string, n: number) => (
 // Lo que se le pide a la API para unos filtros: el mismo armado que usa la página.
 const queryKey = (f: { project: string; responsable: string; stage: StageFilter; q: string; orden: Orden }): string => consultasQuery(f).toString();
 
-export default function ConsultasView({ initialData, initialTeam, initialLead = null, initialError = null, initialFilters = DEFAULT_FILTERS, renderedAt }: {
+export default function ConsultasView({ initialData, initialTeam, initialLead = null, initialError = null, initialFilters = DEFAULT_FILTERS, renderedAt, meId = null }: {
   initialData: ConsultasData | null;
   /** Administradores y gestores de la empresa (en modo soporte, la atendida). */
   initialTeam: Assignee[];
@@ -76,6 +77,8 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   initialFilters?: ConsultasFilters;
   /** Cuándo armó el servidor la página (Date.now()): la antigüedad se cuenta con esa hora. */
   renderedAt?: number;
+  /** Quién mira: para "Mías" (solo si es del equipo; en modo soporte no lo es). */
+  meId?: string | null;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -134,7 +137,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
     const loaded = `${key}#${reloadTick}`;
     if (loaded === loadedRef.current) return; // ya está pintada (la del servidor, o se volvió a un filtro ya cargado)
     let cancelled = false;
-    fetch(`/api/admin/empresa/consultas?${key}`)
+    fetch(`/api/admin/empresa/consultas${key ? `?${key}` : ''}`)
       .then(async (res) => {
         if (res.status === 401) { window.location.href = '/admin/login'; return; }
         const body = await res.json().catch(() => ({}));
@@ -278,10 +281,10 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
     go(null);
   };
 
-  const open = async (lead: CompanyLead) => {
+  const open = async (lead: CompanyLead, path = `/admin/leads?tab=tablero&lead=${lead.id}`) => {
     setOpening(lead.id);
     try {
-      await openProject(lead.projectId, `/admin/leads?tab=tablero&lead=${lead.id}`);
+      await openProject(lead.projectId, path);
     } catch {
       setOpening(null);
       toast('No se pudo entrar a ese proyecto.', 'error');
@@ -291,7 +294,10 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   const leads = data?.leads ?? [];
   // Cuántas hay en la pestaña elegida (con proyecto, responsable y búsqueda): para "50 de 312".
   const total = data ? (stage === 'all' ? data.counts.all : data.counts[stage]) : 0;
-  const activeFilters = (project ? 1 : 0) + (responsable ? 1 : 0);
+  // "Mías" va aparte, a la vista: no cuenta como filtro de "Filtros".
+  const canMine = !!meId && members.some((m) => m.userId === meId);
+  const mine = canMine && responsable === meId;
+  const activeFilters = (project ? 1 : 0) + (responsable && !mine ? 1 : 0);
   const memberLabel = (id: string | null) => (id ? members.find((m) => m.userId === id)?.label ?? 'Otra persona' : null);
 
   // Selección: solo las que siguen en la lista.
@@ -434,15 +440,27 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                   />
                   <div className="flex gap-2">
                     <input
-                      type="search" aria-label="Buscar" placeholder="Nombre, mail o teléfono"
+                      type="search" aria-label="Buscar" placeholder="Nombre, mail o tel."
                       value={text} onChange={(e) => setText(e.target.value)} className={`${fieldClass} flex-1 min-w-0`}
                     />
+                    {canMine && (
+                      <button
+                        type="button" aria-pressed={mine} onClick={() => setResponsable(mine ? '' : (meId as string))}
+                        title="Las que tenés asignadas"
+                        className={`${btnSecondary} shrink-0 !px-3 ${mine ? '!bg-gray-900 !border-gray-900 !text-white' : ''}`}
+                      >
+                        <UserRound size={16} aria-hidden="true" />
+                        Mías
+                      </button>
+                    )}
                     <button
                       type="button" aria-expanded={filtersOpen} aria-controls="consultas-filtros" onClick={() => setFiltersOpen((o) => !o)}
+                      title="Filtros: proyecto y responsable"
                       className={`${btnSecondary} shrink-0 !px-3 ${filtersOpen ? '!border-gray-900' : ''}`}
                     >
                       <SlidersHorizontal size={16} aria-hidden="true" />
-                      Filtros
+                      {/* Solo el ícono: el buscador necesita el ancho (al lado va "Mías"). */}
+                      <span className="sr-only">Filtros</span>
                       {activeFilters > 0 && (
                         <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-gray-900 text-white text-[11px] font-semibold tabular-nums">
                           {activeFilters}<span className="sr-only"> {activeFilters === 1 ? 'activo' : 'activos'}</span>
@@ -611,7 +629,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                 <Detail
                   key={current.id} lead={current} now={now} discarded={current.discardedAt !== null} members={members} projects={data?.projects ?? []}
                   saving={saving === current.id} opening={opening === current.id} anyOpening={opening !== null}
-                  onBack={() => select(null)} onStage={(s) => changeStatus(current, s)} onOpen={() => open(current)}
+                  onBack={() => select(null)} onStage={(s) => changeStatus(current, s)} onOpen={(path) => open(current, path)}
                   onUpdated={(patch) => updateLead(current.id, patch)}
                   onDiscardChange={(nowDiscarded) => discardChanged(current, nowDiscarded)}
                   onDirtyChange={onDirtyChange}
@@ -669,13 +687,23 @@ function NavArrows({ nav, className = '' }: { nav: DetailNav; className?: string
 
 function Detail({ lead, now, discarded, members, projects, saving, opening, anyOpening, onBack, onStage, onOpen, onUpdated, onDiscardChange, onDirtyChange, nav = null }: {
   lead: CompanyLead; now: Date; discarded: boolean; members: Assignee[]; projects: { id: string; name: string }[]; saving: boolean; opening: boolean; anyOpening: boolean;
-  onBack: () => void; onStage: (s: string) => Promise<boolean>; onOpen: () => void;
+  onBack: () => void; onStage: (s: string) => Promise<boolean>; onOpen: (path?: string) => void;
   onUpdated: (patch: Partial<FollowUpLead>) => void; onDiscardChange: (discarded: boolean) => void; onDirtyChange: (dirty: boolean) => void;
   /** Lugar en la lista y anterior/siguiente; null si la consulta no está en la lista (vino por link). */
   nav?: DetailNav | null;
 }) {
   const [scheduling, setScheduling] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Después de escribirle o llamarle a una nueva: ofrecer pasarla a Contactado (no se hace solo: puede que no haya mandado nada).
+  const [askContacted, setAskContacted] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const reached = () => { if (lead.status === 'nuevo' && !discarded) setAskContacted(true); };
+  const markContacted = async () => {
+    setMarking(true);
+    const ok = await onStage('contactado');
+    setMarking(false);
+    if (ok) { setAskContacted(false); setActivityTick((n) => n + 1); }
+  };
   const [activityTick, setActivityTick] = useState(0);
   const onSchedule = () => setScheduling(true);
   const wa = waLink(lead.phone);
@@ -690,11 +718,11 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
   // Botón principal: WhatsApp; sin WhatsApp, mail; sin mail, llamar. Los demás canales van al menú.
   const mailto = lead.email ? `mailto:${lead.email}` : null;
   const tel = lead.phone ? `tel:${lead.phone}` : null;
-  const main = wa ? { label: 'WhatsApp', href: wa, blank: true } : mailto ? { label: 'Escribir mail', href: mailto, blank: false } : tel ? { label: 'Llamar', href: tel, blank: false } : null;
+  const main = wa ? { label: 'WhatsApp', href: withWhatsappText(wa, whatsappGreeting(lead)), blank: true } : mailto ? { label: 'Escribir mail', href: mailto, blank: false } : tel ? { label: 'Llamar', href: tel, blank: false } : null;
   const rest: { label: string; run: () => void; disabled?: boolean }[] = [
-    ...(tel && main?.href !== tel ? [{ label: 'Llamar', run: () => { window.location.href = tel; } }] : []),
-    ...(mailto && main?.href !== mailto ? [{ label: 'Escribir mail', run: () => { window.location.href = mailto; } }] : []),
-    { label: opening ? 'Abriendo…' : 'Abrir en el proyecto', run: onOpen, disabled: anyOpening },
+    ...(tel && main?.href !== tel ? [{ label: 'Llamar', run: () => { window.location.href = tel; reached(); } }] : []),
+    ...(mailto && main?.href !== mailto ? [{ label: 'Escribir mail', run: () => { window.location.href = mailto; reached(); } }] : []),
+    { label: opening ? 'Abriendo…' : 'Abrir en el proyecto', run: () => onOpen(), disabled: anyOpening },
   ];
 
   return (
@@ -719,8 +747,8 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
           </div>
           {/* Lo principal a la vista (escribirle y agendar), el resto en "Más". */}
           <div className="flex gap-2 flex-wrap max-sm:flex-nowrap [&>*]:max-sm:flex-1 [&>*]:max-sm:!px-2.5 [&>*]:whitespace-nowrap">
-            {main && <a href={main.href} target={main.blank ? '_blank' : undefined} rel={main.blank ? 'noopener noreferrer' : undefined} className={btnMain}>{main.label}</a>}
-            {!discarded && <button type="button" onClick={onSchedule} className={btn}>Agendar<span className="max-[400px]:hidden">&nbsp;visita</span></button>}
+            {main && <a href={main.href} target={main.blank ? '_blank' : undefined} rel={main.blank ? 'noopener noreferrer' : undefined} onClick={reached} className={btnMain}>{main.label}</a>}
+            {!discarded && <button type="button" onClick={onSchedule} className={btn}><span>Agendar<span className="max-[400px]:hidden"> visita</span></span></button>}
             <div className="relative z-20 max-sm:!flex-none">
               <button type="button" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)} className={`${btn} !px-3.5 max-sm:!w-11 max-sm:!px-0`}>
                 <span className="max-sm:sr-only">Más</span>
@@ -734,6 +762,15 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
               </Popover>
             </div>
           </div>
+          {askContacted && lead.status === 'nuevo' && (
+            <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+              <span className="flex-1 min-w-[180px]">¿Ya le escribiste? Pasala a Contactado así sale de &quot;sin responder&quot;.</span>
+              <span className="flex items-center gap-1 max-sm:w-full max-sm:flex-wrap max-sm:justify-center">
+                <button type="button" disabled={marking} onClick={markContacted} className={`${btnPrimary} !min-h-10 !px-3.5 whitespace-nowrap max-sm:w-full`}>{marking ? 'Guardando…' : 'Marcar como contactado'}</button>
+                <button type="button" onClick={() => setAskContacted(false)} className={`${linkBtn} !text-amber-900 whitespace-nowrap`}>Ahora no</button>
+              </span>
+            </div>
+          )}
         </div>
 
         {(lead.message || lead.channel || calificacion.length > 0) && (
@@ -751,6 +788,15 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
               </div>
             )}
           </section>
+        )}
+
+        {lead.conversationId && (
+          <div className="px-5 py-4 border-b border-gray-100">
+            <LeadConversation
+              key={lead.conversationId} conversationId={lead.conversationId} startOpen={lead.status === 'nuevo' && !discarded}
+              onReply={() => onOpen(`/admin/leads?tab=conversaciones&c=${encodeURIComponent(lead.conversationId as string)}`)}
+            />
+          </div>
         )}
 
         <LeadFollowUp

@@ -38,7 +38,7 @@ import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
 const lead = (id: string, name: string, extra: Partial<CompanyLead> = {}): CompanyLead => ({
   id, projectId: 'p1', projectName: 'Torre I', name, email: null, phone: null, unitId: null, unitName: null, source: null,
   status: 'nuevo', createdAt: '2026-12-09T10:00:00Z', assignedTo: null, nextStep: null, nextStepAt: null, discardedAt: null,
-  message: null, channel: null, calificacion: null, ...extra,
+  message: null, channel: null, calificacion: null, conversationId: null, ...extra,
 });
 const data = (leads: CompanyLead[], nextCursor: string | null = null, all = leads.length): ConsultasData => ({
   leads,
@@ -340,6 +340,92 @@ describe('ConsultasView', () => {
       render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { email: 'ana@mail.com' })])} initialTeam={TEAM} />);
       expect(screen.getByRole('link', { name: 'Escribir mail' }).getAttribute('href')).toBe('mailto:ana@mail.com');
       expect(screen.queryByRole('link', { name: 'WhatsApp' })).toBeNull();
+    });
+  });
+
+  describe('WhatsApp armado, la charla y "Mías"', () => {
+    const ANA = TEAM[0].userId;
+    const patches = () => fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH').map((c) => [String(c[0]), JSON.parse(String((c[1] as RequestInit).body))]);
+
+    it('WhatsApp abre con el saludo escrito y, en una nueva, ofrece pasarla a Contactado', async () => {
+      fetchMock.mockImplementation(async () => new Response('{}'));
+      searchString = 'consulta=l1';
+      render(<ConsultasView initialData={data([lead('l1', 'Lucía Fernández', { phone: '11 5555 0000', unitName: 'D2-A' })])} initialTeam={TEAM} />);
+      const wa = screen.getByRole('link', { name: 'WhatsApp' });
+      expect(decodeURIComponent(wa.getAttribute('href') ?? '')).toContain('?text=¡Hola Lucía! Te escribo por tu consulta sobre la unidad D2-A de Torre I.');
+      expect(screen.queryByRole('status')).toBeNull();
+      fireEvent.click(wa);
+      expect(screen.getByRole('status').textContent).toContain('¿Ya le escribiste?');
+      fireEvent.click(screen.getByRole('button', { name: 'Marcar como contactado' }));
+      await waitFor(() => expect(patches()).toEqual([['/api/admin/leads/l1', { status: 'contactado' }]]));
+      await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    });
+
+    it('"Ahora no" cierra el aviso sin tocar nada; en una ya contactada no aparece', () => {
+      searchString = 'consulta=l1';
+      const { unmount } = render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { phone: '11 5555 0000' })])} initialTeam={TEAM} />);
+      fireEvent.click(screen.getByRole('link', { name: 'WhatsApp' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ahora no' }));
+      expect(screen.queryByRole('status')).toBeNull();
+      unmount();
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { phone: '11 5555 0000', status: 'contactado' })])} initialTeam={TEAM} />);
+      fireEvent.click(screen.getByRole('link', { name: 'WhatsApp' }));
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(patches()).toEqual([]);
+    });
+
+    const charla = { conversacion: { id: 'c1', canal: 'whatsapp' }, mensajes: [
+      { id: 'm1', autor: 'cliente', tipo: 'texto', cuerpo: '¿Tienen cochera?', enviado_at: '2026-12-09T10:00:00Z', orden_at: null, media_url: null },
+      { id: 'm2', autor: 'bot', tipo: 'texto', cuerpo: 'Sí, la D2-A tiene una.', enviado_at: '2026-12-09T10:01:00Z', orden_at: null, media_url: null },
+    ] };
+
+    it('una nueva que vino del bot muestra la charla abierta, y "Responder" la abre en el proyecto', async () => {
+      const { openProject } = await import('@/lib/open-project');
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify(charla)));
+      searchString = 'consulta=l1';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { conversationId: 'c1' })])} initialTeam={TEAM} />);
+      expect(await screen.findByText('¿Tienen cochera?')).toBeTruthy();
+      expect(screen.getByText('Sí, la D2-A tiene una.')).toBeTruthy();
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain('/api/admin/whatsapp-bot/conversaciones/c1');
+      expect(screen.getAllByRole('heading').map((h) => h.textContent)).toContain('Charla por WhatsApp · 2 mensajes');
+      fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
+      expect(openProject).toHaveBeenCalledWith('p1', '/admin/leads?tab=conversaciones&c=c1');
+    });
+
+    it('una ya trabajada trae la charla plegada: se pide recién al abrirla', async () => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ...charla, conversacion: { id: 'c1', canal: 'web' } })));
+      searchString = 'consulta=l1';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { conversationId: 'c1', status: 'contactado' })])} initialTeam={TEAM} />);
+      await act(async () => {});
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain('/api/admin/whatsapp-bot/conversaciones/c1');
+      fireEvent.click(screen.getByRole('button', { name: 'Ver la charla' }));
+      expect(await screen.findByText('¿Tienen cochera?')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Responder' })).toBeNull(); // la del sitio no se responde
+    });
+
+    it('si la charla no carga, lo dice', async () => {
+      fetchMock.mockImplementation(async () => new Response('{}', { status: 404 }));
+      searchString = 'consulta=l1';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { conversationId: 'c1' })])} initialTeam={TEAM} />);
+      expect((await screen.findByRole('alert')).textContent).toBe('No se pudo cargar la charla.');
+    });
+
+    it('"Mías" pide las asignadas a quien mira, y otra vez todas al soltarlo', async () => {
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')])} initialTeam={TEAM} meId={ANA} />);
+      const mias = screen.getByRole('button', { name: 'Mías' });
+      expect(mias.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(mias);
+      await waitFor(() => expect(apiCalls()).toEqual([`/api/admin/empresa/consultas?responsable=${ANA}`]));
+      expect(screen.getByRole('button', { name: 'Mías' }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByRole('button', { name: 'Filtros' })).toBeTruthy(); // "Mías" no cuenta en Filtros
+      fireEvent.click(screen.getByRole('button', { name: 'Mías' }));
+      await waitFor(() => expect(apiCalls()).toHaveLength(2));
+      expect(apiCalls()[1]).toBe('/api/admin/empresa/consultas');
+    });
+
+    it('sin "Mías" si quien mira no es del equipo (modo soporte)', () => {
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')])} initialTeam={TEAM} meId="otra-persona" />);
+      expect(screen.queryByRole('button', { name: 'Mías' })).toBeNull();
     });
   });
 });

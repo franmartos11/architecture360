@@ -11,7 +11,7 @@ import type { CalificacionLead } from '@/types';
 
 /** Consultas por página de la bandeja. */
 export const PAGE_SIZE = 50;
-const COLUMNS = 'id, project_id, name, email, phone, unit_id, unit_name, source, status, created_at, assigned_to, next_step, next_step_at, discarded_at, message, ref, calificacion';
+const COLUMNS = 'id, project_id, name, email, phone, unit_id, unit_name, source, status, created_at, assigned_to, next_step, next_step_at, discarded_at, message, ref, calificacion, wa_conversacion_id';
 export const isUuid = (v: string) => z.uuid().safeParse(v).success;
 
 export interface CompanyLead {
@@ -37,6 +37,8 @@ export interface CompanyLead {
   channel: string | null;
   /** Lo que armó el bot con la conversación (temperatura, presupuesto…). */
   calificacion: CalificacionLead | null;
+  /** Charla del bot (WhatsApp o chat del sitio) de la que salió; null si llegó por otro lado. */
+  conversationId: string | null;
 }
 
 export type ConsultasCounts = Record<'all' | 'descartadas' | LeadStage, number>;
@@ -75,6 +77,7 @@ const toLead = (l: Record<string, unknown>, nameOf: Map<string, string>, channel
   message: str(l.message),
   channel: leadChannelLabel(str(l.ref), channels.get(l.project_id as string) ?? []),
   calificacion: calificacionOf(l.calificacion),
+  conversationId: str(l.wa_conversacion_id),
 });
 
 // Inmobiliarias y campañas de los proyectos de estas filas, solo si alguna llegó con ?ref=.

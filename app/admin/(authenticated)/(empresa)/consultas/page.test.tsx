@@ -36,7 +36,7 @@ const props = () => viewProps.mock.calls.at(-1)![0] as Record<string, unknown>;
 
 beforeEach(() => {
   viewProps.mockReset();
-  vi.mocked(requireSalesCompany).mockReset().mockResolvedValue({ working: { company } } as never);
+  vi.mocked(requireSalesCompany).mockReset().mockResolvedValue({ working: { company, user: { id: 'u1' } } } as never);
   vi.mocked(companyProjects).mockReset().mockResolvedValue([{ id: 'p1', name: 'A', slug: 'a', published: true }]);
   vi.mocked(loadConsultas).mockReset().mockResolvedValue(data() as never);
   vi.mocked(loadConsulta).mockReset().mockResolvedValue({ id: ID } as never);
@@ -75,11 +75,12 @@ describe('ConsultasPage', () => {
       initialTeam: [{ userId: ANA, label: 'Ana' }],
     });
     expect(props().renderedAt).toEqual(expect.any(Number));
+    expect(props().meId).toBe('u1');
   });
 
   it('modo soporte: carga con la empresa atendida', async () => {
     const supported = { id: 'c-soporte', name: 'Atendida' };
-    vi.mocked(requireSalesCompany).mockResolvedValue({ working: { company: supported, support: { id: 's1' } } } as never);
+    vi.mocked(requireSalesCompany).mockResolvedValue({ working: { company: supported, user: { id: 'u1' }, support: { id: 's1' } } } as never);
     await render_();
     expect(loadConsultas).toHaveBeenCalledWith(supported, {});
     expect(loadEquipo).toHaveBeenCalledWith(supported);

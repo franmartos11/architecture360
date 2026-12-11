@@ -20,3 +20,20 @@ export function messagePreview(message: string | null | undefined): string | nul
   const line = message?.split('\n').map((s) => s.trim()).find(Boolean);
   return line || null;
 }
+
+/**
+ * Primer mensaje de WhatsApp para una consulta: "¡Hola Lucía! Te escribo por tu
+ * consulta sobre la unidad D2-A de Torre Norte." Se puede cambiar antes de mandarlo.
+ */
+export function whatsappGreeting(l: { name: string | null; unitName: string | null; projectName: string }): string {
+  const first = l.name?.trim().split(/\s+/)[0];
+  const about = l.unitName
+    ? ` sobre la unidad ${l.unitName}${l.projectName ? ` de ${l.projectName}` : ''}`
+    : l.projectName ? ` sobre ${l.projectName}` : '';
+  return `¡Hola${first ? ` ${first}` : ''}! Te escribo por tu consulta${about}.`;
+}
+
+/** El link de WhatsApp con el mensaje ya escrito. */
+export function withWhatsappText(link: string, text: string): string {
+  return `${link}${link.includes('?') ? '&' : '?'}text=${encodeURIComponent(text)}`;
+}

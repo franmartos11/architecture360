@@ -90,6 +90,7 @@ export default async function ConsultasPage({ searchParams }: { searchParams: Pr
       initialTeam={team}
       initialLead={inList ? null : linked}
       renderedAt={requestTime()}
+      meId={access.working.user.id}
     />
   );
 }

@@ -10,12 +10,13 @@ import { hasRole } from '@/lib/project-roles';
 import { createClient } from '@/lib/supabase/client';
 import { ArrowLeft, ArrowRight, Bot, CalendarDays, ChevronRight, Flame, Globe, Hand, Info, Search, Send, TriangleAlert, User } from 'lucide-react';
 import type { Lead } from '@/types';
-import type { WaConversacion, WaMensaje, WaSalida, WaVisita } from '@/types/whatsapp-bot';
+import type { WaConversacion, WaSalida, WaVisita } from '@/types/whatsapp-bot';
 import { fechaAR, textoTurno } from '@/lib/whatsapp-bot/visitas';
 import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { Avatar, ChipFiltro, Etiqueta, PillInteres, PuntoVivo, hace } from './leads-ui';
+import Burbuja, { BURBUJA_CLASS, ETIQUETA_CLASS, HORA_CLASS, TONO_BURBUJA, type MensajeConMedia } from '@/components/admin/ChatBurbuja';
 import {
-  filtrarConversaciones, burbuja, posicionAviso, modoLabel, pendientesVisibles, tiempoCorto,
+  filtrarConversaciones, posicionAviso, modoLabel, pendientesVisibles, tiempoCorto,
   avisoChat, numeroVisible, tituloConversacion as titulo, pasaFiltro, esChatWeb, AVISO_CHAT_WEB, type FiltroChat,
   type MensajePendiente, type SalidaPendiente,
 } from './conversaciones-logica';
@@ -27,21 +28,8 @@ import {
 const POLL_MS = 20_000;
 const POLL_EN_VIVO_CADA = 3; // ciclos de POLL_MS
 
-type MensajeConMedia = WaMensaje & { media_url: string | null };
 type Detalle = { conversacion: WaConversacion; mensajes: MensajeConMedia[]; salidas?: SalidaPendiente[] };
 
-// Burbujas del diseño: el cliente a la izquierda en blanco; a la derecha el
-// bot (verde claro, con la marca BOT), el vendedor desde el panel (verde) y lo
-// que se mandó desde el celular (beige).
-const TONO_BURBUJA = {
-  cliente: { caja: 'bg-white border border-[#EBE8E2] text-gray-900 rounded-[4px_14px_14px_14px]', meta: 'text-gray-500' },
-  bot: { caja: 'bg-brand-100 text-gray-900 rounded-[14px_4px_14px_14px]', meta: 'text-brand-800' },
-  vendedor: { caja: 'bg-brand-700 text-white rounded-[14px_4px_14px_14px]', meta: 'text-white/75' },
-  telefono: { caja: 'bg-[#EAE7E0] text-gray-900 rounded-[14px_4px_14px_14px]', meta: 'text-gray-600' },
-} as const;
-const BURBUJA_CLASS = 'max-w-[85%] sm:max-w-[72%] px-3.5 py-2.5 text-[15px] leading-[1.45]';
-const ETIQUETA_CLASS = 'flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] mb-1';
-const HORA_CLASS = 'text-[11px] mt-1 text-right tabular-nums';
 
 /** "Hoy", "Ayer" o "sáb 21/11" para los separadores del chat. */
 function etiquetaDia(iso: string, ahora: number): string {
@@ -54,49 +42,6 @@ function etiquetaDia(iso: string, ahora: number): string {
 
 /** El texto de modoLabel sin el emoji del principio (acá el estado lo marca el punto). */
 const sinEmoji = (t: string) => t.replace(/^[^\p{L}]+/u, '');
-
-function Burbuja({ m, vendedorNombre, onImgError }: { m: MensajeConMedia; vendedorNombre: string | null; onImgError: () => void }) {
-  const { lado, etiqueta } = burbuja(m.autor, vendedorNombre);
-  const derecha = lado === 'derecha';
-  const tono = !derecha
-    ? TONO_BURBUJA.cliente
-    : m.autor === 'bot'
-      ? TONO_BURBUJA.bot
-      : m.autor === 'vendedor'
-        ? TONO_BURBUJA.vendedor
-        : TONO_BURBUJA.telefono;
-  return (
-    <div className={`flex ${derecha ? 'justify-end' : 'justify-start'}`}>
-      <div className={`${BURBUJA_CLASS} ${tono.caja}`}>
-        {etiqueta && (
-          <div className={`${ETIQUETA_CLASS} ${tono.meta}`}>
-            {m.autor === 'bot' ? <Bot className="w-3.5 h-3.5" aria-hidden="true" /> : <User className="w-3.5 h-3.5" aria-hidden="true" />}
-            {etiqueta}
-          </div>
-        )}
-        {m.tipo === 'imagen' && (
-          m.media_url
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={m.media_url} alt="Imagen del chat" onError={onImgError} className="rounded-xl max-h-64 mb-1.5" />
-            : <div className="italic opacity-70">[Imagen no disponible]</div>
-        )}
-        {m.tipo === 'audio' && (
-          m.media_url
-            ? <audio controls src={m.media_url} className="max-w-full" />
-            : <div className="italic opacity-70">[Audio no disponible]</div>
-        )}
-        {m.tipo === 'audio' && m.transcripcion && (
-          <div className="mt-1 text-sm leading-relaxed opacity-80">“{m.transcripcion}”</div>
-        )}
-        {(m.tipo === 'documento' || m.tipo === 'otro') && !m.cuerpo && (
-          <div className="italic opacity-70">[{m.tipo === 'documento' ? 'Documento' : 'Mensaje no compatible'}]</div>
-        )}
-        {m.cuerpo && <div className="whitespace-pre-wrap break-words">{m.cuerpo}</div>}
-        <div className={`${HORA_CLASS} ${tono.meta}`}>{tiempoCorto(m.orden_at ?? m.enviado_at)}</div>
-      </div>
-    </div>
-  );
-}
 
 const COLUMNAS_LEAD: Record<string, string> = { nuevo: 'Nuevos', contactado: 'Contactados', negociacion: 'En negociación', cerrado: 'Venta cerrada' };
 
