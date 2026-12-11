@@ -6,6 +6,7 @@ import { escapeForOrIlike } from '@/lib/postgrest-search';
 import { NO_CHANNEL } from '@/lib/analytics/channels';
 import { afterCursor, leadCursorOf, parseLeadCursor } from '@/lib/lead-cursor';
 import { fetchAll } from '@/lib/supabase/fetch-all';
+import { contarRepetidas } from '@/lib/lead-duplicados';
 import type { Lead } from '@/types';
 
 // Tablero de leads de un proyecto (pestaña Tablero de /admin/leads), armado en
@@ -38,6 +39,8 @@ export interface BoardData {
   stats: { total: number; sinContactar: number; masVieja: string | null; calientes: number; conChat: number };
   /** Refs con los que llegaron leads (el filtro de canal suma los que no están registrados). */
   refs: string[];
+  /** De las cargadas: cuántas otras consultas tiene la misma persona en el proyecto (solo las que tienen). */
+  repetidos: Record<string, number>;
 }
 
 // Error del pedido (400). `motivo` es un texto escrito acá, seguro de mostrar.
@@ -98,6 +101,14 @@ export async function loadColumnPage(
   return { leads, nextCursor: rows.length > BOARD_PAGE ? leadCursorOf(leads[leads.length - 1]) : null };
 }
 
+/** "Cargar más" de una columna: la página y, de esas, cuáles repiten persona. */
+export async function loadMoreColumn(
+  sb: SupabaseClient, projectId: string, p: BoardParams, status: BoardStatus, cursor: string | null,
+): Promise<{ leads: Lead[]; nextCursor: string | null; repetidos: Record<string, number> }> {
+  const page = await loadColumnPage(sb, projectId, p, status, cursor);
+  return { ...page, repetidos: await contarRepetidas(sb, [projectId], page.leads) };
+}
+
 export async function loadBoard(sb: SupabaseClient, projectId: string, p: BoardParams, now = Date.now()): Promise<BoardData> {
   // Con "Sin contactar" las otras columnas quedan vacías: no hace falta pedirlas.
   const statuses = BOARD_STATUSES.filter((s) => p.filtro !== 'sin' || s === 'nuevo');
@@ -122,6 +133,7 @@ export async function loadBoard(sb: SupabaseClient, projectId: string, p: BoardP
 
   const [total, sinContactar, calientes, conChat, oldest] = stats;
   if (oldest.error) throw oldest.error;
+  const repetidos = await contarRepetidas(sb, [projectId], pages.flatMap((pg) => pg.leads));
   const columns = Object.fromEntries(
     BOARD_STATUSES.map((s) => {
       const i = statuses.indexOf(s);
@@ -134,5 +146,6 @@ export async function loadBoard(sb: SupabaseClient, projectId: string, p: BoardP
     chips: Object.fromEntries(BOARD_FILTROS.map((f, i) => [f, chips[i]])) as Record<BoardFiltro, number>,
     stats: { total, sinContactar, calientes, conChat, masVieja: (oldest.data?.[0]?.created_at as string | undefined) ?? null },
     refs: [...new Set(refs.map((r) => r.ref))].sort(),
+    repetidos,
   };
 }

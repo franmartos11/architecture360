@@ -8,7 +8,7 @@ import { companyProjects, type MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mockSupabase, type MockResult } from '@/lib/test-helpers/supabase-mock';
 import { CompanyDataError } from './data-error';
-import { loadConsulta, loadConsultas } from './consultas-data';
+import { loadConsulta, loadConsultas, loadRelacionadas } from './consultas-data';
 
 const company = { id: 'c1', name: 'Acme', status: 'approved', maxProjects: 8, role: 'administrador' } as MyCompany;
 // En modo soporte, getWorkingCompany/requireSalesCompany devuelven la empresa atendida.
@@ -113,5 +113,36 @@ describe('loadConsulta', () => {
     const e = await rejection(loadConsulta(company, ID));
     expect(e.status).toBe(404);
     expect(e.message).toBe('Consulta no encontrada.');
+  });
+});
+
+describe('consultas de la misma persona', () => {
+  const P2 = { id: 'p2', name: 'Torre II', slug: 'torre-ii', published: true };
+  beforeEach(() => {
+    vi.mocked(companyProjects).mockReset().mockResolvedValue([P1, P2]);
+    vi.mocked(createAdminClient).mockReset();
+  });
+
+  it('la bandeja marca cuántas otras hizo cada una, buscando en todos los proyectos', async () => {
+    const ana = { ...row('l1'), phone: '+54 9 351 555-1234' };
+    const otra = { ...row('l2'), project_id: 'p2', phone: '0351 15 555-1234' };
+    const admin = setup([{ data: [ana, { ...row('l3') }] }, ...counts(2), { data: [ana, otra] }]);
+    const data = await loadConsultas(company, {});
+    expect('leads' in data && data.leads.map((l) => [l.id, l.repetidas])).toEqual([['l1', 1], ['l3', undefined]]);
+    const busqueda = admin.from.mock.results[admin.from.mock.results.length - 1].value;
+    expect(busqueda.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
+  });
+
+  it('loadRelacionadas: las otras de la misma persona, con su proyecto; 400 y 404 como loadConsulta', async () => {
+    setup([
+      { data: { id: ID, phone: null, email: 'ana@mail.com' } },
+      { data: [{ ...row(ID), email: 'ana@mail.com' }, { ...row('l2'), project_id: 'p2', email: 'Ana@Mail.com' }] },
+    ]);
+    const otras = await loadRelacionadas(company, ID);
+    expect(otras.map((l) => [l.id, l.projectName])).toEqual([['l2', 'Torre II']]);
+
+    expect((await rejection(loadRelacionadas(company, 'x'))).status).toBe(400);
+    setup([{ data: null }]);
+    expect((await rejection(loadRelacionadas(company, ID))).status).toBe(404);
   });
 });

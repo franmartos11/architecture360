@@ -4,6 +4,8 @@ import { serverError } from '@/lib/api-errors';
 import { z } from 'zod';
 import { LEAD_COLUMNS } from '@/lib/lead-columns';
 import { fetchAll } from '@/lib/supabase/fetch-all';
+import { buscarRelacionadas } from '@/lib/lead-duplicados';
+import type { Lead } from '@/types';
 
 export async function GET(request: Request) {
   const projectId = await resolveRequestedProjectId(request);
@@ -40,6 +42,24 @@ export async function GET(request: Request) {
     if (error) return serverError(error);
     if (!data) return NextResponse.json({ error: 'Lead no encontrado' }, { status: 404 });
     return NextResponse.json({ lead: data });
+  }
+
+  // ?relacionadas=<uuid> → las otras consultas de la misma persona en el
+  // proyecto ({ leads }), mismo teléfono o mail, de la más nueva a la más vieja
+  // (la ficha del tablero). Ver lib/lead-duplicados.ts.
+  const relacionadas = url.searchParams.get('relacionadas');
+  if (relacionadas !== null) {
+    if (!z.uuid().safeParse(relacionadas).success) return NextResponse.json({ error: 'Id inválido.' }, { status: 400 });
+    try {
+      const { data, error } = await supabase.from('leads').select('id, phone, email').eq('project_id', projectId).eq('id', relacionadas).maybeSingle();
+      if (error) throw error;
+      if (!data) return NextResponse.json({ error: 'Lead no encontrado' }, { status: 404 });
+      const lead = data as { id: string; phone: string | null; email: string | null };
+      const mapa = await buscarRelacionadas<Lead>(supabase, [projectId], [lead], LEAD_COLUMNS);
+      return NextResponse.json({ leads: mapa.get(lead.id) ?? [] });
+    } catch (e) {
+      return serverError(e);
+    }
   }
 
   // ?con_charla=1 → los leads que salieron de una charla del bot (Conversaciones

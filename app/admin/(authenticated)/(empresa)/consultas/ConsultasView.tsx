@@ -10,7 +10,7 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import LeadFollowUp, { UNSAVED_MESSAGE, type Assignee, type FollowUpLead } from '@/components/admin/LeadFollowUp';
 import NewLeadSheet from '@/components/admin/NewLeadSheet';
 import ScheduleVisitSheet from '@/components/admin/ScheduleVisitSheet';
-import { ChevronDown, ChevronUp, MoreHorizontal, SlidersHorizontal, UserRound } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, MoreHorizontal, SlidersHorizontal, UserRound } from 'lucide-react';
 import Popover, { MenuItem } from '@/components/ui/Popover';
 import { LEAD_STAGES, LEAD_STAGE_LABELS, LEAD_STAGE_LABEL_ONE, UNANSWERED_ALERT_DAYS, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
 import { sourceLabel, sourceOrigin } from '@/lib/lead-sources';
@@ -572,6 +572,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                             <span className="flex items-center gap-1.5 mt-1 flex-wrap">
                               {late ? <Badge tone="danger">Sin responder</Badge> : <Badge tone={stageTone(l.status)}>{stageLabel(l.status)}</Badge>}
                               {src && <Badge>{src}</Badge>}
+                              {!!l.repetidas && <span title="Esta persona hizo más de una consulta (mismo teléfono o mail)"><Badge tone="warn">{l.repetidas + 1} consultas</Badge></span>}
                               <span className={`inline-flex items-center gap-1 text-xs ${who ? 'text-gray-700' : 'text-gray-500'}`}>
                                 <UserRound size={12} aria-hidden="true" />{who ?? 'Sin asignar'}
                               </span>
@@ -633,6 +634,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                   onUpdated={(patch) => updateLead(current.id, patch)}
                   onDiscardChange={(nowDiscarded) => discardChanged(current, nowDiscarded)}
                   onDirtyChange={onDirtyChange}
+                  onSelectOther={(id) => select(id)}
                   nav={index >= 0 ? {
                     position: index + 1, count: nextCursor ? total : leads.length,
                     hasPrev: index > 0, hasNext: index < leads.length - 1 || !!nextCursor,
@@ -685,10 +687,57 @@ function NavArrows({ nav, className = '' }: { nav: DetailNav; className?: string
   );
 }
 
-function Detail({ lead, now, discarded, members, projects, saving, opening, anyOpening, onBack, onStage, onOpen, onUpdated, onDiscardChange, onDirtyChange, nav = null }: {
+// Las otras consultas de la misma persona en la empresa (mismo teléfono o mail). Si falla, no se muestran.
+function useOtrasConsultas(leadId: string): CompanyLead[] {
+  const [res, setRes] = useState<{ id: string; leads: CompanyLead[] } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/admin/empresa/consultas?relacionadas=${encodeURIComponent(leadId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { leads?: CompanyLead[] } | null) => { if (!cancelled) setRes({ id: leadId, leads: d?.leads ?? [] }); })
+      .catch(() => { if (!cancelled) setRes({ id: leadId, leads: [] }); });
+    return () => { cancelled = true; };
+  }, [leadId]);
+  return res?.id === leadId ? res.leads : [];
+}
+
+function OtrasConsultas({ leadId, now, onSelect }: { leadId: string; now: Date; onSelect: (id: string) => void }) {
+  const otras = useOtrasConsultas(leadId);
+  if (otras.length === 0) return null;
+  return (
+    <section aria-label="Otras consultas de esta persona" className="px-5 py-4 border-b border-gray-100 flex flex-col gap-2">
+      <div>
+        <h3 className="m-0 text-[13px] font-medium text-gray-700">Otras consultas de esta persona</h3>
+        <p className="m-0 mt-0.5 text-xs text-gray-600">Mismo teléfono o mail. Fijate quién la atiende antes de escribirle.</p>
+      </div>
+      <ul className="m-0 p-0 list-none rounded-[10px] border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+        {otras.map((o) => {
+          const age = leadAgeDays(o.createdAt, now);
+          return (
+            <li key={o.id}>
+              <button type="button" onClick={() => onSelect(o.id)} className="w-full text-left flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] hover:bg-gray-50">
+                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <span className="text-sm text-gray-900 truncate">{o.projectName}{o.unitName ? ` · ${o.unitName}` : ''}</span>
+                  <span className="text-xs text-gray-600 truncate">
+                    {[o.discardedAt ? 'Descartada' : stageLabel(o.status), age <= 0 ? 'hoy' : age === 1 ? 'ayer' : `hace ${age} días`].join(' · ')}
+                  </span>
+                </span>
+                <ChevronRight size={16} aria-hidden="true" className="text-gray-400 shrink-0" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Detail({ lead, now, discarded, members, projects, saving, opening, anyOpening, onBack, onStage, onOpen, onUpdated, onDiscardChange, onDirtyChange, onSelectOther, nav = null }: {
   lead: CompanyLead; now: Date; discarded: boolean; members: Assignee[]; projects: { id: string; name: string }[]; saving: boolean; opening: boolean; anyOpening: boolean;
   onBack: () => void; onStage: (s: string) => Promise<boolean>; onOpen: (path?: string) => void;
   onUpdated: (patch: Partial<FollowUpLead>) => void; onDiscardChange: (discarded: boolean) => void; onDirtyChange: (dirty: boolean) => void;
+  /** Abre otra consulta de la bandeja (una de la misma persona). */
+  onSelectOther: (id: string) => void;
   /** Lugar en la lista y anterior/siguiente; null si la consulta no está en la lista (vino por link). */
   nav?: DetailNav | null;
 }) {
@@ -798,6 +847,9 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
             />
           </div>
         )}
+
+        {/* Solo se piden si el servidor ya la marcó como repetida. */}
+        {!!lead.repetidas && <OtrasConsultas leadId={lead.id} now={now} onSelect={onSelectOther} />}
 
         <LeadFollowUp
           lead={lead} discarded={discarded} members={members} stageSaving={saving}

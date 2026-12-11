@@ -219,5 +219,25 @@ describe('GET /api/admin/leads', () => {
       expect(supabase.from).toHaveBeenNthCalledWith(2, 'wa_conversaciones');
       expect(supabase.from.mock.results[2].value.in).toHaveBeenCalledWith('id', ['l2']);
     });
+
+    it('?relacionadas=: las otras consultas de la misma persona en el proyecto', async () => {
+      const otra = { id: 'l9', phone: '0351 15 555-1234', email: null, created_at: '2026-12-01T00:00:00Z' };
+      const supabase = setup([
+        { data: { id: ID, phone: '+54 9 351 555-1234', email: null } },
+        { data: [{ id: ID, phone: '+54 9 351 555-1234', email: null, created_at: '2026-12-09T00:00:00Z' }, otra] },
+      ]);
+      const res = await GET(get(`http://localhost/api/admin/leads?relacionadas=${ID}`));
+      expect(await res.json()).toEqual({ leads: [otra] });
+      expect(supabase.from.mock.results[1].value.in).toHaveBeenCalledWith('project_id', ['project-1']);
+      expect(supabase.from.mock.results[1].value.in).toHaveBeenCalledWith('phone_tail', ['551234']);
+    });
+
+    it('?relacionadas=: mal formado 400, que no es del proyecto 404', async () => {
+      const supabase = setup([]);
+      expect((await GET(get('http://localhost/api/admin/leads?relacionadas=x'))).status).toBe(400);
+      expect(supabase.from).not.toHaveBeenCalled();
+      setup([{ data: null }]);
+      expect((await GET(get(`http://localhost/api/admin/leads?relacionadas=${ID}`))).status).toBe(404);
+    });
   });
 });

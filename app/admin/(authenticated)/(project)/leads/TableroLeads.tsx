@@ -31,6 +31,7 @@ import { leadChannelLabel, NO_CHANNEL, type Channel } from '@/lib/analytics/chan
 import { Card, btnSecondary } from '@/components/admin/panel-ui';
 import { Avatar, ChipFiltro, Cifra, Contador, Etiqueta, PillInteres, hace } from './leads-ui';
 import { SOURCE_LABELS } from '@/lib/lead-sources';
+import { LEAD_STAGE_LABEL_ONE, type LeadStage } from '@/lib/company-dashboard';
 
 // Unidades del proyecto, por código — para mostrar "6B · 2 dorm." y la
 // ficha (estado, m², precio) de la unidad por la que preguntó cada lead.
@@ -121,6 +122,19 @@ function leadTags(lead: Lead): string[] {
 /** Próxima visita (no cancelada) de cada lead, por lead o por su chat de WhatsApp. */
 type ProximaVisita = { visita: WaVisita; texto: string; porConfirmar: boolean };
 const ProximasContext = createContext<(lead: Lead) => ProximaVisita | null>(() => null);
+// Cuántas otras consultas tiene la misma persona (mismo teléfono o mail), por id; lo cuenta el servidor.
+const RepetidosContext = createContext<Record<string, number>>({});
+
+/** "3 consultas": la persona escribió más de una vez. Solo se marca, no se juntan. */
+function MarcaRepite({ lead }: { lead: Lead }) {
+  const otras = useContext(RepetidosContext)[lead.id] ?? 0;
+  if (otras === 0) return null;
+  return (
+    <Etiqueta className="!bg-amber-50 !text-amber-900">
+      <span title={`Esta persona hizo ${otras + 1} consultas (mismo teléfono o mail)`}>{otras + 1} consultas</span>
+    </Etiqueta>
+  );
+}
 
 function textoVisita(v: WaVisita): string {
   const [dia, fecha, hora] = textoTurno(new Date(v.inicio)).split(' ');
@@ -133,6 +147,7 @@ function LeadCardBody({ lead }: { lead: Lead }) {
   const canal = useCanalDe(lead);
   const unit = useLeadUnit(lead.unit_name);
   const typology = unit ? unitTypology(unit) : null;
+  const repite = (useContext(RepetidosContext)[lead.id] ?? 0) > 0;
   return (
     <>
       <span className="flex justify-between items-baseline gap-2">
@@ -140,9 +155,10 @@ function LeadCardBody({ lead }: { lead: Lead }) {
         <span className="text-xs text-gray-500 shrink-0 whitespace-nowrap">{hace(lead.created_at)}</span>
       </span>
       <span className="text-sm text-gray-700 truncate">{lead.unit_name ? `${unit?.code ?? lead.unit_name}${typology ? ` · ${typology}` : ''}` : 'Consulta general'}</span>
-      {(origen || canal || lead.calificacion) && (
+      {(origen || canal || lead.calificacion || repite) && (
         <span className="flex gap-1.5 flex-wrap">
           {lead.calificacion && <PillInteres t={lead.calificacion.temperatura} />}
+          <MarcaRepite lead={lead} />
           {canal && <Etiqueta>{canal}</Etiqueta>}
           {origen && <Etiqueta>{origen}</Etiqueta>}
         </span>
@@ -243,7 +259,10 @@ function TarjetaMovil({ lead, onAbrir, onVerChat, onContactado }: { lead: Lead; 
             {[unit?.code ?? lead.unit_name ?? 'Consulta general', haceFrase(lead.created_at), tags[0]].filter(Boolean).join(' · ')}
           </span>
         </span>
-        {lead.calificacion && <PillInteres t={lead.calificacion.temperatura} />}
+        <span className="flex flex-col items-end gap-1 shrink-0">
+          {lead.calificacion && <PillInteres t={lead.calificacion.temperatura} />}
+          <MarcaRepite lead={lead} />
+        </span>
       </button>
       {proxima && (
         <div className="mx-3.5 mb-3 flex items-center gap-2 rounded-[10px] bg-gray-100 px-3 py-2 text-[13px] text-gray-900">
@@ -273,6 +292,7 @@ interface Tablero {
   chips: Record<Filtro, number>;
   stats: { total: number; sinContactar: number; masVieja: string | null; calientes: number; conChat: number };
   refs: string[];
+  repetidos?: Record<string, number>;
 }
 
 // Ordenadas de la más nueva a la más vieja, como las trae la API.
@@ -389,13 +409,17 @@ export default function TableroLeads() {
     try {
       const res = await fetch(urlTablero(`status=${estado}&cursor=${encodeURIComponent(cursor)}`));
       if (!res.ok) throw new Error(String(res.status));
-      const page: { leads: Lead[]; nextCursor: string | null } = await res.json();
+      const page: { leads: Lead[]; nextCursor: string | null; repetidos?: Record<string, number> } = await res.json();
       if (filtrosRef.current !== pedidos) return; // cambió el filtro mientras tanto
       setTablero(t => {
         if (!t) return t;
         const col = t.columns[estado];
         const ya = new Set(col.leads.map(l => l.id));
-        return { ...t, columns: { ...t.columns, [estado]: { ...col, nextCursor: page.nextCursor, leads: [...col.leads, ...page.leads.filter(l => !ya.has(l.id))] } } };
+        return {
+          ...t,
+          repetidos: { ...t.repetidos, ...page.repetidos },
+          columns: { ...t.columns, [estado]: { ...col, nextCursor: page.nextCursor, leads: [...col.leads, ...page.leads.filter(l => !ya.has(l.id))] } },
+        };
       });
     } catch (e) {
       console.error(e);
@@ -576,6 +600,7 @@ export default function TableroLeads() {
     <UnitsContext.Provider value={unitsByCode}>
     <CanalesContext.Provider value={canales}>
     <ProximasContext.Provider value={proximaDe}>
+    <RepetidosContext.Provider value={tablero.repetidos ?? {}}>
     <div className="flex flex-col gap-6">
       {stats.total > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -718,11 +743,13 @@ export default function TableroLeads() {
           onWhatsApp={() => handleWhatsApp(selected)}
           onMove={status => updateLeadStatus(selected.id, status)}
           onDescarte={() => toggleDescarte(selected)}
+          onAbrir={id => setSelectedId(id)}
           descartando={descartando}
           onVerVisitas={() => router.replace('?tab=visitas', { scroll: false })}
         />
       )}
     </div>
+    </RepetidosContext.Provider>
     </ProximasContext.Provider>
     </CanalesContext.Provider>
     </UnitsContext.Provider>
@@ -730,7 +757,23 @@ export default function TableroLeads() {
 }
 
 /** Ficha del lead elegido: panel a la derecha (en el celular, pantalla completa con acciones abajo). */
-function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas, onDescarte, descartando }: {
+// Las otras consultas de la misma persona en el proyecto (mismo teléfono o
+// mail), para la ficha. Si falla, la sección no aparece.
+function useOtrasConsultas(leadId: string): Lead[] {
+  const activeProjectId = useActiveProjectId();
+  const [res, setRes] = useState<{ id: string; leads: Lead[] } | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch(withActiveProject(`/api/admin/leads?relacionadas=${encodeURIComponent(leadId)}`, activeProjectId))
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { leads?: Lead[] } | null) => { if (vivo) setRes({ id: leadId, leads: d?.leads ?? [] }); })
+      .catch(() => { if (vivo) setRes({ id: leadId, leads: [] }); });
+    return () => { vivo = false; };
+  }, [leadId, activeProjectId]);
+  return res?.id === leadId ? res.leads : [];
+}
+
+function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas, onDescarte, descartando, onAbrir }: {
   lead: Lead;
   proxima: ProximaVisita | null;
   onClose: () => void;
@@ -740,8 +783,11 @@ function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas, 
   /** Descarta la consulta, o la recupera si ya está descartada. */
   onDescarte: () => void;
   descartando: boolean;
+  /** Abre otra consulta (una de la misma persona). */
+  onAbrir: (id: string) => void;
 }) {
   const descartada = !!lead.discarded_at;
+  const otras = useOtrasConsultas(lead.id);
   const ci = Math.max(0, COLUMNS.findIndex(c => c.id === estadoDe(lead)));
   const column = COLUMNS[ci];
   const unit = useLeadUnit(lead.unit_name);
@@ -851,6 +897,29 @@ function LeadDetail({ lead, proxima, onClose, onWhatsApp, onMove, onVerVisitas, 
               <p className={`m-0 px-4 py-3 text-sm leading-relaxed text-gray-700 ${lead.unit_name ? 'border-t border-gray-100' : ''}`}>“{lead.message}”</p>
             )}
           </div>
+        )}
+
+        {otras.length > 0 && (
+          <section aria-label="Otras consultas de esta persona" className="flex flex-col gap-2.5">
+            <h3 className="m-0 text-sm font-semibold text-gray-900">Otras consultas de esta persona</h3>
+            <p className="m-0 -mt-1 text-[13px] text-gray-600">Mismo teléfono o mail. Fijate quién la atiende antes de escribirle.</p>
+            <ul className="m-0 p-0 list-none rounded-xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+              {otras.map(o => {
+                const etapa = LEAD_STAGE_LABEL_ONE[estadoDe(o) as LeadStage];
+                return (
+                  <li key={o.id}>
+                    <button type="button" onClick={() => onAbrir(o.id)} className="w-full text-left flex items-center gap-3 px-3.5 py-2.5 min-h-[52px] hover:bg-gray-50">
+                      <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                        <span className="text-sm font-medium text-gray-900 truncate">{o.unit_name ?? 'Consulta general'}</span>
+                        <span className="text-[13px] text-gray-600 truncate">{[o.discarded_at ? 'Descartada' : etapa, `llegó ${haceFrase(o.created_at)}`].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
 
         {lead.calificacion && (

@@ -99,11 +99,21 @@ describe('GET /api/admin/leads/tablero', () => {
     expect(body.stats.total).toBe(5);
   });
 
+  it('marca las cargadas que repiten persona (por teléfono)', async () => {
+    const ana = { ...lead(1), phone: '3515551234', email: null };
+    const results = board([{ data: [ana] }, { data: [] }, { data: [] }, { data: [] }], [1, 0, 0, 0], [1, 1, 0, 1, 0], [1, 1, 0, 0], null, []);
+    const supabase = setup([...results, { data: [ana, { ...lead(2, 'cerrado'), phone: '+54 9 351 555-1234', email: null }] }]);
+    const body = await (await get()).json();
+    expect(body.repetidos).toEqual({ [ana.id]: 1 });
+    const ultima = supabase.from.mock.results[supabase.from.mock.results.length - 1].value;
+    expect(ultima.in).toHaveBeenCalledWith('project_id', ['p1']);
+  });
+
   it('?status=&cursor= trae la página siguiente de esa columna', async () => {
     const supabase = setup([{ data: [lead(1, 'cerrado')] }]);
     const cursor = `2026-12-09T10:00:00+00:00|${ID(9)}`;
     const res = await get(`?status=cerrado&cursor=${encodeURIComponent(cursor)}&filtro=calientes`);
-    expect(await res.json()).toEqual({ leads: [lead(1, 'cerrado')], nextCursor: null });
+    expect(await res.json()).toEqual({ leads: [lead(1, 'cerrado')], nextCursor: null, repetidos: {} });
     const q = supabase.from.mock.results[0].value;
     expect(q.eq).toHaveBeenCalledWith('status', 'cerrado');
     expect(q.eq).toHaveBeenCalledWith('calificacion->>temperatura', 'caliente');

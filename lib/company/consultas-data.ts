@@ -7,6 +7,7 @@ import { escapeForOrIlike } from '@/lib/postgrest-search';
 import { CompanyDataError } from '@/lib/company/data-error';
 import { leadChannelLabel } from '@/lib/analytics/channels';
 import { leadUnitName } from '@/lib/lead-display';
+import { buscarRelacionadas, contarRepetidas } from '@/lib/lead-duplicados';
 import { afterCursor, leadCursorOf, parseLeadCursor } from '@/lib/lead-cursor';
 import type { CalificacionLead } from '@/types';
 
@@ -40,6 +41,8 @@ export interface CompanyLead {
   calificacion: CalificacionLead | null;
   /** Charla del bot (WhatsApp o chat del sitio) de la que salió; null si llegó por otro lado. */
   conversationId: string | null;
+  /** Cuántas otras consultas hizo la misma persona (mismo teléfono o mail) en la empresa. */
+  repetidas?: number;
 }
 
 export type ConsultasCounts = Record<'all' | 'descartadas' | LeadStage, number>;
@@ -104,6 +107,34 @@ function parseCursor(c: string): { at: string; id: string } {
 }
 const emptyCounts = (): ConsultasCounts => ({ all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 });
 
+// Cuántas otras consultas tiene cada una (misma persona, cualquier proyecto de la empresa).
+async function conRepetidas(leads: CompanyLead[], projectIds: string[]): Promise<CompanyLead[]> {
+  const rep = await contarRepetidas(createAdminClient(), projectIds, leads);
+  return leads.map((l) => (rep[l.id] ? { ...l, repetidas: rep[l.id] } : l));
+}
+
+/**
+ * Las otras consultas de la misma persona que `leadId` (mismo teléfono o mail)
+ * en cualquier proyecto de la empresa, descartadas incluidas, de la más nueva a
+ * la más vieja. 400 si el id está mal formado, 404 si no es de la empresa.
+ */
+export async function loadRelacionadas(company: MyCompany, leadId: string): Promise<CompanyLead[]> {
+  if (!isUuid(leadId)) throw new CompanyDataError('Id inválido.', 400);
+  const projects = await companyProjects(company.id);
+  const ids = projects.map((p) => p.id);
+  if (ids.length === 0) throw new CompanyDataError('Consulta no encontrada.', 404);
+  const admin = createAdminClient();
+  const { data, error } = await admin.from('leads').select('id, phone, email').eq('id', leadId).in('project_id', ids).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new CompanyDataError('Consulta no encontrada.', 404);
+  const lead = data as { id: string; phone: string | null; email: string | null };
+  type Fila = Record<string, unknown> & { id: string; phone: string | null; email: string | null; created_at: string };
+  const rows = (await buscarRelacionadas<Fila>(admin, ids, [lead], COLUMNS)).get(lead.id) ?? [];
+  const nameOf = new Map(projects.map((p) => [p.id, p.name]));
+  const channels = await channelsFor(rows);
+  return rows.map((row) => toLead(row, nameOf, channels));
+}
+
 /**
  * Una consulta de cualquier proyecto de la empresa, descartada o no (el link
  * directo ?consulta=<id> del panel). 400 si el id está mal formado, 404 si no
@@ -120,7 +151,8 @@ export async function loadConsulta(company: MyCompany, leadId: string): Promise<
   if (error) throw error;
   if (!data) throw new CompanyDataError('Consulta no encontrada.', 404);
   const row = data as Record<string, unknown>;
-  return toLead(row, new Map(projects.map((p) => [p.id, p.name])), await channelsFor([row]));
+  const [lead] = await conRepetidas([toLead(row, new Map(projects.map((p) => [p.id, p.name])), await channelsFor([row]))], projects.map((p) => p.id));
+  return lead;
 }
 
 /**
@@ -213,7 +245,7 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
 
   const page = (rows as Record<string, unknown>[]).slice(0, PAGE_SIZE);
   const channels = await channelsFor(page);
-  const leads = page.map((l) => toLead(l, nameOf, channels));
+  const leads = await conRepetidas(page.map((l) => toLead(l, nameOf, channels)), projects.map((p) => p.id));
   return {
     leads,
     counts,

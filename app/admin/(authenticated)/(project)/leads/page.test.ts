@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createElement, type ReactNode } from 'react';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 
 const { replace, busqueda, confirmar } = vi.hoisted(() => ({ replace: vi.fn(), busqueda: { valor: '' }, confirmar: vi.fn() }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
@@ -170,5 +170,32 @@ describe('Tablero: descartados', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Descartar consulta' }));
     await waitFor(() => expect(confirmar).toHaveBeenCalled());
     expect(f.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
+  });
+});
+
+describe('Tablero: la misma persona en varias consultas', () => {
+  it('marca la tarjeta y la ficha lista las otras; tocar una la abre', async () => {
+    const vieja = { ...leads[1], id: 'l3', unit_name: '4B', status: 'contactado', created_at: '2026-11-01T10:00:00Z' };
+    const conRepetidos = { ...tablero, repetidos: { l2: 1 } };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => {
+        if (url.startsWith('/api/admin/leads/tablero')) return conRepetidos;
+        if (url.includes('relacionadas=l2')) return { leads: [vieja] };
+        if (url.includes('relacionadas=')) return { leads: [] };
+        if (url.includes('id=l3')) return { lead: vieja };
+        return url.startsWith('/api/admin/leads') ? leads : [];
+      },
+    })));
+    montar('gestor');
+    await screen.findAllByText('Ana');
+    // La de Beto (escritorio y celular) dice "2 consultas"; la de Ana no.
+    expect(screen.getAllByText('2 consultas').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Beto' }));
+    const otras = await screen.findByRole('region', { name: 'Otras consultas de esta persona' });
+    expect(otras.textContent).toContain('4B');
+    expect(otras.textContent).toContain('Contactado');
+    fireEvent.click(within(otras).getByRole('button'));
+    await waitFor(() => expect(screen.getByRole('complementary', { name: 'Ficha del lead' }).textContent).toContain('4B'));
   });
 });

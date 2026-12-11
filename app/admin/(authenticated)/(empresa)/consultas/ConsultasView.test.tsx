@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 
 const router = { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() };
@@ -427,5 +427,32 @@ describe('ConsultasView', () => {
       render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')])} initialTeam={TEAM} meId="otra-persona" />);
       expect(screen.queryByRole('button', { name: 'Mías' })).toBeNull();
     });
+  });
+
+  it('la misma persona en varias consultas: marca en la lista y en el detalle las otras, que se abren', async () => {
+    searchString = 'consulta=l1';
+    const otra = lead('l7', 'Ana', { projectName: 'Torre II', unitName: '4B', status: 'contactado' });
+    fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
+      url.includes('relacionadas=l1') ? { leads: [otra] } : data([lead('l9', 'Nueva')]),
+    )));
+    render(<ConsultasView initialData={data([lead('l1', 'Ana', { repetidas: 1 }), lead('l2', 'Beto')])} initialTeam={TEAM} />);
+    // La fila de Ana lleva la marca; la de Beto no (el total de la bandeja también dice "2 consultas").
+    const filas = screen.getAllByRole('listitem');
+    expect(filas.find((li) => li.textContent?.includes('Ana'))?.textContent).toContain('2 consultas');
+    expect(filas.find((li) => li.textContent?.includes('Beto'))?.textContent).not.toContain('consultas');
+    const otras = await screen.findByRole('region', { name: 'Otras consultas de esta persona' });
+    expect(otras.textContent).toContain('Torre II · 4B');
+    expect(otras.textContent).toContain('Contactado');
+    const push = vi.spyOn(window.history, 'pushState');
+    fireEvent.click(within(otras).getByRole('button'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(null, '', expect.stringContaining('consulta=l7')));
+    push.mockRestore();
+  });
+
+  it('sin repetidas no pide las otras consultas', async () => {
+    searchString = 'consulta=l2';
+    render(<ConsultasView initialData={data([lead('l2', 'Beto')])} initialTeam={TEAM} />);
+    await act(async () => {});
+    expect(apiCalls()).toEqual([]);
   });
 });
