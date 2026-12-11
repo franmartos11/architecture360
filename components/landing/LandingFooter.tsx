@@ -10,9 +10,12 @@ export default function LandingFooter() {
           </div>
           <span className="text-sm text-white/50">© {new Date().getFullYear()} Atrium</span>
         </div>
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
           <a href="#producto" className="text-sm text-white/50 hover:text-white transition-colors">
             Producto
+          </a>
+          <a href="#asistente" className="text-sm text-white/50 hover:text-white transition-colors">
+            Asistente
           </a>
           <a href="#preguntas" className="text-sm text-white/50 hover:text-white transition-colors">
             Preguntas
@@ -21,7 +24,7 @@ export default function LandingFooter() {
             Ingresar
           </Link>
           <Link href="/admin/signup" className="text-sm text-white/50 hover:text-white transition-colors">
-            Registrarme
+            Pedir acceso
           </Link>
         </div>
       </div>

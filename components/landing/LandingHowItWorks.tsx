@@ -2,49 +2,43 @@ import Reveal from '@/components/ui/Reveal';
 
 const STEPS = [
   {
-    n: '01',
+    title: 'Pedí acceso para tu empresa',
+    copy: 'Entrás con tu cuenta de Google y nos contás de qué empresa sos. Cuando la habilitamos te llega un mail y ya podés invitar a tu equipo.',
+  },
+  {
     title: 'Cargá el proyecto',
-    copy: 'Datos, plantas, unidades con precio y superficie, amenidades y fotos. El wizard te guía la primera vez.',
+    copy: 'La carga guiada te lleva por los datos, las plantas, las unidades y los precios. Después sumás las panorámicas 360° y los planes de pago.',
   },
   {
-    n: '02',
-    title: 'Conectá los recorridos 360°',
-    copy: 'Subís las panorámicas de cada ambiente, las unís con hotspots y calibrás la orientación solar.',
-  },
-  {
-    n: '03',
-    title: 'Compartí el link',
-    copy: 'Cada proyecto tiene su propio sitio, listo para mandar a un cliente, a un concurso o a tu portfolio.',
+    title: 'Conectá el asistente y compartí el link',
+    copy: 'Escaneás un QR con el WhatsApp del proyecto, como en WhatsApp Web, prendés el chat del sitio y mandás el link a compradores e inmobiliarias.',
   },
 ];
 
 export default function LandingHowItWorks() {
   return (
-    <section id="como-funciona" className="py-14 md:py-16 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto grid md:grid-cols-[.85fr_1.15fr] gap-12">
-        <Reveal className="flex flex-col gap-3.5">
-          <span className="text-[11.5px] font-medium uppercase tracking-[0.16em] text-brand-300">Cómo funciona</span>
-          <h2 className="font-display text-3xl md:text-[40px] font-bold tracking-tight text-white leading-[1.08]">
-            Así se arma tu sitio.
+    <section id="como-funciona" className="border-t border-white/10 bg-white/[0.02] py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto grid lg:grid-cols-[.85fr_1.15fr] gap-12">
+        <div className="flex flex-col gap-4">
+          <h2 className="font-display text-3xl md:text-[44px] font-extrabold tracking-tight text-white leading-[1.06]">
+            Cómo se empieza.
           </h2>
-          <p className="text-[15.5px] leading-relaxed text-white/55">
-            Tres pasos desde el panel de administración. No hay que tocar código ni contratar hosting.
+          <p className="text-[16px] leading-relaxed text-white/55 max-w-md">
+            Todo se hace desde el panel. No hace falta tocar código, contratar hosting ni instalar nada.
           </p>
-        </Reveal>
+        </div>
 
         <div className="flex flex-col">
           {STEPS.map((step, i) => (
             <Reveal
-              key={step.n}
+              key={step.title}
               delay={i * 0.06}
-              className={`grid grid-cols-[52px_1fr] gap-5 py-5.5 border-t border-white/10 ${
-                i === STEPS.length - 1 ? 'border-b' : ''
-              }`}
+              className="grid grid-cols-[44px_1fr] gap-5 py-6 border-t border-white/10 last:border-b"
             >
-              <span className="font-display text-[15px] font-bold text-brand-400">{step.n}</span>
+              <span className="font-display text-2xl font-extrabold text-brand-400 leading-none pt-0.5">{i + 1}</span>
               <div className="flex flex-col gap-1.5">
                 <h3 className="font-display text-xl font-bold text-white">{step.title}</h3>
-                <p className="text-[14.5px] leading-relaxed text-white/55 max-w-lg">{step.copy}</p>
+                <p className="text-[15px] leading-relaxed text-white/55 max-w-xl">{step.copy}</p>
               </div>
             </Reveal>
           ))}

@@ -1,15 +1,14 @@
 'use client';
 
-import { FEATURES } from '@/lib/features';
 import { useState } from 'react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { Menu, X } from 'lucide-react';
 import Collapse from '@/components/ui/Collapse';
 
 const ANCHOR_LINKS = [
-  { href: '#producto', label: 'Producto' },
-  { href: '#portfolio', label: 'Portfolio' },
-  ...(FEATURES.social ? [{ href: '#comunidad', label: 'Comunidad' }] : []),
+  { href: '#producto', label: 'Sitio' },
+  { href: '#asistente', label: 'Asistente' },
+  { href: '#tablero', label: 'Tablero' },
   { href: '#como-funciona', label: 'Cómo funciona' },
   { href: '#preguntas', label: 'Preguntas' },
 ];
@@ -41,7 +40,7 @@ export default function LandingNav() {
               Ingresar
             </Link>
             <Link href="/admin/signup" className="px-4 py-2 rounded-lg bg-white text-stone-900 text-sm font-medium hover:bg-white/90 transition-colors">
-              Registrarme
+              Pedir acceso
             </Link>
           </div>
 
@@ -76,7 +75,7 @@ export default function LandingNav() {
               Ingresar
             </Link>
             <Link href="/admin/signup" className="flex-1 text-center text-sm font-medium bg-white text-stone-900 rounded-lg py-2.5">
-              Registrarme
+              Pedir acceso
             </Link>
           </div>
         </div>
