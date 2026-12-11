@@ -12,7 +12,7 @@ export const LANDING = {
    */
   demoSlug: 'duplex-rincones-de-manantiales-2' as string | null,
   /** WhatsApp de ventas de Atrium: solo dígitos, con código de país (ej. 5491155551234). */
-  whatsappVentas: null as string | null,
+  whatsappVentas: '5493517878609' as string | null,
 };
 
 const MENSAJE_VENTAS = 'Hola, quiero conocer Atrium para mi desarrollo.';
