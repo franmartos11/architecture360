@@ -10,7 +10,7 @@ export const LANDING = {
    * prendido. La página lo verifica en cada render (ver landingDemo), así que
    * despublicarlo saca los botones solo.
    */
-  demoSlug: 'manantiales-dos-2' as string | null,
+  demoSlug: 'duplex-rincones-de-manantiales-2' as string | null,
   /** WhatsApp de ventas de Atrium: solo dígitos, con código de país (ej. 5491155551234). */
   whatsappVentas: null as string | null,
 };
