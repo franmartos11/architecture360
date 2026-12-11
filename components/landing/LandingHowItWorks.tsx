@@ -17,13 +17,13 @@ const STEPS = [
 
 export default function LandingHowItWorks() {
   return (
-    <section id="como-funciona" className="border-t border-white/10 bg-white/[0.02] py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+    <section id="como-funciona" className="border-t border-[#DFE3DE] bg-[#ECEFEA] py-16 md:py-24 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto grid lg:grid-cols-[.85fr_1.15fr] gap-12">
         <div className="flex flex-col gap-4">
-          <h2 className="font-display text-3xl md:text-[44px] font-extrabold tracking-tight text-white leading-[1.06]">
+          <h2 className="font-display text-3xl md:text-[44px] font-extrabold tracking-tight text-[#1B1E1C] leading-[1.06]">
             Cómo se empieza.
           </h2>
-          <p className="text-[16px] leading-relaxed text-white/55 max-w-md">
+          <p className="text-[16px] leading-relaxed text-[#5C625E] max-w-md">
             Todo se hace desde el panel. No hace falta tocar código, contratar hosting ni instalar nada.
           </p>
         </div>
@@ -33,12 +33,12 @@ export default function LandingHowItWorks() {
             <Reveal
               key={step.title}
               delay={i * 0.06}
-              className="grid grid-cols-[44px_1fr] gap-5 py-6 border-t border-white/10 last:border-b"
+              className="grid grid-cols-[44px_1fr] gap-5 py-6 border-t border-[#DFE3DE] last:border-b"
             >
-              <span className="font-display text-2xl font-extrabold text-brand-400 leading-none pt-0.5">{i + 1}</span>
+              <span className="font-display text-2xl font-extrabold text-brand-500 leading-none pt-0.5">{i + 1}</span>
               <div className="flex flex-col gap-1.5">
-                <h3 className="font-display text-xl font-bold text-white">{step.title}</h3>
-                <p className="text-[15px] leading-relaxed text-white/55 max-w-xl">{step.copy}</p>
+                <h3 className="font-display text-xl font-bold text-[#1B1E1C]">{step.title}</h3>
+                <p className="text-[15px] leading-relaxed text-[#5C625E] max-w-xl">{step.copy}</p>
               </div>
             </Reveal>
           ))}

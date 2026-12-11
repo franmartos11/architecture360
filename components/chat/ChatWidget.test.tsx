@@ -222,6 +222,28 @@ describe('ChatWidget', () => {
     expect(screen.queryByRole('textbox', { name: 'Tu mensaje' })).toBeNull();
   });
 
+  it('con ?chat=1 en la dirección arranca abierto y saca el parámetro', async () => {
+    window.history.replaceState(null, '', '/proyecto/torre-sol?chat=1&ref=perez#top');
+    try {
+      render(<ChatWidget projectSlug="torre-sol" nombreBot={null} />);
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Tu mensaje' })).toBeTruthy());
+      expect(window.location.search).toBe('?ref=perez');
+      expect(window.location.hash).toBe('#top');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('sin ?chat=1 arranca cerrado', () => {
+    window.history.replaceState(null, '', '/proyecto/torre-sol?chat=0');
+    try {
+      render(<ChatWidget projectSlug="torre-sol" nombreBot={null} />);
+      expect(screen.queryByRole('textbox', { name: 'Tu mensaje' })).toBeNull();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('envía la ruta relativa dentro del proyecto para dar contexto al bot', async () => {
     window.history.pushState({}, '', '/proyecto/torre-sol/en/edificio/b1/unidad/4B');
     fetchMock.mockReturnValue(ok({ token: T, partes: ['Ok'], imagenes: [] }));

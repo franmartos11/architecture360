@@ -10,7 +10,7 @@ import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import { useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
-import { useAbrirChat, useHayBotonChatEnPagina } from '@/lib/chat/abrir-chat';
+import { abrirChat, useAbrirChat, useHayBotonChatEnPagina } from '@/lib/chat/abrir-chat';
 
 // Chat del sitio: el asistente del proyecto (el mismo cerebro del bot de
 // WhatsApp) en una burbuja. La charla vive en el servidor; el navegador solo
@@ -159,6 +159,17 @@ export default function ChatWidget({
   // el celular), abre desde ahí y la burbuja flotante no se muestra.
   useAbrirChat(abrir);
   const botonEnPagina = useHayBotonChatEnPagina();
+
+  // Un link con ?chat=1 (el "Probá el asistente" de la landing de Atrium, o
+  // una campaña) llega con la charla abierta. Se saca el parámetro para que
+  // recargar o compartir la página no la vuelva a abrir.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('chat') !== '1') return;
+    url.searchParams.delete('chat');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    abrirChat();
+  }, []);
 
   const enviar = async (mensaje: string, reintento = false) => {
     const limpio = mensaje.trim().slice(0, MAX_MENSAJE);

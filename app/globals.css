@@ -1305,13 +1305,15 @@ html.js [data-web-template='editorial'] [data-reveal].ed-curtain:not([data-revea
 /* Alto de la barra de AppShell (las secciones viven en el menú lateral, ya no en una segunda fila). */
 :root { --app-bar-h: 3.5rem; }
 
-/* Landing de Atrium: la conversación del hero aparece mensaje por mensaje,
-   una sola vez al cargar (--lp-d = demora de cada mensaje). */
+/* Landing de Atrium: la conversación del asistente aparece mensaje por
+   mensaje la primera vez que se llega a ella scrolleando (el Reveal que la
+   envuelve pasa a data-revealed='anim'). Si ya estaba en pantalla o no hay
+   JS, se ve entera. --lp-d = demora de cada mensaje. */
 @keyframes lp-chat-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
-.lp-chat-in {
+[data-revealed='anim'] .lp-chat-in {
   animation: lp-chat-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) var(--lp-d, 0s) both;
 }
 @media (prefers-reduced-motion: reduce) {

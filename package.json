@@ -15,6 +15,7 @@
     "test": "vitest run",
     "db:seed": "node --env-file=.env.local scripts/seed-supabase.ts",
     "backfill:previews": "node --env-file=.env.local scripts/backfill-panorama-previews.ts",
+    "og:landing": "node scripts/og-landing.mjs",
     "bot": "tsx --env-file=.env.bot scripts/whatsapp-bot.ts"
   },
   "dependencies": {
