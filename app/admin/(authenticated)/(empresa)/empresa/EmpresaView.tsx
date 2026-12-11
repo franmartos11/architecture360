@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import Dialog from '@/components/ui/Dialog';
+import InviteDialog from './InviteDialog';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { Avatar, Badge, Card, CardHeader, ProgressBar, screenLeadClass, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
@@ -24,6 +25,14 @@ const selectClass = `${fieldClass} !min-h-[44px] sm:!min-h-10`;
 const labelClass = 'flex flex-col gap-1.5 text-[13px] font-medium text-gray-700';
 
 const memberName = (m: Member) => m.displayName ?? m.email ?? 'Sin nombre';
+
+// Personas: administradores, después gestores, después editores; dentro de cada rol, por nombre.
+const ROLE_ORDER: Record<CompanyRole, number> = { administrador: 0, gestor: 1, editor: 2 };
+const sortMembers = (ms: Member[]) => [...ms].sort((a, b) =>
+  ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || memberName(a).localeCompare(memberName(b), 'es', { sensitivity: 'base' }));
+const sinAcentos = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Desde cuántas personas aparece el buscador. */
+const BUSCAR_DESDE = 7;
 const lastSeenAt = (iso: string | null, now: Date) => (iso ? formatRelativeTime(iso, 'es', now.getTime()) : 'Nunca entró');
 
 // El servidor entrega la ficha ya armada (initialData); acá solo se vuelve a pedir
@@ -39,10 +48,9 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   const [data, setData] = useState<EmpresaData | null>(initialData);
   const [loadError, setLoadError] = useState(initialError ?? '');
   const [name, setName] = useState(initialData?.company.name ?? '');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<CompanyRole>('editor');
+  const [inviting, setInviting] = useState(false);
+  const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
-  const inviteRef = useRef<HTMLInputElement>(null);
   // "Hace 3 horas" con la hora del servidor en el primer render: la hidratación coincide.
   const now = useNow(renderedAt);
   const lastSeen = (iso: string | null) => lastSeenAt(iso, now);
@@ -99,12 +107,6 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   const rename = (e: React.FormEvent) => {
     e.preventDefault();
     return act('/api/admin/empresa', json('PATCH', { name }), 'Nombre actualizado.', 'No se pudo cambiar el nombre.');
-  };
-
-  const invite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const ok = await act('/api/admin/empresa/invitaciones', json('POST', { email: inviteEmail, role: inviteRole }), 'Invitación enviada.', 'No se pudo invitar.');
-    if (ok) setInviteEmail('');
   };
 
   // Quien deja de atender consultas (lo sacan o pasa a editor) y tiene abiertas: se elige qué hacer con ellas.
@@ -266,6 +268,10 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   };
 
   const full = data ? data.company.projectCount >= data.company.maxProjects : false;
+  const conBuscador = (data?.members.length ?? 0) >= BUSCAR_DESDE;
+  const qn = sinAcentos(q.trim());
+  const rows = sortMembers(data?.members ?? []).filter((m) =>
+    !conBuscador || !qn || sinAcentos(`${m.displayName ?? ''} ${m.email ?? ''}`).includes(qn));
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#F5F3EE]">
@@ -290,14 +296,24 @@ export default function EmpresaView({ initialData, initialError = null, rendered
                     </p>
                   </div>
                   {isAdmin && (
-                    <button type="button" onClick={() => inviteRef.current?.focus()} className={btnMain}>
+                    <button type="button" onClick={() => setInviting(true)} className={btnMain}>
                       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
                       Invitar
                     </button>
                   )}
                 </div>
+                {conBuscador && (
+                  <div className="px-5 pb-3">
+                    <label className="relative block max-w-[360px]">
+                      <span className="sr-only">Buscar persona</span>
+                      <svg aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre o mail" className={`${selectClass} !pl-9`} />
+                    </label>
+                  </div>
+                )}
                 <ResponsiveTable
-                  rows={data.members}
+                  rows={rows}
+                  empty={<p className="m-0 px-5 pb-5 text-sm text-gray-600">Nadie coincide con «{q.trim()}».</p>}
                   rowKey={(m) => m.userId}
                   columns={[
                     { key: 'person', header: 'Persona', cell: person },
@@ -318,22 +334,6 @@ export default function EmpresaView({ initialData, initialError = null, rendered
                 />
                 <div className="h-5 sm:hidden" />
 
-                {isAdmin && (
-                  <form onSubmit={invite} aria-label="Invitar" className="border-t border-gray-100 p-5 flex flex-wrap items-end gap-3">
-                    <label className={`${labelClass} flex-1 basis-[220px]`}>
-                      Mail
-                      <input ref={inviteRef} type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} required maxLength={254}
-                        placeholder="mail@ejemplo.com" className={selectClass} />
-                    </label>
-                    <label className={`${labelClass} max-sm:basis-full`}>
-                      Rol
-                      <select value={inviteRole} onChange={(e) => isCompanyRole(e.target.value) && setInviteRole(e.target.value)} className={`${selectClass} sm:!w-auto`}>
-                        {COMPANY_ROLES.map((r) => <option key={r} value={r}>{COMPANY_ROLE_LABELS[r]}</option>)}
-                      </select>
-                    </label>
-                    <button type="submit" disabled={busy || !inviteEmail.trim()} className={`${btnMain} max-sm:w-full`}>Enviar invitación</button>
-                  </form>
-                )}
               </Card>
 
               {isAdmin && data.invitations.length > 0 && (
@@ -414,6 +414,9 @@ export default function EmpresaView({ initialData, initialError = null, rendered
           </div>
         )}
       </main>
+      {inviting && data && (
+        <InviteDialog companyName={data.company.name} onClose={() => setInviting(false)} onInvited={load} />
+      )}
       {dejaConsultas && data && (
         <DejaConsultasDialog
           key={dejaConsultas.member.userId + dejaConsultas.mode}

@@ -14,7 +14,8 @@ import { loadEmpresa } from './empresa-data';
 
 const getUserById = vi.fn();
 function setup(results: MockResult[]) {
-  const admin = mockSupabase({ results });
+  // Sin company_member_accounts en la base: cae a una lectura de Auth por miembro (lib/company/member-accounts.test.ts prueba la función).
+  const admin = mockSupabase({ results, rpc: [{ data: null, error: { code: 'PGRST202', message: 'no' } }] });
   (admin.auth as Record<string, unknown>).admin = { getUserById };
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
   return admin;

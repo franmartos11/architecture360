@@ -4064,3 +4064,19 @@ $$;
 drop trigger if exists leads_asignar_por_turno on leads;
 create trigger leads_asignar_por_turno before insert on leads
   for each row execute function asignar_consulta_por_turno();
+
+-- ─── Cuentas de los miembros de una empresa ──────────────────────────
+-- Mail y último ingreso viven en auth.users: en vez de pedir cada usuario a
+-- la API de Auth (una ida y vuelta por miembro), una sola lectura. Solo el
+-- service role la puede ejecutar; el código filtra por la empresa de quien pide.
+create or replace function company_member_accounts(p_company uuid)
+returns table (user_id uuid, email text, last_sign_in_at timestamptz)
+language sql stable security definer set search_path = public, auth, pg_temp as $$
+  select m.user_id, u.email::text, u.last_sign_in_at
+  from company_members m
+  join auth.users u on u.id = m.user_id
+  where m.company_id = p_company
+$$;
+
+revoke all on function company_member_accounts(uuid) from public, anon, authenticated;
+grant execute on function company_member_accounts(uuid) to service_role;

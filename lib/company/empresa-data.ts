@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 import { loadReparto, type Reparto } from '@/lib/company/reparto';
 import { loadCargas, type Carga } from '@/lib/company/cargas';
+import { loadMemberAccounts } from '@/lib/company/member-accounts';
 
 export interface EmpresaMember {
   userId: string;
@@ -46,7 +47,7 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
   const userIds = members.map((m) => m.user_id);
 
   // Todo lo que sigue depende solo de la lista de miembros: en paralelo.
-  const [profilesRes, countRes, invitationsRes, authUsers, reparto, cargas] = await Promise.all([
+  const [profilesRes, countRes, invitationsRes, accounts, reparto, cargas] = await Promise.all([
     admin.from('profiles').select('id, handle, display_name, avatar_image').in('id', userIds),
     admin.from('projects').select('id', { count: 'exact', head: true }).eq('company_id', company.id),
     isAdmin
@@ -57,9 +58,8 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
           .eq('status', 'pending')
           .order('created_at', { ascending: true })
       : Promise.resolve({ data: null, error: null }),
-    // Mail y último ingreso: solo están en Auth. Una lectura por miembro sirve para los
-    // dos; si falla, ese miembro queda sin mail (se muestra su nombre) y sin último ingreso.
-    Promise.allSettled(userIds.map((id) => admin.auth.admin.getUserById(id))),
+    // Mail y último ingreso: solo están en Auth.
+    loadMemberAccounts(company.id, userIds),
     loadReparto(company.id),
     company.role === 'editor' ? Promise.resolve(null) : loadCargas(company.id),
   ]);
@@ -72,14 +72,6 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
     .filter((i) => isCompanyRole(i.role))
     .map((i) => ({ id: i.id as string, email: i.email as string, role: i.role as CompanyRole, createdAt: i.created_at as string }));
 
-  const authById = new Map<string, { email: string | null; lastSignInAt: string | null }>();
-  userIds.forEach((id, i) => {
-    const r = authUsers[i];
-    const user = r.status === 'fulfilled' && !r.value.error ? r.value.data?.user : null;
-    if (!user) console.error('[loadEmpresa] no se pudo leer el usuario', id, r.status === 'rejected' ? r.reason : r.value.error);
-    authById.set(id, { email: user?.email ?? null, lastSignInAt: user?.last_sign_in_at ?? null });
-  });
-
   return {
     company: { id: company.id, name: company.name, status: company.status, maxProjects: company.maxProjects, projectCount: countRes.count ?? 0 },
     role: company.role,
@@ -87,12 +79,12 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
       const p = profileById.get(m.user_id);
       return {
         userId: m.user_id,
-        email: authById.get(m.user_id)?.email ?? null,
+        email: accounts.get(m.user_id)?.email ?? null,
         displayName: (p?.display_name as string | null) ?? null,
         handle: (p?.handle as string | null) ?? null,
         avatarImage: (p?.avatar_image as string | null) ?? null,
         role: m.role,
-        lastSignInAt: authById.get(m.user_id)?.lastSignInAt ?? null,
+        lastSignInAt: accounts.get(m.user_id)?.lastSignInAt ?? null,
       };
     }),
     invitations,

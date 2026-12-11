@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
 const confirmMock = vi.hoisted(() => vi.fn<(o: { title: string; message: string }) => Promise<boolean>>(async () => true));
@@ -248,6 +248,86 @@ describe('EmpresaView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reenviar la invitación a nuevo@b.c' }));
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(llamadas()[0]).toEqual(['/api/admin/empresa/invitaciones/i1', 'POST', null]);
+    });
+  });
+
+  describe('orden y búsqueda', () => {
+    const nombres = () => [...document.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('.font-medium')?.textContent);
+
+    it('administradores, gestores y editores; dentro de cada rol por nombre', () => {
+      render(<EmpresaView initialData={equipo({ members: [persona('u3', 'Ceci', 'editor'), persona('u2', 'Zoe', 'gestor'), persona('u4', 'Ángel', 'gestor'), ana] })} />);
+      expect(nombres()).toEqual(['Ana', 'Ángel', 'Zoe', 'Ceci']);
+    });
+
+    it('con pocas personas no hay buscador', () => {
+      render(<EmpresaView initialData={equipo()} />);
+      expect(screen.queryByRole('searchbox', { name: 'Buscar persona' })).toBeNull();
+    });
+
+    it('con 7 o más: busca por nombre o mail, sin importar acentos', () => {
+      const muchos = [ana, ...['Beto', 'Ceci', 'Dani', 'Eli', 'Fede', 'Gómez'].map((n, i) => persona(`u${i + 2}`, n, 'gestor'))];
+      render(<EmpresaView initialData={equipo({ members: muchos })} />);
+      const buscar = screen.getByRole('searchbox', { name: 'Buscar persona' });
+      fireEvent.change(buscar, { target: { value: 'gomez' } });
+      expect(nombres()).toEqual(['Gómez']);
+      fireEvent.change(buscar, { target: { value: 'u3@' } });
+      expect(nombres()).toEqual(['Ceci']);
+      fireEvent.change(buscar, { target: { value: 'nadie' } });
+      expect(screen.getByText('Nadie coincide con «nadie».')).toBeTruthy();
+    });
+  });
+
+  describe('invitar', () => {
+    const abrir = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Invitar' }));
+      return screen.getByRole('dialog');
+    };
+
+    it('varios mails con un rol: manda la lista y cierra si salieron todas', async () => {
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => new Response(JSON.stringify(
+        init?.method === 'POST'
+          ? { ok: true, resultados: [{ email: 'x@y.com', estado: 'invitada' }, { email: 'z@y.com', estado: 'invitada' }] }
+          : equipo(),
+      ), { status: init?.method === 'POST' ? 201 : 200 }));
+      render(<EmpresaView initialData={equipo()} />);
+      abrir();
+      expect(screen.getByText(/Atiende las consultas y ve las métricas/)).toBeTruthy();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Mails' }), { target: { value: 'X@y.com\nAna <z@y.com>' } });
+      fireEvent.click(screen.getByRole('radio', { name: /Gestor/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Invitar a 2' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(llamadas()[0]).toEqual(['/api/admin/empresa/invitaciones', 'POST', JSON.stringify({ emails: ['x@y.com', 'z@y.com'], role: 'gestor' })]);
+      expect(llamadas()[1]).toEqual(['/api/admin/empresa', 'GET', null]); // recarga la ficha
+    });
+
+    it('algo que no es mail: lo señala y no deja mandar', () => {
+      render(<EmpresaView initialData={equipo()} />);
+      const dialog = abrir();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Mails' }), { target: { value: 'x@y.com, hola' } });
+      expect(screen.getByText('Revisá: hola')).toBeTruthy();
+      expect((within(dialog).getByRole('button', { name: 'Invitar' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('las que no salieron: queda abierto con el motivo y deja para reintentar solo las que se pueden', async () => {
+      fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => new Response(JSON.stringify(
+        init?.method === 'POST'
+          ? { ok: true, resultados: [
+              { email: 'nuevo@y.com', estado: 'invitada' },
+              { email: 'yo@acme.com', estado: 'ya_miembro' },
+              { email: 'tarde@y.com', estado: 'limite' },
+            ] }
+          : equipo(),
+      ), { status: init?.method === 'POST' ? 201 : 200 }));
+      render(<EmpresaView initialData={equipo()} />);
+      abrir();
+      const campo = screen.getByRole('textbox', { name: 'Mails' }) as HTMLTextAreaElement;
+      fireEvent.change(campo, { target: { value: 'nuevo@y.com yo@acme.com tarde@y.com' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Invitar a 3' }));
+      const aviso = await screen.findByText('2 no se pudieron invitar:');
+      expect(aviso.parentElement?.textContent).toContain('yo@acme.com: ya está en el equipo');
+      expect(aviso.parentElement?.textContent).toContain('tarde@y.com: llegaste al límite');
+      expect(campo.value).toBe('tarde@y.com');
+      expect(screen.getByRole('dialog')).toBeTruthy();
     });
   });
 });
