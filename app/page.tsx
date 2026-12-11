@@ -1,6 +1,8 @@
 import { FEATURES } from '@/lib/features';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getPublicProjectBySlug } from '@/data/project-repository';
+import { LANDING, landingDemo } from '@/lib/landing';
 import LandingNav from '@/components/landing/LandingNav';
 import LandingHero from '@/components/landing/LandingHero';
 import LandingPains from '@/components/landing/LandingPains';
@@ -23,19 +25,33 @@ import LandingFooter from '@/components/landing/LandingFooter';
 //
 // Si ya hay sesión, no tiene sentido mostrarle la landing a alguien que ya
 // es cuenta — lo mandamos al feed, o a sus proyectos con la red social apagada.
+// El proyecto de ejemplo se consulta con la misma lectura cacheada del sitio
+// público. Si no está publicado, o la base no responde, la landing sale igual,
+// sin los botones de ejemplo: nunca un link a "Proyecto no encontrado".
+async function cargarDemo() {
+  const slug = LANDING.demoSlug?.trim();
+  if (!slug) return null;
+  try {
+    return landingDemo(slug, await getPublicProjectBySlug(slug));
+  } catch {
+    return null;
+  }
+}
+
 export default async function HomePage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (user) redirect(FEATURES.social ? '/feed' : '/admin/proyectos');
+  const demo = await cargarDemo();
 
   return (
     <div className="min-h-screen bg-[#F5F6F3] text-[#1B1E1C]">
       <LandingNav />
-      <LandingHero />
+      <LandingHero demo={demo?.proyecto ?? null} />
       <LandingPains />
       <LandingShow />
-      <LandingTypes />
-      <LandingAssistant />
+      <LandingTypes demo={demo?.proyecto ?? null} />
+      <LandingAssistant probar={demo?.asistente ?? null} />
       <LandingBoard />
       <LandingHowItWorks />
       <LandingFaq />

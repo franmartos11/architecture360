@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { demoHref, whatsappVentasHref } from './landing';
+import { demoHref, landingDemo, whatsappVentasHref } from './landing';
 
 describe('demoHref', () => {
   it('sin proyecto de ejemplo no hay link', () => {
@@ -10,6 +10,24 @@ describe('demoHref', () => {
   it('arma el link al sitio del proyecto, con el chat abierto si se pide', () => {
     expect(demoHref(false, 'torre-sol')).toBe('/proyecto/torre-sol');
     expect(demoHref(true, ' torre-sol ')).toBe('/proyecto/torre-sol?chat=1');
+  });
+});
+
+describe('landingDemo', () => {
+  it('sin slug o sin proyecto publicado no hay links', () => {
+    expect(landingDemo(null, { chat: {} })).toBeNull();
+    expect(landingDemo('torre-sol', undefined)).toBeNull();
+  });
+
+  it('publicado con chat: proyecto y asistente', () => {
+    expect(landingDemo('torre-sol', { chat: { nombreBot: null } })).toEqual({
+      proyecto: '/proyecto/torre-sol',
+      asistente: '/proyecto/torre-sol?chat=1',
+    });
+  });
+
+  it('publicado sin chat: solo el proyecto', () => {
+    expect(landingDemo('torre-sol', {})).toEqual({ proyecto: '/proyecto/torre-sol', asistente: null });
   });
 });
 

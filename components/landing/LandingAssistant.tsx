@@ -1,7 +1,6 @@
 import type { CSSProperties } from 'react';
 import Reveal from '@/components/ui/Reveal';
 import { FileText, CalendarCheck, Mic, Flame, MessageCircle } from 'lucide-react';
-import { demoHref } from '@/lib/landing';
 
 // El asistente con IA como vendedor de primera línea. Todo lo que se cuenta
 // acá lo hace el bot hoy (lib/whatsapp-bot): buscar_unidades, enviar_imagenes
@@ -76,8 +75,7 @@ const CONVERSACION: Msg[] = [
   { from: 'aviso', text: 'Visita agendada: sábado, 11 h' },
 ];
 
-export default function LandingAssistant() {
-  const probar = demoHref(true);
+export default function LandingAssistant({ probar }: { probar: string | null }) {
   return (
     <section id="asistente" className="border-t border-[#DFE3DE] bg-[#ECEFEA] py-16 md:py-24 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto flex flex-col gap-16">

@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Eye, Compass, MessageCircle } from 'lucide-react';
-import { demoHref } from '@/lib/landing';
 
 // Demo de los tipos de desarrollo (lib/project-types.ts): el visitante
 // cambia de tipo, toca una unidad/lote/espacio en el plano y ve lo que vería
@@ -183,8 +182,7 @@ const ESTADO_CHIP: Record<Estado, string> = {
   vendida: 'bg-[#ECEFEA] text-[#5C625E]',
 };
 
-export default function LandingTypes() {
-  const demo = demoHref();
+export default function LandingTypes({ demo }: { demo: string | null }) {
   const [tipoId, setTipoId] = useState(TIPOS[0].id);
   const tipo = TIPOS.find((t) => t.id === tipoId) ?? TIPOS[0];
   const [elegidos, setElegidos] = useState<Record<string, string>>({});

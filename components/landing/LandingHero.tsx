@@ -1,15 +1,14 @@
 import Image from 'next/image';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { Compass, MessageCircle } from 'lucide-react';
-import { demoHref, whatsappVentasHref } from '@/lib/landing';
+import { whatsappVentasHref } from '@/lib/landing';
 
 // El dolor de la desarrolladora es vender a alguien que no puede ir a ver
 // el proyecto: porque está en pozo o en obra, o porque vive en otro lado.
 // El hero lo pone en palabras y muestra la respuesta: el comprador ya está
 // adentro de la unidad 4B (la misma que aparece en la demo, en el chat del
 // asistente y en el plan de pagos más abajo).
-export default function LandingHero() {
-  const demo = demoHref();
+export default function LandingHero({ demo }: { demo: string | null }) {
   const ventas = whatsappVentasHref();
   return (
     <section id="top" className="relative min-h-[100dvh] flex flex-col justify-center pt-24 pb-14 md:pt-28 px-4 sm:px-6 lg:px-8 overflow-hidden">
