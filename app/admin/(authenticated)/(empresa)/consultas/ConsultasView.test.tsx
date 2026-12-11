@@ -19,11 +19,12 @@ vi.mock('@/lib/open-project', () => ({ openProject: vi.fn() }));
 // Seguimiento de mentira: un campo con estado propio que avisa "sin guardar".
 vi.mock('@/components/admin/LeadFollowUp', () => ({
   UNSAVED_MESSAGE: 'Tenés cambios sin guardar. ¿Descartarlos?',
-  default: function FollowUp({ onDirtyChange, members, onStage }: { onDirtyChange?: (d: boolean) => void; members: { userId: string; label: string }[]; onStage: (s: string) => void }) {
+  default: function FollowUp({ onDirtyChange, members, onStage, onDiscardChange }: { onDirtyChange?: (d: boolean) => void; members: { userId: string; label: string }[]; onStage: (s: string) => void; onDiscardChange: (d: boolean) => void }) {
     const [v, setV] = useState('');
     return (
       <div>
         <button type="button" onClick={() => onStage('contactado')}>Pasar a contactado</button>
+        <button type="button" onClick={() => onDiscardChange(true)}>Descartar de mentira</button>
         <input aria-label="Próximo paso" value={v} onChange={(e) => { setV(e.target.value); onDirtyChange?.(e.target.value !== ''); }} />
         <span data-testid="team">{members.map((m) => m.label).join(',')}</span>
       </div>
@@ -36,12 +37,13 @@ import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
 
 const lead = (id: string, name: string, extra: Partial<CompanyLead> = {}): CompanyLead => ({
   id, projectId: 'p1', projectName: 'Torre I', name, email: null, phone: null, unitId: null, unitName: null, source: null,
-  status: 'nuevo', createdAt: '2026-12-09T10:00:00Z', assignedTo: null, nextStep: null, nextStepAt: null, discardedAt: null, ...extra,
+  status: 'nuevo', createdAt: '2026-12-09T10:00:00Z', assignedTo: null, nextStep: null, nextStepAt: null, discardedAt: null,
+  message: null, channel: null, calificacion: null, ...extra,
 });
-const data = (leads: CompanyLead[]): ConsultasData => ({
+const data = (leads: CompanyLead[], nextCursor: string | null = null, all = leads.length): ConsultasData => ({
   leads,
-  counts: { all: leads.length, nuevo: leads.length, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
-  truncated: false,
+  counts: { all, nuevo: all, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
+  nextCursor,
   projects: [{ id: 'p1', name: 'Torre I' }],
 });
 const TEAM = [{ userId: '11111111-1111-4111-8111-111111111111', label: 'Ana' }];
@@ -65,6 +67,7 @@ describe('ConsultasView', () => {
     searchString = 'consulta=l1';
     render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')])} initialTeam={TEAM} />);
     expect(screen.getAllByText('Ana Pérez').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
     expect(screen.getByRole('option', { name: 'Ana' })).toBeTruthy();
     expect(screen.getByTestId('team').textContent).toBe('Ana');
     await act(async () => {});
@@ -91,6 +94,8 @@ describe('ConsultasView', () => {
 
   it('al cambiar un filtro pide la bandeja con ese filtro', async () => {
     render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} />);
+    expect(screen.queryByLabelText('Responsable')).toBeNull(); // plegados detrás de "Filtros"
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
     fireEvent.change(screen.getByLabelText('Responsable'), { target: { value: 'sin' } });
     await waitFor(() => expect(apiCalls()).toHaveLength(1));
     expect(apiCalls()[0]).toBe('/api/admin/empresa/consultas?responsable=sin');
@@ -150,7 +155,7 @@ describe('ConsultasView', () => {
     vi.setSystemTime(renderedAt + 5_000); // en el navegador ya pasaron los 3 días
     try {
       render(<ConsultasView initialData={data([lead('l1', 'Ana', { createdAt: '2026-12-01T12:00:00Z' })])} initialTeam={TEAM} renderedAt={renderedAt} />);
-      expect(screen.getByText('2 d')).toBeTruthy();
+      expect(screen.getByText('hace 2 d')).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -166,5 +171,175 @@ describe('ConsultasView', () => {
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
     expect(router.refresh).not.toHaveBeenCalled();
     window.removeEventListener('atrium:leads-changed', changed);
+  });
+
+  it('"Cargar más" pide la página siguiente con el cursor y la agrega abajo', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(data([lead('l2', 'Beto'), lead('l1', 'Ana repetida')], null, 2))));
+    render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')], 'c1|x', 3)} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: 'viejas', q: '' }} />);
+    expect(screen.getByText('1 de 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Cargar más \(2 restantes\)/ }));
+    await waitFor(() => expect(screen.getByText('Beto')).toBeTruthy());
+    expect(apiCalls()).toEqual([`/api/admin/empresa/consultas?project=p1&cursor=${encodeURIComponent('c1|x')}`]);
+    expect(screen.getByText('Ana Pérez')).toBeTruthy();
+    expect(screen.queryByText('Ana repetida')).toBeNull(); // no repite la que ya estaba
+    expect(screen.queryByRole('button', { name: /Cargar más/ })).toBeNull(); // no hay más
+    expect(screen.getByText('2 consultas')).toBeTruthy();
+  });
+
+  it('si falla la página siguiente, avisa y deja reintentar', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 500 }));
+    render(<ConsultasView initialData={data([lead('l1', 'Ana')], 'c1|x', 3)} initialTeam={TEAM} />);
+    fireEvent.click(screen.getByRole('button', { name: /Cargar más/ }));
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('No se pudieron cargar más.');
+  });
+
+  it('descartar saca la consulta de la lista y corrige los conteos sin volver a pedir la bandeja', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}'));
+    searchString = 'consulta=l1';
+    render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto')])} initialTeam={TEAM} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar de mentira' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^Descartadas 1/ })).toBeTruthy());
+    expect(screen.getByRole('radio', { name: /^Todas 1/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /^Nuevos 1/ })).toBeTruthy();
+    expect(screen.queryAllByText('Ana Pérez')).toHaveLength(0);
+    // La bandeja no se vuelve a pedir (el mock no saca ?consulta= de la URL: a lo sumo la busca sola).
+    expect(apiCalls().filter((u) => !u.includes('id='))).toEqual([]);
+  });
+
+  it('tarjeta y detalle: sin nombre usa el mail, etapa en singular, mensaje y calificación del bot', async () => {
+    searchString = 'consulta=l1';
+    const l = lead('l1', '', {
+      name: null, email: 'ana@mail.com', source: 'chat_web', unitName: 'D2-A', message: 'Quiere visitar el sábado.\nTiene crédito.',
+      channel: 'RE/MAX Centro', calificacion: { temperatura: 'caliente', presupuesto: 'USD 120.000', ambientes: null, proposito: null, plazo: null, financiacion: null, actualizada_at: '2026-12-09T10:00:00Z' },
+    });
+    render(<ConsultasView initialData={data([l])} initialTeam={TEAM} />);
+    expect(screen.getByRole('heading', { name: 'ana@mail.com' })).toBeTruthy();
+    expect(screen.getByText('“Quiere visitar el sábado.”')).toBeTruthy(); // primer renglón en la tarjeta
+    expect(screen.getAllByText('Nuevo').length).toBeGreaterThan(0);
+    expect(screen.getByText('Consultó por la unidad D2-A de Torre I desde el chat del sitio · 9 de dic de 2026')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Resumen del chat' })).toBeTruthy();
+    expect(screen.getByText('RE/MAX Centro')).toBeTruthy();
+    expect(screen.getByText('USD 120.000')).toBeTruthy();
+  });
+
+  describe('etapa 3', () => {
+    const ANA = TEAM[0].userId;
+    const patches = () => fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH').map((c) => [String(c[0]), JSON.parse(String((c[1] as RequestInit).body))]);
+
+    it('la tarjeta muestra el responsable, "Sin responder" si pasó una semana y "Sin próximo paso" si la están trabajando', () => {
+      const renderedAt = Date.parse('2026-12-20T12:00:00Z');
+      render(<ConsultasView initialData={data([
+        lead('l1', 'Vieja', { createdAt: '2026-12-01T12:00:00Z' }),
+        lead('l2', 'Contactada', { status: 'contactado', assignedTo: ANA, message: 'Hola' }),
+      ])} initialTeam={TEAM} renderedAt={renderedAt} />);
+      expect(screen.getByText('Sin responder')).toBeTruthy();
+      expect(screen.getByText('hace 19 d').className).toContain('text-red-700');
+      expect(screen.getByText('Sin asignar')).toBeTruthy();
+      expect(screen.getAllByText('Ana').length).toBeGreaterThan(0);
+      expect(screen.getByText('Sin próximo paso')).toBeTruthy();
+      expect(screen.queryByText('“Hola”')).toBeNull();
+    });
+
+    it('j/k y las flechas del detalle pasan a la siguiente/anterior; escribiendo en un campo, j no navega', async () => {
+      const push = vi.spyOn(window.history, 'pushState');
+      searchString = 'consulta=l2';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto'), lead('l3', 'Caro')])} initialTeam={TEAM} />);
+      // Las flechas van dos veces (arriba en el celular, en la cabecera en escritorio); el CSS muestra una.
+      expect(screen.getAllByText('2 de 3')).toHaveLength(2);
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(push).toHaveBeenLastCalledWith(null, '', '/admin/consultas?consulta=l3'));
+      fireEvent.keyDown(document.body, { key: 'k' });
+      await waitFor(() => expect(push).toHaveBeenLastCalledWith(null, '', '/admin/consultas?consulta=l1'));
+      push.mockClear();
+      fireEvent.keyDown(screen.getByLabelText('Buscar'), { key: 'j' });
+      fireEvent.keyDown(document.body, { key: 'j', metaKey: true });
+      await act(async () => {});
+      expect(push).not.toHaveBeenCalled();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Consulta siguiente' })[0]);
+      await waitFor(() => expect(push).toHaveBeenLastCalledWith(null, '', '/admin/consultas?consulta=l3'));
+      push.mockRestore();
+    });
+
+    it('la flecha de anterior está apagada en la primera; la de siguiente, en la última si no hay más páginas', () => {
+      searchString = 'consulta=l1';
+      const { unmount } = render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto')])} initialTeam={TEAM} />);
+      for (const b of screen.getAllByRole('button', { name: 'Consulta anterior' })) expect((b as HTMLButtonElement).disabled).toBe(true);
+      unmount();
+      searchString = 'consulta=l2';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto')])} initialTeam={TEAM} />);
+      for (const b of screen.getAllByRole('button', { name: 'Consulta siguiente' })) expect((b as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('asignar varias: un PATCH por consulta con el responsable, y la tarjeta se actualiza', async () => {
+      fetchMock.mockImplementation(async () => new Response('{}'));
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto'), lead('l3', 'Caro')])} initialTeam={TEAM} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
+      fireEvent.click(screen.getByLabelText('Elegir Ana Pérez'));
+      fireEvent.click(screen.getByLabelText('Elegir Caro'));
+      expect(screen.getByText('2 elegidas')).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Asignar a'), { target: { value: ANA } });
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()).toEqual(expect.arrayContaining([['/api/admin/leads/l1', { assignedTo: ANA }], ['/api/admin/leads/l3', { assignedTo: ANA }]]));
+      // Sale del modo selección y las dos muestran a Ana; Beto sigue sin asignar.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Seleccionar' })).toBeTruthy());
+      expect(screen.getAllByText('Ana')).toHaveLength(2);
+      expect(screen.getAllByText('Sin asignar')).toHaveLength(1);
+    });
+
+    it('descartar varias pregunta, las saca de la lista y corrige los conteos; las que fallan quedan elegidas', async () => {
+      confirmMock.mockResolvedValue(true);
+      fetchMock.mockImplementation(async (url: string) => new Response('{}', { status: String(url).endsWith('/l2') ? 500 : 200 }));
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto'), lead('l3', 'Caro')])} initialTeam={TEAM} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
+      fireEvent.click(screen.getByLabelText('Elegir todas'));
+      fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+      await waitFor(() => expect(screen.getByRole('radio', { name: /^Descartadas 2/ })).toBeTruthy());
+      expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Descartar 3 consultas' }));
+      expect(patches().map((p) => p[1])).toEqual([{ discarded: true }, { discarded: true }, { discarded: true }]);
+      expect(screen.queryByText('Ana Pérez')).toBeNull();
+      expect(screen.queryByText('Caro')).toBeNull();
+      expect((screen.getByLabelText('Elegir Beto') as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('si no confirma, no descarta nada', async () => {
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')])} initialTeam={TEAM} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
+      fireEvent.click(screen.getByLabelText('Elegir Ana Pérez'));
+      fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+      await act(async () => {});
+      expect(patches()).toEqual([]);
+      expect(screen.getByText('Ana Pérez')).toBeTruthy();
+    });
+
+    it('en Descartadas la acción es Recuperar, sin preguntar', async () => {
+      fetchMock.mockImplementation(async () => new Response('{}'));
+      const d = { ...data([lead('l1', 'Ana Pérez', { discardedAt: '2026-12-10T00:00:00Z' })]), counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 1 } };
+      render(<ConsultasView initialData={d} initialTeam={TEAM} initialFilters={{ stage: 'descartadas', project: '', responsable: '', orden: 'viejas', q: '' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
+      fireEvent.click(screen.getByLabelText('Elegir Ana Pérez'));
+      fireEvent.click(screen.getByRole('button', { name: 'Recuperar' }));
+      await waitFor(() => expect(patches()).toEqual([['/api/admin/leads/l1', { discarded: false }]]));
+      expect(confirmMock).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByRole('radio', { name: /^Nuevos 1/ })).toBeTruthy());
+    });
+
+    it('detalle: WhatsApp a la vista y el resto en "Más"', async () => {
+      searchString = 'consulta=l1';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { phone: '+54 11 5555 0000', email: 'ana@mail.com' })])} initialTeam={TEAM} />);
+      expect(screen.getByRole('link', { name: 'WhatsApp' })).toBeTruthy();
+      expect(screen.queryByRole('menuitem', { name: 'Llamar' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Más' }));
+      expect(await screen.findByRole('menuitem', { name: 'Llamar' })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: 'Escribir mail' })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: 'Abrir en el proyecto' })).toBeTruthy();
+    });
+
+    it('detalle sin teléfono: el principal es el mail', () => {
+      searchString = 'consulta=l1';
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { email: 'ana@mail.com' })])} initialTeam={TEAM} />);
+      expect(screen.getByRole('link', { name: 'Escribir mail' }).getAttribute('href')).toBe('mailto:ana@mail.com');
+      expect(screen.queryByRole('link', { name: 'WhatsApp' })).toBeNull();
+    });
   });
 });

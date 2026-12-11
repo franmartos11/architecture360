@@ -27,7 +27,7 @@ import ConsultasPage from './page';
 const company = { id: 'c1', name: 'Acme' };
 const ANA = '11111111-1111-4111-8111-111111111111';
 const ID = '22222222-2222-4222-8222-222222222222';
-const data = (ids: string[] = []) => ({ leads: ids.map((id) => ({ id })), counts: {}, truncated: false, projects: [] });
+const data = (ids: string[] = []) => ({ leads: ids.map((id) => ({ id })), counts: {}, nextCursor: null, projects: [] });
 const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: 'viejas', q: '' };
 
 const render_ = async (sp: Record<string, string | string[] | undefined> = {}) =>

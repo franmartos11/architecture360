@@ -9,6 +9,8 @@ describe('lead-sources', () => {
     expect(sourceLabel('sitio')).toBe('Sitio');
     expect(sourceLabel('web')).toBe('Sitio');
     expect(sourceLabel('manual')).toBe('Carga manual');
+    expect(sourceLabel('home_contact_form')).toBe('Formulario del sitio');
+    expect(sourceLabel('form_modal')).toBe('Formulario del sitio');
   });
   it('un origen desconocido se muestra tal cual; sin origen, null', () => {
     expect(sourceLabel('instagram')).toBe('instagram');
@@ -20,6 +22,7 @@ describe('lead-sources', () => {
     expect(sourceOrigin('chat_web')).toBe('desde el chat del sitio');
     expect(sourceOrigin('sitio')).toBe('desde el sitio');
     expect(sourceOrigin('manual')).toBe('(carga manual)');
+    expect(sourceOrigin('home_contact_form')).toBe('desde el formulario del sitio');
     expect(sourceOrigin('instagram')).toBe('desde instagram');
     expect(sourceOrigin(null)).toBeNull();
   });
@@ -28,6 +31,7 @@ describe('lead-sources', () => {
     expect(arrivalText('chat_web')).toBe('Llegó por el chat del sitio');
     expect(arrivalText('sitio')).toBe('Llegó por el formulario del sitio');
     expect(arrivalText('manual')).toBe('Cargada a mano');
+    expect(arrivalText('form_modal')).toBe('Llegó por el formulario del sitio');
     expect(arrivalText(null)).toBe('Llegó la consulta');
   });
 });

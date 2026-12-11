@@ -62,13 +62,13 @@ describe('GET /api/admin/empresa/consultas', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      leads: [], truncated: false, projects: [],
+      leads: [], nextCursor: null, projects: [],
       counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
     });
     expect(admin.from).not.toHaveBeenCalled();
   });
 
-  it('feliz: filtra por los proyectos de la empresa, consulta siempre desc, pide 301', async () => {
+  it('feliz: filtra por los proyectos de la empresa, más viejas primero, pide 51', async () => {
     const admin = setup([{ data: [lead(2), lead(1)] }, ...counts(2, 1, 1, 0, 0)]);
     const res = await get();
     expect(res.status).toBe(200);
@@ -77,16 +77,17 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(admin.from).toHaveBeenCalledWith('leads');
     expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
     expect(q.select).toHaveBeenCalledWith(expect.stringContaining('unit_id'));
-    expect(q.order).toHaveBeenCalledWith('created_at', { ascending: false });
-    expect(q.limit).toHaveBeenCalledWith(301);
+    expect(q.order).toHaveBeenCalledWith('created_at', { ascending: true });
+    expect(q.order).toHaveBeenCalledWith('id', { ascending: true });
+    expect(q.limit).toHaveBeenCalledWith(51);
     expect(q.eq).not.toHaveBeenCalled();
-    expect(body.truncated).toBe(false);
+    expect(body.nextCursor).toBeNull();
     expect(body.projects).toEqual([{ id: 'p1', name: 'Torre I' }, { id: 'p2', name: 'Torre II' }]);
-    expect(body.leads[0]).toEqual({
+    expect(body.leads[1]).toEqual({
       id: 'l1', projectId: 'p1', projectName: 'Torre I', name: 'Lead 1', email: null, phone: '1155', unitId: 'u1', unitName: '3B', source: 'sitio', status: 'nuevo', createdAt: '2026-12-09T10:00:00Z',
-      assignedTo: 'user-9', nextStep: 'Llamar', nextStepAt: '2026-12-12', discardedAt: null,
+      assignedTo: 'user-9', nextStep: 'Llamar', nextStepAt: '2026-12-12', discardedAt: null, message: null, channel: null, calificacion: null,
     });
-    expect(body.leads[1].projectName).toBe('Torre II');
+    expect(body.leads[0].projectName).toBe('Torre II');
     expect(body.counts).toEqual({ all: 2, nuevo: 1, contactado: 1, negociacion: 0, cerrado: 0, descartadas: 0 });
   });
 
@@ -191,28 +192,43 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(body.leads[0]).toMatchObject({ assignedTo: null, nextStep: null, nextStepAt: null });
   });
 
-  it('por defecto devuelve la ventana invertida (la más vieja primero); recientes la deja como viene', async () => {
-    const admin = setup([{ data: [lead(3), lead(2), lead(1)] }, ...counts(3)]);
-    const body = await (await get()).json();
-    expect(body.leads.map((l: { id: string }) => l.id)).toEqual(['l1', 'l2', 'l3']);
-    expect(admin.from.mock.results[0].value.order).toHaveBeenCalledWith('created_at', { ascending: false });
-    vi.mocked(createAdminClient).mockReset();
-    setup([{ data: [lead(3), lead(2), lead(1)] }, ...counts(3)]);
-    const rec = await (await get('?orden=recientes')).json();
-    expect(rec.leads.map((l: { id: string }) => l.id)).toEqual(['l3', 'l2', 'l1']);
-    vi.mocked(createAdminClient).mockReset();
-    setup([{ data: [lead(3), lead(2), lead(1)] }, ...counts(3)]);
-    const bad = await (await get('?orden=cualquiera')).json();
-    expect(bad.leads.map((l: { id: string }) => l.id)).toEqual(['l1', 'l2', 'l3']);
+  it('el orden se pide a la base: más viejas primero por defecto (también con un orden inválido); recientes, al revés', async () => {
+    for (const [qs, asc] of [['', true], ['?orden=cualquiera', true], ['?orden=recientes', false]] as const) {
+      vi.mocked(createAdminClient).mockReset();
+      const admin = setup([{ data: [lead(1), lead(2)] }, ...counts(2)]);
+      const body = await (await get(qs)).json();
+      expect(body.leads.map((l: { id: string }) => l.id)).toEqual(['l1', 'l2']); // como vienen
+      expect(admin.from.mock.results[0].value.order).toHaveBeenCalledWith('created_at', { ascending: asc });
+    }
   });
 
-  it('con más de 300 se quedan las 300 más nuevas, también en el orden por defecto', async () => {
-    // Llegan de la más nueva (0) a la más vieja (300); la 300 se descarta.
-    setup([{ data: Array.from({ length: 301 }, (_, i) => lead(i)) }, ...counts(500)]);
+  it('con más de 50 devuelve 50 y el cursor de la última', async () => {
+    const ID = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const rows = Array.from({ length: 51 }, (_, i) => ({ ...lead(i), id: ID(i), created_at: `2026-12-09T10:00:${String(i).padStart(2, '0')}.5+00:00` }));
+    setup([{ data: rows }, ...counts(500)]);
     const body = await (await get()).json();
-    expect(body.leads).toHaveLength(300);
-    expect(body.leads[0].id).toBe('l299');
-    expect(body.leads[299].id).toBe('l0');
+    expect(body.leads).toHaveLength(50);
+    expect(body.nextCursor).toBe(`2026-12-09T10:00:49.5+00:00|${ID(49)}`);
+  });
+
+  it('?cursor= sigue después de esa consulta (fecha y, si empatan, id), en el sentido del orden', async () => {
+    const ID = '22222222-2222-4222-8222-222222222222';
+    const at = '2026-12-09T10:00:00.123456+00:00';
+    const admin = setup([{ data: [] }, ...counts()]);
+    expect((await get(`?cursor=${encodeURIComponent(`${at}|${ID}`)}`)).status).toBe(200);
+    expect(admin.from.mock.results[0].value.or).toHaveBeenCalledWith(`created_at.gt."${at}",and(created_at.eq."${at}",id.gt.${ID})`);
+    vi.mocked(createAdminClient).mockReset();
+    const rec = setup([{ data: [] }, ...counts()]);
+    await get(`?orden=recientes&cursor=${encodeURIComponent(`${at}|${ID}`)}`);
+    expect(rec.from.mock.results[0].value.or).toHaveBeenCalledWith(`created_at.lt."${at}",and(created_at.eq."${at}",id.lt.${ID})`);
+  });
+
+  it('?cursor= mal formado (lo que iría dentro del filtro): 400 sin tocar la base', async () => {
+    const admin = setup([]);
+    for (const c of ['x', '2026-12-09T10:00:00Z|no-uuid', '2026-12-09),id.gt.(x|22222222-2222-4222-8222-222222222222']) {
+      expect((await get(`?cursor=${encodeURIComponent(c)}`)).status).toBe(400);
+    }
+    expect(admin.from).not.toHaveBeenCalled();
   });
 
   it('unitId es null si la consulta no tiene unidad', async () => {
@@ -221,11 +237,22 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(body.leads[0].unitId).toBeNull();
   });
 
-  it('con 301 filas devuelve 300 y truncated', async () => {
-    setup([{ data: Array.from({ length: 301 }, (_, i) => lead(i)) }, ...counts(500)]);
+  it('trae el mensaje, el canal registrado (o el ?ref= crudo) y la calificación; "General" no es una unidad', async () => {
+    const calificacion = { temperatura: 'caliente', presupuesto: 'USD 120.000', ambientes: 3 };
+    const admin = setup([
+      { data: [
+        { ...lead(1), message: 'Hola', ref: 'remax', calificacion, unit_name: 'General', unit_id: null },
+        { ...lead(3), ref: 'otra', message: '  ' },
+      ] },
+      ...counts(2),
+      { data: [{ project_id: 'p1', slug: 'remax', name: 'RE/MAX Centro' }] },
+    ]);
     const body = await (await get()).json();
-    expect(body.leads).toHaveLength(300);
-    expect(body.truncated).toBe(true);
+    expect(body.leads[0]).toMatchObject({ message: 'Hola', channel: 'RE/MAX Centro', calificacion, unitName: null });
+    expect(body.leads[1]).toMatchObject({ message: null, channel: '?ref=otra', calificacion: null });
+    expect(admin.from).toHaveBeenLastCalledWith('project_channels');
+    expect(admin.from.mock.results[7].value.in).toHaveBeenCalledWith('project_id', ['p1']);
+    expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith(expect.stringContaining('message'));
   });
 
   it('?project= propio acota la consulta a ese proyecto', async () => {

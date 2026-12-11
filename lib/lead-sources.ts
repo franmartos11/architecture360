@@ -8,6 +8,9 @@ export const SOURCE_LABELS: Record<string, string> = {
   chat_web: 'Chat del sitio',
   sitio: 'Sitio',
   web: 'Sitio',
+  // Formulario de contacto de la portada y el de una unidad (LeadCaptureModal).
+  home_contact_form: 'Formulario del sitio',
+  form_modal: 'Formulario del sitio',
   manual: 'Carga manual',
 };
 
@@ -17,6 +20,8 @@ const ORIGIN_PHRASES: Record<string, string> = {
   chat_web: 'desde el chat del sitio',
   sitio: 'desde el sitio',
   web: 'desde el sitio',
+  home_contact_form: 'desde el formulario del sitio',
+  form_modal: 'desde el formulario del sitio',
   manual: '(carga manual)',
 };
 
@@ -25,6 +30,8 @@ const ARRIVAL_TEXTS: Record<string, string> = {
   whatsapp_bot: 'Llegó por WhatsApp',
   chat_web: 'Llegó por el chat del sitio',
   sitio: 'Llegó por el formulario del sitio',
+  home_contact_form: 'Llegó por el formulario del sitio',
+  form_modal: 'Llegó por el formulario del sitio',
   manual: 'Cargada a mano',
 };
 

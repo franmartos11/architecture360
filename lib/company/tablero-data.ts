@@ -8,6 +8,7 @@ import {
   type CompanyDashboardNumbers, type InventorySummary,
 } from '@/lib/company-dashboard';
 import { fetchAll } from '@/lib/supabase/fetch-all';
+import { leadUnitName } from '@/lib/lead-display';
 
 const LIST = 8;
 const ATTENTION_COLUMNS = 'id, project_id, name, unit_name, source, phone, email, created_at, assigned_to, next_step, next_step_at';
@@ -203,7 +204,7 @@ export async function loadTablero(
       projectId: l.project_id as string,
       projectName: nameOf.get(l.project_id as string) ?? '',
       name: (l.name as string | null) ?? null,
-      unitName: (l.unit_name as string | null) ?? null,
+      unitName: leadUnitName(l.unit_name as string | null),
       source: (l.source as string | null) ?? null,
       phone: (l.phone as string | null) ?? null,
       email: (l.email as string | null) ?? null,

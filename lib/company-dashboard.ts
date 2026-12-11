@@ -14,6 +14,14 @@ export const LEAD_STAGE_LABELS: Record<LeadStage, string> = {
   cerrado: 'Venta cerrada',
 };
 
+/** La etapa de UNA consulta (chip de la tarjeta, botones del detalle); LEAD_STAGE_LABELS es para las pestañas. */
+export const LEAD_STAGE_LABEL_ONE: Record<LeadStage, string> = {
+  nuevo: 'Nuevo',
+  contactado: 'Contactado',
+  negociacion: 'En negociación',
+  cerrado: 'Venta cerrada',
+};
+
 export type FunnelKey = 'visitors' | 'leads' | 'contacted' | 'negotiation' | 'closed';
 export interface FunnelStep {
   key: FunnelKey;

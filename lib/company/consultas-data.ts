@@ -5,9 +5,13 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { LEAD_STAGES, type LeadStage } from '@/lib/company-dashboard';
 import { escapeForOrIlike } from '@/lib/postgrest-search';
 import { CompanyDataError } from '@/lib/company/data-error';
+import { leadChannelLabel } from '@/lib/analytics/channels';
+import { leadUnitName } from '@/lib/lead-display';
+import type { CalificacionLead } from '@/types';
 
-const LIMIT = 300;
-const COLUMNS = 'id, project_id, name, email, phone, unit_id, unit_name, source, status, created_at, assigned_to, next_step, next_step_at, discarded_at';
+/** Consultas por página de la bandeja. */
+export const PAGE_SIZE = 50;
+const COLUMNS = 'id, project_id, name, email, phone, unit_id, unit_name, source, status, created_at, assigned_to, next_step, next_step_at, discarded_at, message, ref, calificacion';
 export const isUuid = (v: string) => z.uuid().safeParse(v).success;
 
 export interface CompanyLead {
@@ -27,20 +31,32 @@ export interface CompanyLead {
   nextStepAt: string | null;
   /** Fecha en que se descartó; null si está activa. */
   discardedAt: string | null;
+  /** Lo que escribió la persona (formulario, chat); null si nada. */
+  message: string | null;
+  /** Inmobiliaria o campaña por la que llegó (?ref=): su nombre si está registrada. */
+  channel: string | null;
+  /** Lo que armó el bot con la conversación (temperatura, presupuesto…). */
+  calificacion: CalificacionLead | null;
 }
 
 export type ConsultasCounts = Record<'all' | 'descartadas' | LeadStage, number>;
 export interface ConsultasData {
   leads: CompanyLead[];
   counts: ConsultasCounts;
-  truncated: boolean;
+  /** Para pedir la página siguiente (?cursor=); null si no hay más. */
+  nextCursor: string | null;
   projects: { id: string; name: string }[];
 }
 
 export type ConsultasParams = URLSearchParams | Record<string, string | undefined | null>;
 
+type Channels = Map<string, { slug: string; name: string }[]>;
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
+const calificacionOf = (v: unknown): CalificacionLead | null =>
+  v && typeof v === 'object' && typeof (v as { temperatura?: unknown }).temperatura === 'string' ? (v as CalificacionLead) : null;
+
 // Fila de leads → la consulta que ve el panel.
-const toLead = (l: Record<string, unknown>, nameOf: Map<string, string>): CompanyLead => ({
+const toLead = (l: Record<string, unknown>, nameOf: Map<string, string>, channels: Channels = new Map()): CompanyLead => ({
   id: l.id as string,
   projectId: l.project_id as string,
   projectName: nameOf.get(l.project_id as string) ?? '',
@@ -48,7 +64,7 @@ const toLead = (l: Record<string, unknown>, nameOf: Map<string, string>): Compan
   email: (l.email as string | null) ?? null,
   phone: (l.phone as string | null) ?? null,
   unitId: (l.unit_id as string | null) ?? null,
-  unitName: (l.unit_name as string | null) ?? null,
+  unitName: leadUnitName(l.unit_name as string | null),
   source: (l.source as string | null) ?? null,
   status: (l.status as string | null) ?? 'nuevo',
   createdAt: l.created_at as string,
@@ -56,7 +72,38 @@ const toLead = (l: Record<string, unknown>, nameOf: Map<string, string>): Compan
   nextStep: (l.next_step as string | null) ?? null,
   nextStepAt: (l.next_step_at as string | null) ?? null,
   discardedAt: (l.discarded_at as string | null) ?? null,
+  message: str(l.message),
+  channel: leadChannelLabel(str(l.ref), channels.get(l.project_id as string) ?? []),
+  calificacion: calificacionOf(l.calificacion),
 });
+
+// Inmobiliarias y campañas de los proyectos de estas filas, solo si alguna llegó con ?ref=.
+// Si falla, el canal se muestra como el ?ref= crudo.
+async function channelsFor(rows: Record<string, unknown>[]): Promise<Channels> {
+  const ids = [...new Set(rows.filter((r) => str(r.ref)).map((r) => r.project_id as string))];
+  const out: Channels = new Map();
+  if (ids.length === 0) return out;
+  const { data, error } = await createAdminClient().from('project_channels').select('project_id, slug, name').in('project_id', ids);
+  if (error) { console.error('[consultas] canales', error); return out; }
+  for (const c of data ?? []) {
+    const list = out.get(c.project_id as string) ?? [];
+    list.push({ slug: c.slug as string, name: c.name as string });
+    out.set(c.project_id as string, list);
+  }
+  return out;
+}
+
+// El cursor es "<created_at>|<id>" de la última consulta de la página. Va dentro
+// de un filtro .or() de PostgREST: se valida entero antes de usarlo.
+const CURSOR_AT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/;
+export const cursorOf = (l: { createdAt: string; id: string }) => `${l.createdAt}|${l.id}`;
+function parseCursor(c: string): { at: string; id: string } {
+  const i = c.lastIndexOf('|');
+  const at = c.slice(0, i);
+  const id = c.slice(i + 1);
+  if (i < 0 || !CURSOR_AT.test(at) || !isUuid(id)) throw new CompanyDataError('Cursor inválido.', 400);
+  return { at, id };
+}
 
 const emptyCounts = (): ConsultasCounts => ({ all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 });
 
@@ -75,7 +122,8 @@ export async function loadConsulta(company: MyCompany, leadId: string): Promise<
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new CompanyDataError('Consulta no encontrada.', 404);
-  return toLead(data as Record<string, unknown>, new Map(projects.map((p) => [p.id, p.name])));
+  const row = data as Record<string, unknown>;
+  return toLead(row, new Map(projects.map((p) => [p.id, p.name])), await channelsFor([row]));
 }
 
 /**
@@ -84,8 +132,9 @@ export async function loadConsulta(company: MyCompany, leadId: string): Promise<
  * la página para llegar con los datos. Las descartadas no se listan ni se
  * cuentan, salvo con status=descartadas. project=<id>&status=<etapa>&q=<texto>
  * &responsable=<userId>|sin (sin = sin asignar; el userId tiene que ser
- * administrador o gestor de la empresa). Hasta 300. Más viejas primero;
- * orden=recientes las invierte. id=<uuid>: solo esa consulta ({ lead }).
+ * administrador o gestor de la empresa). De a PAGE_SIZE: más viejas primero
+ * (orden=recientes, al revés); cursor=<nextCursor> trae la página siguiente.
+ * id=<uuid>: solo esa consulta ({ lead }).
  * Un pedido inválido tira CompanyDataError (400/404) con el mensaje de la ruta.
  */
 export async function loadConsultas(company: MyCompany, input: ConsultasParams): Promise<ConsultasData | { lead: CompanyLead }> {
@@ -96,6 +145,7 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   const q = escapeForOrIlike(get('q') ?? '');
   const responsable = get('responsable') || null;
   const leadId = get('id');
+  const cursor = get('cursor') ? parseCursor(get('cursor') as string) : null;
   if (leadId !== null && !isUuid(leadId)) throw new CompanyDataError('Id inválido.', 400);
   if (responsable && responsable !== 'sin' && !isUuid(responsable)) throw new CompanyDataError('Responsable inválido.', 400);
   // status=descartadas: la pestaña de descartadas (ignora la etapa).
@@ -111,7 +161,7 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   const projects = await companyProjects(companyId);
   if (projectId && !projects.some((p) => p.id === projectId)) throw new CompanyDataError('Proyecto no encontrado.', 404);
   const projectsOut = projects.map((p) => ({ id: p.id, name: p.name }));
-  if (projects.length === 0) return { leads: [], counts: emptyCounts(), truncated: false, projects: projectsOut };
+  if (projects.length === 0) return { leads: [], counts: emptyCounts(), nextCursor: null, projects: projectsOut };
 
   const ids = projectId ? [projectId] : projects.map((p) => p.id);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
@@ -140,8 +190,15 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   if (status && !onlyDiscarded) list = list.eq('status', status);
   if (orFilter) list = list.or(orFilter);
   list = byResponsable(list);
-  // Una de más para saber si se cortó.
-  const listPromise = list.order('created_at', { ascending: false }).limit(LIMIT + 1);
+  // Paginado por cursor (fecha + id, por si dos llegan en el mismo instante): una consulta
+  // que cambia de etapa o se descarta mientras se pagina no corre a las demás.
+  const asc = !recientes;
+  if (cursor) {
+    const [gt, at] = [asc ? 'gt' : 'lt', `"${cursor.at}"`];
+    list = list.or(`created_at.${gt}.${at},and(created_at.eq.${at},id.${gt}.${cursor.id})`);
+  }
+  // Una de más para saber si hay otra página.
+  const listPromise = list.order('created_at', { ascending: asc }).order('id', { ascending: asc }).limit(PAGE_SIZE + 1);
 
   // Conteos: respetan proyecto, responsable y búsqueda, no la etapa; head counts, sin traer filas.
   const count = (stage: LeadStage | 'descartadas' | null) => {
@@ -160,14 +217,13 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   LEAD_STAGES.forEach((s, i) => { counts[s] = countRes[i + 1].count ?? 0; });
   counts.descartadas = countRes[LEAD_STAGES.length + 1].count ?? 0;
 
-  // Siempre se trae la ventana de las más nuevas; el orden por defecto la invierte.
-  const window = rows.slice(0, LIMIT);
-  if (!recientes) window.reverse();
-
+  const page = (rows as Record<string, unknown>[]).slice(0, PAGE_SIZE);
+  const channels = await channelsFor(page);
+  const leads = page.map((l) => toLead(l, nameOf, channels));
   return {
-    leads: window.map((l) => toLead(l as Record<string, unknown>, nameOf)),
+    leads,
     counts,
-    truncated: rows.length > LIMIT,
+    nextCursor: rows.length > PAGE_SIZE ? cursorOf(leads[leads.length - 1]) : null,
     projects: projectsOut,
   };
 }

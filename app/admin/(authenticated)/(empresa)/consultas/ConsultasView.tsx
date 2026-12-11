@@ -10,8 +10,12 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import LeadFollowUp, { UNSAVED_MESSAGE, type Assignee, type FollowUpLead } from '@/components/admin/LeadFollowUp';
 import NewLeadSheet from '@/components/admin/NewLeadSheet';
 import ScheduleVisitSheet from '@/components/admin/ScheduleVisitSheet';
-import { LEAD_STAGES, LEAD_STAGE_LABELS, UNANSWERED_ALERT_DAYS, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
+import { ChevronDown, ChevronUp, MoreHorizontal, SlidersHorizontal, UserRound } from 'lucide-react';
+import Popover, { MenuItem } from '@/components/ui/Popover';
+import { LEAD_STAGES, LEAD_STAGE_LABELS, LEAD_STAGE_LABEL_ONE, UNANSWERED_ALERT_DAYS, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
 import { sourceLabel, sourceOrigin } from '@/lib/lead-sources';
+import { leadDisplayName, messagePreview } from '@/lib/lead-display';
+import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { consultasQuery } from '@/lib/consultas-query';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
 import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
@@ -19,6 +23,11 @@ import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
 // Consultas de todos los proyectos de la empresa (administradores y gestores):
 // bandeja a la izquierda y detalle a la derecha; debajo de `xl` el detalle ocupa
 // toda la pantalla. La consulta abierta vive en la URL (?consulta=<id>).
+// La bandeja llega de a 50 (la API pagina por cursor): al acercarse al final se
+// pide la siguiente página y se agrega abajo; en escritorio la lista tiene scroll propio.
+// Con la consulta abierta, j/k (o las flechas del detalle) pasan a la siguiente/anterior.
+// "Seleccionar" permite asignar, descartar o recuperar varias a la vez (de a una
+// por la misma ruta del detalle: valida el responsable y deja el historial).
 // El servidor entrega la bandeja, el equipo y la consulta del link ya cargados
 // (page.tsx); acá solo se vuelve a pedir al cambiar un filtro, después de cargar
 // o descartar una consulta, o al volver con atrás/adelante a una página vieja
@@ -39,8 +48,19 @@ const linkBtn = 'inline-flex items-center min-h-[44px] sm:min-h-9 px-2 text-sm f
 const fmtDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 // En hora Argentina, igual en el servidor (UTC) y en el navegador: si no, la hidratación no coincide.
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('es-AR', { timeZone: AR_TZ, day: 'numeric', month: 'short', year: 'numeric' });
-const stageLabel = (s: string) => (LEAD_STAGE_LABELS as Record<string, string>)[s] ?? s;
+const stageLabel = (s: string) => (LEAD_STAGE_LABEL_ONE as Record<string, string>)[s] ?? s;
+// Cuánto hace que llegó: "hoy", "ayer", "hace 5 d".
+const ageText = (days: number) => (days <= 0 ? 'hoy' : days === 1 ? 'ayer' : `hace ${days} d`);
+// Etapas en las que alguien ya la está trabajando: ahí importa el próximo paso.
+const WORKING = new Set(['contactado', 'negociacion']);
 const stageTone = (s: string) => (s === 'nuevo' ? 'new' : s === 'cerrado' ? 'ok' : 'neutral') as 'new' | 'ok' | 'neutral';
+
+// Pestaña de etapa: el nombre y cuántas hay; las que están en 0, atenuadas.
+const tabLabel = (name: string, n: number) => (
+  <span className={n === 0 ? 'opacity-60' : undefined}>
+    {name} <span className="tabular-nums">{n.toLocaleString('es-AR')}</span>
+  </span>
+);
 
 // Lo que se le pide a la API para unos filtros: el mismo armado que usa la página.
 const queryKey = (f: { project: string; responsable: string; stage: StageFilter; q: string; orden: Orden }): string => consultasQuery(f).toString();
@@ -85,6 +105,16 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   // (en modo soporte, la atendida); la API rechaza a otros. Vienen del servidor.
   const [members] = useState<Assignee[]>(initialTeam);
   const [newOpen, setNewOpen] = useState(false);
+  // Proyecto y responsable van plegados detrás de "Filtros"; abiertos si ya vienen puestos.
+  const [filtersOpen, setFiltersOpen] = useState(!!(initialFilters.project || initialFilters.responsable));
+  // La página siguiente de la bandeja: pidiéndose, o falló (se reintenta a mano).
+  const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
+  const listRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  // Selección para acciones sobre varias: vale para la bandeja con la que se armó (cambiar un filtro la vacía).
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() });
+  const [bulkBusy, setBulkBusy] = useState(false);
   // La consulta del link (?consulta=<id>) cuando no está en la lista: descartada o fuera de los filtros.
   // El servidor ya la buscó; si no la encontró, initialLead es null y se muestra "No encontramos esa consulta".
   const [extra, setExtra] = useState<{ id: string; lead: CompanyLead | null } | null>(() =>
@@ -115,9 +145,51 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
         setLoadError('');
       })
       .catch(() => { if (!cancelled) setLoadError('No se pudieron cargar las consultas. Probá de nuevo en un rato.'); })
-      .finally(() => { if (!cancelled) { loadedRef.current = loaded; setLoadedKey(loaded); } });
+      .finally(() => {
+        if (cancelled) return;
+        loadedRef.current = loaded;
+        setLoadedKey(loaded);
+        setMore('idle');
+        listRef.current?.scrollTo?.({ top: 0 }); // otra bandeja: arranca de arriba
+      });
     return () => { cancelled = true; };
   }, [key, reloadTick]);
+
+  // Página siguiente: se agrega abajo, sin repetir. Si mientras tanto cambió el filtro, se tira.
+  const nextCursor = data?.nextCursor ?? null;
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || more === 'loading' || loading) return;
+    const painted = loadedRef.current;
+    setMore('loading');
+    let failed = false;
+    try {
+      const params = new URLSearchParams(key);
+      params.set('cursor', nextCursor);
+      const res = await fetch(`/api/admin/empresa/consultas?${params}`);
+      if (res.status === 401) { window.location.href = '/admin/login'; return; }
+      if (!res.ok) throw new Error(String(res.status));
+      const page = (await res.json()) as ConsultasData;
+      if (loadedRef.current !== painted) return;
+      setData((d) => {
+        if (!d) return d;
+        const have = new Set(d.leads.map((l) => l.id));
+        return { ...d, counts: page.counts, nextCursor: page.nextCursor, leads: [...d.leads, ...page.leads.filter((l) => !have.has(l.id))] };
+      });
+    } catch {
+      failed = true;
+    } finally {
+      setMore(failed ? 'error' : 'idle');
+    }
+  }, [nextCursor, more, loading, key]);
+
+  // Al acercarse al final de la lista (con scroll propio o el de la página), la página siguiente.
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !nextCursor || more !== 'idle' || loading || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadMore(); }, { rootMargin: '0px 0px 400px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [nextCursor, more, loading, loadMore]);
 
   const hrefFor = (id: string | null) => {
     const p = new URLSearchParams(search.toString());
@@ -181,6 +253,31 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
     patchExtra(id, patch);
   };
 
+  // Descartar o recuperar saca la consulta de la lista que se ve (activas o descartadas)
+  // y corrige los conteos ahí mismo, sin volver a pedir la bandeja (no se pierden las
+  // páginas ya cargadas). Si no estaba en la lista (vino por link), se vuelve a pedir.
+  const removeDiscarded = (gone: CompanyLead[], nowDiscarded: boolean) => {
+    const ids = new Set(gone.map((l) => l.id));
+    setData((d) => {
+      if (!d) return d;
+      const step = nowDiscarded ? -1 : 1;
+      const counts = { ...d.counts };
+      for (const l of gone) {
+        counts.all = Math.max(0, counts.all + step);
+        counts.descartadas = Math.max(0, counts.descartadas - step);
+        if ((LEAD_STAGES as readonly string[]).includes(l.status)) counts[l.status as LeadStage] = Math.max(0, counts[l.status as LeadStage] + step);
+      }
+      return { ...d, counts, leads: d.leads.filter((l) => !ids.has(l.id)) };
+    });
+  };
+  const discardChanged = (lead: CompanyLead, nowDiscarded: boolean) => {
+    dirtyRef.current = false;
+    if (data?.leads.some((l) => l.id === lead.id)) removeDiscarded([lead], nowDiscarded);
+    else setReloadTick((t) => t + 1);
+    setExtra(null);
+    go(null);
+  };
+
   const open = async (lead: CompanyLead) => {
     setOpening(lead.id);
     try {
@@ -192,6 +289,98 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   };
 
   const leads = data?.leads ?? [];
+  // Cuántas hay en la pestaña elegida (con proyecto, responsable y búsqueda): para "50 de 312".
+  const total = data ? (stage === 'all' ? data.counts.all : data.counts[stage]) : 0;
+  const activeFilters = (project ? 1 : 0) + (responsable ? 1 : 0);
+  const memberLabel = (id: string | null) => (id ? members.find((m) => m.userId === id)?.label ?? 'Otra persona' : null);
+
+  // Selección: solo las que siguen en la lista.
+  const selIds = sel.key === key ? sel.ids : new Set<string>();
+  const chosen = leads.filter((l) => selIds.has(l.id));
+  const setChosen = (ids: Set<string>) => setSel({ key, ids });
+  const toggle = (id: string) => { const next = new Set(selIds); if (next.has(id)) next.delete(id); else next.add(id); setChosen(next); };
+  const stopSelecting = () => { setSelecting(false); setChosen(new Set()); };
+
+  // De a cuatro a la vez, por la misma ruta que usa el detalle. Devuelve las que salieron bien.
+  const patchMany = async (list: CompanyLead[], body: Record<string, unknown>): Promise<CompanyLead[]> => {
+    const ok: CompanyLead[] = [];
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(4, list.length) }, async () => {
+      while (i < list.length) {
+        const l = list[i++];
+        try {
+          const res = await fetch(`/api/admin/leads/${l.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          if (res.ok) ok.push(l);
+        } catch { /* cuenta como fallida */ }
+      }
+    }));
+    return ok;
+  };
+  const finishBulk = (list: CompanyLead[], ok: CompanyLead[], done: string) => {
+    const failed = list.length - ok.length;
+    if (ok.length > 0) {
+      toast(`${ok.length === 1 ? '1 consulta' : `${ok.length} consultas`} ${done}.`);
+      notifyLeadsChanged();
+    }
+    if (failed > 0) toast(`No se ${failed === 1 ? 'pudo actualizar 1 consulta' : `pudieron actualizar ${failed} consultas`}.`, 'error');
+    // Quedan elegidas las que fallaron, para reintentar.
+    const okIds = new Set(ok.map((l) => l.id));
+    const left = new Set(list.filter((l) => !okIds.has(l.id)).map((l) => l.id));
+    if (left.size === 0) setSelecting(false);
+    setChosen(left);
+  };
+  const bulkAssign = async (value: string) => {
+    const list = chosen;
+    if (!value || list.length === 0 || bulkBusy) return;
+    const assignedTo = value === 'sin' ? null : value;
+    setBulkBusy(true);
+    const ok = await patchMany(list, { assignedTo });
+    for (const l of ok) updateLead(l.id, { assignedTo });
+    setBulkBusy(false);
+    finishBulk(list, ok, assignedTo ? `asignada${ok.length === 1 ? '' : 's'} a ${memberLabel(assignedTo)}` : `sin responsable`);
+  };
+  const bulkDiscard = async () => {
+    const list = chosen;
+    if (list.length === 0 || bulkBusy) return;
+    const recover = stage === 'descartadas';
+    const n = list.length === 1 ? '1 consulta' : `${list.length} consultas`;
+    if (!recover && !(await confirm({ title: `Descartar ${n}`, message: 'Salen de la bandeja y de los conteos. Podés recuperarlas desde Descartadas.', confirmLabel: 'Descartar', cancelLabel: 'Cancelar', danger: true }))) return;
+    setBulkBusy(true);
+    const ok = await patchMany(list, { discarded: !recover });
+    removeDiscarded(ok, !recover);
+    if (openId && ok.some((l) => l.id === openId)) { dirtyRef.current = false; go(null); }
+    setBulkBusy(false);
+    finishBulk(list, ok, recover ? (ok.length === 1 ? 'recuperada' : 'recuperadas') : (ok.length === 1 ? 'descartada' : 'descartadas'));
+  };
+
+  // Anterior / siguiente de la lista cargada (j/k o las flechas del detalle); al final, pide la página siguiente.
+  const index = openId ? leads.findIndex((l) => l.id === openId) : -1;
+  const goStep = (dir: 1 | -1) => {
+    if (leads.length === 0) return;
+    if (index < 0) { if (dir === 1) select(leads[0].id); return; }
+    const target = leads[index + dir];
+    if (target) select(target.id);
+    else if (dir === 1 && nextCursor) loadMore();
+  };
+  const goStepRef = useRef(goStep);
+  useEffect(() => { goStepRef.current = goStep; });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || (e.key !== 'j' && e.key !== 'k')) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
+      e.preventDefault();
+      goStepRef.current(e.key === 'j' ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // La abierta, a la vista en la lista (con j/k puede quedar abajo del scroll).
+  useEffect(() => {
+    if (!openId) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-lead="${openId}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [openId]);
+
   const ready = data !== null && !loading;
   const inList = openId ? leads.find((l) => l.id === openId) : undefined;
   const extraForId = openId && extra?.id === openId ? extra : null;
@@ -228,52 +417,104 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
         {!data && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
 
         {data && (
-          <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)] items-start">
+          <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)] items-start">
             <section aria-label="Bandeja de consultas" className={`${hasId ? 'max-xl:hidden ' : ''}min-w-0 xl:sticky xl:top-[calc(var(--app-bar-h)+16px)]`}>
-              <Card padded={false} className="overflow-hidden">
-                <div className="p-3 flex flex-col gap-2.5 border-b border-gray-100">
+              <Card padded={false} className="overflow-clip flex flex-col xl:max-h-[calc(100dvh-var(--app-bar-h)-32px)]">
+                <div className="p-3 flex flex-col gap-2.5 border-b border-gray-100 shrink-0">
                   <SegmentedTabs<StageFilter>
                     label="Etapa"
                     value={stage}
                     onChange={setStage}
+                    scroll
                     options={[
-                      { value: 'all', label: `Todas ${data.counts.all}` },
-                      ...LEAD_STAGES.map((s) => ({ value: s as StageFilter, label: `${LEAD_STAGE_LABELS[s]} ${data.counts[s]}` })),
-                      { value: 'descartadas', label: `Descartadas ${data.counts.descartadas}` },
+                      { value: 'all', label: tabLabel('Todas', data.counts.all) },
+                      ...LEAD_STAGES.map((s) => ({ value: s as StageFilter, label: tabLabel(LEAD_STAGE_LABELS[s], data.counts[s]) })),
+                      { value: 'descartadas', label: tabLabel('Descartadas', data.counts.descartadas) },
                     ]}
                   />
-                  <input
-                    type="search" aria-label="Buscar" placeholder="Buscar por nombre, mail o teléfono"
-                    value={text} onChange={(e) => setText(e.target.value)} className={fieldClass}
-                  />
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                    <select aria-label="Proyecto" value={project} onChange={(e) => setProject(e.target.value)} className={fieldClass}>
-                      <option value="">Todos los proyectos</option>
-                      {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                    <select aria-label="Responsable" value={responsable} onChange={(e) => setResponsable(e.target.value)} className={fieldClass}>
-                      <option value="">Todos los responsables</option>
-                      <option value="sin">Sin asignar</option>
-                      {members.map((m) => <option key={m.userId} value={m.userId}>{m.label}</option>)}
-                    </select>
+                  <div className="flex gap-2">
+                    <input
+                      type="search" aria-label="Buscar" placeholder="Nombre, mail o teléfono"
+                      value={text} onChange={(e) => setText(e.target.value)} className={`${fieldClass} flex-1 min-w-0`}
+                    />
+                    <button
+                      type="button" aria-expanded={filtersOpen} aria-controls="consultas-filtros" onClick={() => setFiltersOpen((o) => !o)}
+                      className={`${btnSecondary} shrink-0 !px-3 ${filtersOpen ? '!border-gray-900' : ''}`}
+                    >
+                      <SlidersHorizontal size={16} aria-hidden="true" />
+                      Filtros
+                      {activeFilters > 0 && (
+                        <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-gray-900 text-white text-[11px] font-semibold tabular-nums">
+                          {activeFilters}<span className="sr-only"> {activeFilters === 1 ? 'activo' : 'activos'}</span>
+                        </span>
+                      )}
+                    </button>
                   </div>
+                  {filtersOpen && (
+                    <div id="consultas-filtros" className="flex flex-col gap-2.5">
+                      <select aria-label="Proyecto" value={project} onChange={(e) => setProject(e.target.value)} className={fieldClass}>
+                        <option value="">Todos los proyectos</option>
+                        {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                      <select aria-label="Responsable" value={responsable} onChange={(e) => setResponsable(e.target.value)} className={fieldClass}>
+                        <option value="">Todos los responsables</option>
+                        <option value="sin">Sin asignar</option>
+                        {members.map((m) => <option key={m.userId} value={m.userId}>{m.label}</option>)}
+                      </select>
+                      {activeFilters > 0 && (
+                        <button type="button" onClick={() => { setProject(''); setResponsable(''); }} className={`${linkBtn} self-start !px-0`}>Limpiar filtros</button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="px-4 py-2 flex items-center justify-between gap-2 border-b border-gray-100 text-xs text-gray-600">
-                  <span>{leads.length.toLocaleString('es-AR')} {leads.length === 1 ? 'consulta' : 'consultas'}</span>
-                  <select
-                    aria-label="Orden" value={orden} onChange={(e) => setOrden(e.target.value as Orden)}
-                    className="min-h-[44px] sm:min-h-8 rounded-md border-0 bg-transparent text-xs text-gray-700 cursor-pointer"
-                  >
-                    <option value="viejas">Más viejas primero</option>
-                    <option value="recientes">Más recientes primero</option>
-                  </select>
-                </div>
-                {data.truncated && (
-                  <p className="m-0 px-4 py-2.5 border-b border-amber-200 bg-amber-50 text-xs text-amber-900">
-                    Mostrando las 300 consultas más recientes. Usá los filtros o el buscador para encontrar las más antiguas.
-                  </p>
+                {!selecting ? (
+                  <div className="px-4 py-2 flex items-center justify-between gap-2 border-b border-gray-100 text-xs text-gray-600 shrink-0">
+                    <span className="tabular-nums whitespace-nowrap">
+                      {nextCursor
+                        ? `${leads.length.toLocaleString('es-AR')} de ${total.toLocaleString('es-AR')}`
+                        : `${leads.length.toLocaleString('es-AR')} ${leads.length === 1 ? 'consulta' : 'consultas'}`}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <select
+                        aria-label="Orden" value={orden} onChange={(e) => setOrden(e.target.value as Orden)}
+                        className="min-h-[44px] sm:min-h-8 rounded-md border-0 bg-transparent text-xs text-gray-700 cursor-pointer"
+                      >
+                        <option value="viejas">Más viejas primero</option>
+                        <option value="recientes">Más recientes primero</option>
+                      </select>
+                      {leads.length > 0 && <button type="button" onClick={() => setSelecting(true)} className={`${linkBtn} !text-xs`}>Seleccionar</button>}
+                    </span>
+                  </div>
+                ) : (
+                  <div role="toolbar" aria-label="Acciones sobre las elegidas" className="px-4 py-2.5 flex flex-col gap-2 border-b border-gray-100 bg-white shrink-0 max-xl:sticky max-xl:top-[var(--app-bar-h)] max-xl:z-10">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <label className="inline-flex items-center gap-2 min-h-[44px] sm:min-h-8 text-gray-700 cursor-pointer">
+                        <input
+                          type="checkbox" aria-label="Elegir todas" className="size-4 accent-gray-900"
+                          checked={chosen.length > 0 && chosen.length === leads.length}
+                          ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < leads.length; }}
+                          onChange={(e) => setChosen(e.target.checked ? new Set(leads.map((l) => l.id)) : new Set())}
+                        />
+                        <span className="tabular-nums">{chosen.length === 0 ? 'Elegí consultas' : `${chosen.length} ${chosen.length === 1 ? 'elegida' : 'elegidas'}`}</span>
+                      </label>
+                      <button type="button" onClick={stopSelecting} className={`${linkBtn} !text-xs !text-gray-700`}>Cancelar</button>
+                    </div>
+                    <div className="flex gap-2">
+                      <select
+                        aria-label="Asignar a" value="" disabled={chosen.length === 0 || bulkBusy}
+                        onChange={(e) => bulkAssign(e.target.value)} className={`${fieldClass} flex-1 min-w-0 !min-h-10 disabled:opacity-50`}
+                      >
+                        <option value="">{bulkBusy ? 'Guardando…' : 'Asignar a…'}</option>
+                        <option value="sin">Sin asignar</option>
+                        {members.map((m) => <option key={m.userId} value={m.userId}>{m.label}</option>)}
+                      </select>
+                      <button type="button" disabled={chosen.length === 0 || bulkBusy} onClick={bulkDiscard} className={`${btnSecondary} !min-h-10 !px-3.5 shrink-0`}>
+                        {stage === 'descartadas' ? 'Recuperar' : 'Descartar'}
+                      </button>
+                    </div>
+                  </div>
                 )}
-                <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+                <div ref={listRef} className={`xl:min-h-0 xl:flex-1 xl:overflow-y-auto overscroll-contain transition-opacity${loading ? ' opacity-60' : ''}`}>
                   {leads.length === 0 ? (
                     <p className="m-0 p-4 text-sm text-gray-600">No hay consultas para estos filtros.</p>
                   ) : (
@@ -282,38 +523,75 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                         const on = l.id === openId;
                         const age = leadAgeDays(l.createdAt, now);
                         const src = sourceLabel(l.source);
+                        const hasStep = !!(l.nextStep || l.nextStepAt);
+                        const noStep = !hasStep && WORKING.has(l.status) && !l.discardedAt; // la están trabajando y nadie anotó qué sigue
+                        const preview = hasStep || noStep ? null : messagePreview(l.message);
+                        const unanswered = l.status === 'nuevo' && !l.discardedAt;
+                        const late = unanswered && age >= UNANSWERED_ALERT_DAYS;
+                        const who = memberLabel(l.assignedTo);
                         const stale = stage !== 'all' && stage !== 'descartadas' && l.status !== stage; // saldrá de la lista al actualizar
-                        return (
-                          <li key={l.id} className={`border-t border-gray-100 first:border-t-0${stale ? ' opacity-60' : ''}`}>
-                            <a
-                              href={hrefFor(l.id)}
-                              onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); select(l.id); } }}
-                              aria-current={on ? 'true' : undefined}
-                              className={`flex gap-3 px-4 py-3.5 min-h-[44px] hover:bg-gray-50 ${on ? 'bg-gray-100 shadow-[inset_3px_0_0_var(--color-brand-700)]' : ''}`}
-                            >
-                              <Avatar name={l.name} email={l.email} tone={l.status === 'nuevo' ? 'amber' : 'gray'} />
-                              <span className="min-w-0 flex-1 flex flex-col gap-0.5">
-                                <span className="flex justify-between gap-2">
-                                  <span className="text-sm font-semibold text-gray-900 truncate">{l.name || 'Sin nombre'}</span>
-                                  <span className={`text-xs tabular-nums shrink-0 ${l.status === 'nuevo' && age >= UNANSWERED_ALERT_DAYS ? 'text-red-700 font-medium' : 'text-gray-600'}`}>{age} d</span>
-                                </span>
-                                <span className="text-[13px] text-gray-600 truncate">{l.projectName}{l.unitName ? ` · ${l.unitName}` : ''}</span>
-                                {l.nextStep || l.nextStepAt ? (
-                                  <span className="text-[13px] text-gray-700 truncate">
-                                    {l.nextStep ?? 'Próximo paso'}
-                                    {l.nextStepAt && <span className={l.nextStepAt < today ? 'text-red-700 font-medium' : 'text-gray-600'}> · {fmtDay(l.nextStepAt)}</span>}
-                                  </span>
-                                ) : null}
-                                <span className="flex gap-1.5 mt-1 flex-wrap">
-                                  <Badge tone={stageTone(l.status)}>{stageLabel(l.status)}</Badge>
-                                  {src && <Badge>{src}</Badge>}
-                                </span>
+                        const picked = selIds.has(l.id);
+                        const body = (
+                          <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                            <span className="flex justify-between gap-2">
+                              <span className="text-sm font-semibold text-gray-900 truncate">{leadDisplayName(l)}</span>
+                              <span
+                                title={`${unanswered ? 'Sin responder' : 'Llegó'} ${age <= 0 ? 'hoy' : age === 1 ? 'ayer' : `hace ${age} días`}`}
+                                className={`text-xs tabular-nums shrink-0 ${late ? 'text-red-700 font-medium' : 'text-gray-600'}`}
+                              >
+                                {ageText(age)}
                               </span>
-                            </a>
+                            </span>
+                            <span className="text-[13px] text-gray-600 truncate">{l.projectName}{l.unitName ? ` · ${l.unitName}` : ''}</span>
+                            {hasStep && (
+                              <span className="text-[13px] text-gray-700 truncate">
+                                {l.nextStep ?? 'Próximo paso'}
+                                {l.nextStepAt && <span className={l.nextStepAt < today ? 'text-red-700 font-medium' : 'text-gray-600'}> · {fmtDay(l.nextStepAt)}</span>}
+                              </span>
+                            )}
+                            {noStep && <span className="text-[13px] text-amber-800">Sin próximo paso</span>}
+                            {preview && <span className="text-[13px] text-gray-600 truncate">“{preview}”</span>}
+                            <span className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              {late ? <Badge tone="danger">Sin responder</Badge> : <Badge tone={stageTone(l.status)}>{stageLabel(l.status)}</Badge>}
+                              {src && <Badge>{src}</Badge>}
+                              <span className={`inline-flex items-center gap-1 text-xs ${who ? 'text-gray-700' : 'text-gray-500'}`}>
+                                <UserRound size={12} aria-hidden="true" />{who ?? 'Sin asignar'}
+                              </span>
+                            </span>
+                          </span>
+                        );
+                        return (
+                          <li key={l.id} data-lead={l.id} className={`border-t border-gray-100 first:border-t-0${stale ? ' opacity-60' : ''}`}>
+                            {selecting ? (
+                              <label className={`flex gap-3 px-4 py-3.5 min-h-[44px] cursor-pointer hover:bg-gray-50 ${picked ? 'bg-gray-100' : ''}`}>
+                                <span className="w-8 shrink-0 flex justify-center pt-0.5">
+                                  <input type="checkbox" checked={picked} onChange={() => toggle(l.id)} aria-label={`Elegir ${leadDisplayName(l)}`} className="size-4 accent-gray-900" />
+                                </span>
+                                {body}
+                              </label>
+                            ) : (
+                              <a
+                                href={hrefFor(l.id)}
+                                onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); select(l.id); } }}
+                                aria-current={on ? 'true' : undefined}
+                                className={`flex gap-3 px-4 py-3.5 min-h-[44px] hover:bg-gray-50 ${on ? 'bg-gray-100 shadow-[inset_3px_0_0_var(--color-brand-700)]' : ''}`}
+                              >
+                                <Avatar name={l.name} email={l.email} tone={l.status === 'nuevo' ? 'amber' : 'gray'} />
+                                {body}
+                              </a>
+                            )}
                           </li>
                         );
                       })}
                     </ul>
+                  )}
+                  {nextCursor && (
+                    <div ref={sentinelRef} className="px-4 py-3 border-t border-gray-100 flex items-center justify-center gap-2 text-sm">
+                      {more === 'error' && <span role="alert" className="text-red-700">No se pudieron cargar más.</span>}
+                      <button type="button" disabled={more === 'loading'} onClick={loadMore} className={linkBtn}>
+                        {more === 'loading' ? 'Cargando…' : more === 'error' ? 'Reintentar' : `Cargar más (${Math.max(0, total - leads.length).toLocaleString('es-AR')} restantes)`}
+                      </button>
+                    </div>
                   )}
                 </div>
               </Card>
@@ -335,8 +613,13 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                   saving={saving === current.id} opening={opening === current.id} anyOpening={opening !== null}
                   onBack={() => select(null)} onStage={(s) => changeStatus(current, s)} onOpen={() => open(current)}
                   onUpdated={(patch) => updateLead(current.id, patch)}
-                  onDiscardChange={() => { dirtyRef.current = false; setExtra(null); setReloadTick((t) => t + 1); go(null); }}
+                  onDiscardChange={(nowDiscarded) => discardChanged(current, nowDiscarded)}
                   onDirtyChange={onDirtyChange}
+                  nav={index >= 0 ? {
+                    position: index + 1, count: nextCursor ? total : leads.length,
+                    hasPrev: index > 0, hasNext: index < leads.length - 1 || !!nextCursor,
+                    onPrev: () => goStep(-1), onNext: () => goStep(1),
+                  } : null}
                 />
               )}
             </div>
@@ -370,51 +653,105 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Detail({ lead, now, discarded, members, projects, saving, opening, anyOpening, onBack, onStage, onOpen, onUpdated, onDiscardChange, onDirtyChange }: {
+interface DetailNav { position: number; count: number; hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void }
+const navBtn = 'inline-flex items-center justify-center size-11 sm:size-9 rounded-lg border border-gray-300 bg-white text-gray-800 hover:border-gray-400 disabled:opacity-40 disabled:pointer-events-none';
+
+// "3 de 50" y las flechas. En el celular van arriba, junto a "Volver"; en escritorio, en la cabecera.
+function NavArrows({ nav, className = '' }: { nav: DetailNav; className?: string }) {
+  return (
+    <div className={`shrink-0 flex items-center gap-1.5 text-xs text-gray-600 ${className}`}>
+      <span className="tabular-nums">{nav.position.toLocaleString('es-AR')} de {nav.count.toLocaleString('es-AR')}</span>
+      <button type="button" aria-label="Consulta anterior" title="Anterior (k)" disabled={!nav.hasPrev} onClick={nav.onPrev} className={navBtn}><ChevronUp size={16} aria-hidden="true" /></button>
+      <button type="button" aria-label="Consulta siguiente" title="Siguiente (j)" disabled={!nav.hasNext} onClick={nav.onNext} className={navBtn}><ChevronDown size={16} aria-hidden="true" /></button>
+    </div>
+  );
+}
+
+function Detail({ lead, now, discarded, members, projects, saving, opening, anyOpening, onBack, onStage, onOpen, onUpdated, onDiscardChange, onDirtyChange, nav = null }: {
   lead: CompanyLead; now: Date; discarded: boolean; members: Assignee[]; projects: { id: string; name: string }[]; saving: boolean; opening: boolean; anyOpening: boolean;
   onBack: () => void; onStage: (s: string) => Promise<boolean>; onOpen: () => void;
   onUpdated: (patch: Partial<FollowUpLead>) => void; onDiscardChange: (discarded: boolean) => void; onDirtyChange: (dirty: boolean) => void;
+  /** Lugar en la lista y anterior/siguiente; null si la consulta no está en la lista (vino por link). */
+  nav?: DetailNav | null;
 }) {
   const [scheduling, setScheduling] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [activityTick, setActivityTick] = useState(0);
   const onSchedule = () => setScheduling(true);
   const wa = waLink(lead.phone);
   const age = leadAgeDays(lead.createdAt, now);
-  const src = sourceLabel(lead.source);
-  const subtitle = [
-    lead.unitName ? `Consultó por la unidad ${lead.unitName}` : 'Consultó por el proyecto',
-    sourceOrigin(lead.source),
-  ].filter(Boolean).join(' ') + ` · ${fmtDate(lead.createdAt)}`;
+  const where = lead.unitName
+    ? `la unidad ${lead.unitName}${lead.projectName ? ` de ${lead.projectName}` : ''}`
+    : lead.projectName || 'el proyecto';
+  const subtitle = [`Consultó por ${where}`, sourceOrigin(lead.source)].filter(Boolean).join(' ') + ` · ${fmtDate(lead.createdAt)}`;
+  const calificacion = lead.calificacion ? filasCalificacion(lead.calificacion) : [];
+  // En el chat y en WhatsApp el texto lo arma el bot con la conversación; en un formulario, lo escribió la persona.
+  const messageTitle = lead.source === 'chat_web' || lead.source === 'whatsapp_bot' ? 'Resumen del chat' : 'Mensaje';
+  // Botón principal: WhatsApp; sin WhatsApp, mail; sin mail, llamar. Los demás canales van al menú.
+  const mailto = lead.email ? `mailto:${lead.email}` : null;
+  const tel = lead.phone ? `tel:${lead.phone}` : null;
+  const main = wa ? { label: 'WhatsApp', href: wa, blank: true } : mailto ? { label: 'Escribir mail', href: mailto, blank: false } : tel ? { label: 'Llamar', href: tel, blank: false } : null;
+  const rest: { label: string; run: () => void; disabled?: boolean }[] = [
+    ...(tel && main?.href !== tel ? [{ label: 'Llamar', run: () => { window.location.href = tel; } }] : []),
+    ...(mailto && main?.href !== mailto ? [{ label: 'Escribir mail', run: () => { window.location.href = mailto; } }] : []),
+    { label: opening ? 'Abriendo…' : 'Abrir en el proyecto', run: onOpen, disabled: anyOpening },
+  ];
 
   return (
     <div className="flex flex-col gap-3">
-      <button type="button" onClick={onBack} className={`${linkBtn} xl:hidden self-start !px-0`}>← Volver a Consultas</button>
+      <div className="xl:hidden flex items-center justify-between gap-2">
+        <button type="button" onClick={onBack} className={`${linkBtn} !px-0 whitespace-nowrap`}>← <span className="max-[400px]:hidden">&nbsp;Volver a</span>&nbsp;Consultas</button>
+        {nav && <NavArrows nav={nav} />}
+      </div>
       <Card padded={false} className="overflow-hidden">
-        <div className="p-5 border-b border-gray-100 flex flex-wrap items-start gap-3.5">
-          <Avatar name={lead.name} email={lead.email} tone={lead.status === 'nuevo' ? 'amber' : 'gray'} size={40} />
-          <div className="flex-1 min-w-[200px] flex flex-col gap-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="m-0 text-lg font-semibold text-gray-900 break-words">{lead.name || 'Sin nombre'}</h2>
-              <Badge tone={stageTone(lead.status)}>{stageLabel(lead.status)}</Badge>
-              {lead.status === 'nuevo' && age >= UNANSWERED_ALERT_DAYS && <Badge tone="danger" dot>{age} días sin responder</Badge>}
+        <div className="p-5 border-b border-gray-100 flex flex-col gap-4">
+          <div className="flex items-start gap-3.5">
+            <Avatar name={lead.name} email={lead.email} tone={lead.status === 'nuevo' ? 'amber' : 'gray'} size={40} />
+            <div className="flex-1 min-w-0 flex flex-col gap-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="m-0 text-lg font-semibold text-gray-900 break-words">{leadDisplayName(lead)}</h2>
+                <Badge tone={stageTone(lead.status)}>{stageLabel(lead.status)}</Badge>
+                {lead.status === 'nuevo' && !discarded && age >= UNANSWERED_ALERT_DAYS && <Badge tone="danger" dot>{age} días sin responder</Badge>}
+              </div>
+              <span className="text-[13px] text-gray-600">{subtitle}</span>
             </div>
-            <span className="text-[13px] text-gray-600">{subtitle}</span>
+            {nav && <NavArrows nav={nav} className="max-xl:hidden" />}
           </div>
-          <div className="flex gap-2 flex-wrap max-sm:w-full [&>*]:max-sm:flex-1">
-            {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className={btnMain}>WhatsApp</a>}
-            {lead.phone && <a href={`tel:${lead.phone}`} className={btn}>Llamar</a>}
-            {!discarded && <button type="button" onClick={onSchedule} className={btn}>Agendar visita</button>}
-            {lead.email && <a href={`mailto:${lead.email}`} className={btn}>Escribir mail</a>}
-            <button type="button" disabled={anyOpening} onClick={onOpen} className={btn}>{opening ? 'Abriendo…' : 'Abrir proyecto'}</button>
+          {/* Lo principal a la vista (escribirle y agendar), el resto en "Más". */}
+          <div className="flex gap-2 flex-wrap max-sm:flex-nowrap [&>*]:max-sm:flex-1 [&>*]:max-sm:!px-2.5 [&>*]:whitespace-nowrap">
+            {main && <a href={main.href} target={main.blank ? '_blank' : undefined} rel={main.blank ? 'noopener noreferrer' : undefined} className={btnMain}>{main.label}</a>}
+            {!discarded && <button type="button" onClick={onSchedule} className={btn}>Agendar<span className="max-[400px]:hidden">&nbsp;visita</span></button>}
+            <div className="relative z-20 max-sm:!flex-none">
+              <button type="button" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)} className={`${btn} !px-3.5 max-sm:!w-11 max-sm:!px-0`}>
+                <span className="max-sm:sr-only">Más</span>
+                <ChevronDown size={16} aria-hidden="true" className="max-sm:hidden" />
+                <MoreHorizontal size={18} aria-hidden="true" className="sm:hidden" />
+              </button>
+              <Popover open={moreOpen} onClose={() => setMoreOpen(false)} role="menu" ariaLabel="Más acciones" className="w-52 py-1">
+                {rest.map((a) => (
+                  <MenuItem key={a.label} disabled={a.disabled} onClick={() => { setMoreOpen(false); a.run(); }}>{a.label}</MenuItem>
+                ))}
+              </Popover>
+            </div>
           </div>
         </div>
 
-        <section aria-label="Interés" className="px-5 py-4 border-b border-gray-100">
-          <h3 className="m-0 mb-1.5 text-[13px] font-medium text-gray-700">Interés</h3>
-          <Row label="Proyecto">{lead.projectName || '—'}</Row>
-          <Row label="Origen">{src ?? '—'}</Row>
-          <Row label="Fecha">{fmtDate(lead.createdAt)}</Row>
-        </section>
+        {(lead.message || lead.channel || calificacion.length > 0) && (
+          <section aria-label="Consulta" className="px-5 py-4 border-b border-gray-100 flex flex-col gap-2">
+            {lead.message && (
+              <>
+                <h3 className="m-0 text-[13px] font-medium text-gray-700">{messageTitle}</h3>
+                <p className="m-0 rounded-[10px] bg-[#F5F3EE] px-3.5 py-3 text-sm text-gray-900 whitespace-pre-wrap break-words">{lead.message}</p>
+              </>
+            )}
+            {(lead.channel || calificacion.length > 0) && (
+              <div>
+                {lead.channel && <Row label="Canal">{lead.channel}</Row>}
+                {calificacion.map(([k, v]) => <Row key={k} label={k}>{v}</Row>)}
+              </div>
+            )}
+          </section>
+        )}
 
         <LeadFollowUp
           lead={lead} discarded={discarded} members={members} stageSaving={saving}

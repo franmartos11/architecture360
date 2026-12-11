@@ -5,7 +5,8 @@ import { notifyLeadsChanged } from '@/lib/leads-events';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { Badge, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
-import { LEAD_STAGES, LEAD_STAGE_LABELS, type LeadStage } from '@/lib/company-dashboard';
+import { LEAD_STAGES, LEAD_STAGE_LABEL_ONE, type LeadStage } from '@/lib/company-dashboard';
+import { leadUnitName } from '@/lib/lead-display';
 
 // Seguimiento de una consulta (detalle de Consultas, administradores y gestores):
 // etapa, responsable, próximo paso con fecha, contacto, unidad, actividad y
@@ -37,7 +38,7 @@ export function leadFromRow(row: Record<string, unknown>): Partial<FollowUpLead>
   const s = (k: string) => (typeof row[k] === 'string' ? (row[k] as string) : null);
   return {
     name: s('name'), email: s('email'), phone: s('phone'),
-    unitId: s('unit_id'), unitName: s('unit_name'),
+    unitId: s('unit_id'), unitName: leadUnitName(s('unit_name')),
     ...(typeof row.status === 'string' ? { status: row.status } : {}),
     assignedTo: s('assigned_to'), nextStep: s('next_step'), nextStepAt: s('next_step_at'),
   };
@@ -279,7 +280,7 @@ export default function LeadFollowUp({ lead, discarded, members, stageSaving, on
                   on ? 'bg-brand-700 border-brand-700 text-white' : 'bg-white border-gray-300 text-gray-800 hover:bg-gray-50'
                 }`}
               >
-                <span className="mr-1.5 opacity-60" aria-hidden="true">{i + 1}</span>{LEAD_STAGE_LABELS[s]}
+                <span className="mr-1.5 opacity-60" aria-hidden="true">{i + 1}</span>{LEAD_STAGE_LABEL_ONE[s]}
               </button>
             );
           })}

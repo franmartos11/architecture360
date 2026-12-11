@@ -46,7 +46,7 @@ describe('loadConsultas', () => {
   it('acepta un objeto o URLSearchParams y devuelve la bandeja', async () => {
     setup([{ data: [row('l1')] }, ...counts(1)]);
     const data = await loadConsultas(company, { status: 'nuevo', orden: undefined });
-    expect(data).toMatchObject({ leads: [{ id: 'l1', projectName: 'Torre I' }], truncated: false, projects: [{ id: 'p1', name: 'Torre I' }] });
+    expect(data).toMatchObject({ leads: [{ id: 'l1', projectName: 'Torre I' }], nextCursor: null, projects: [{ id: 'p1', name: 'Torre I' }] });
 
     vi.mocked(createAdminClient).mockReset();
     const admin = setup([{ data: [] }, ...counts()]);
