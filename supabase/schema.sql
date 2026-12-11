@@ -4001,3 +4001,66 @@ grant select on lead_events to authenticated;
 drop policy if exists "team read lead_events" on lead_events;
 create policy "team read lead_events" on lead_events for select to authenticated
   using ((select project_role_rank(lead_events.project_id)) >= 2);
+
+-- ═══════════════════════════════════════════════════════════════════
+-- Reparto automático de consultas (por turno)
+-- ───────────────────────────────────────────────────────────────────
+-- Opcional por empresa, apagado por defecto (companies.reparto_activo).
+-- Prendido, cada consulta nueva que llega SIN responsable se le asigna a
+-- quien recibe consultas (company_members.recibe_consultas, administrador o
+-- gestor) y hace más tiempo que no recibe una (ultima_consulta_at): por
+-- turno. Corre en la base para valer igual en todas las entradas
+-- (formulario del sitio, bot, chat, carga a mano) y nunca pisa un
+-- responsable que ya venga puesto.
+--
+-- Dos consultas a la vez: el select … for update sobre la empresa hace que
+-- la segunda espere a que la primera termine; recién ahí elige, y en read
+-- committed ya ve la ultima_consulta_at que dejó la primera (le toca a otro).
+-- security definer: quien inserta (service role, anon por el formulario) no
+-- tiene por qué poder leer ni tocar company_members.
+-- ═══════════════════════════════════════════════════════════════════
+alter table companies add column if not exists reparto_activo boolean not null default false;
+alter table company_members add column if not exists recibe_consultas boolean not null default false;
+alter table company_members add column if not exists ultima_consulta_at timestamptz;
+
+create or replace function asignar_consulta_por_turno() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_company uuid;
+  v_user uuid;
+begin
+  if new.assigned_to is not null then
+    return new;
+  end if;
+
+  select c.id into v_company
+  from projects p
+  join companies c on c.id = p.company_id
+  where p.id = new.project_id and c.reparto_activo
+  for update of c;
+
+  if v_company is null then
+    return new;
+  end if;
+
+  select user_id into v_user
+  from company_members
+  where company_id = v_company and recibe_consultas and role in ('administrador', 'gestor')
+  order by ultima_consulta_at asc nulls first, created_at asc, user_id asc
+  limit 1;
+
+  if v_user is null then
+    return new;
+  end if;
+
+  update company_members set ultima_consulta_at = now()
+  where company_id = v_company and user_id = v_user;
+
+  new.assigned_to := v_user;
+  return new;
+end;
+$$;
+
+drop trigger if exists leads_asignar_por_turno on leads;
+create trigger leads_asignar_por_turno before insert on leads
+  for each row execute function asignar_consulta_por_turno();

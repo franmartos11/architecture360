@@ -118,6 +118,26 @@ export default function EmpresaView({ initialData, initialError = null, rendered
 
   const isAdmin = data?.role === 'administrador';
 
+  // Reparto de consultas: guarda solo al tocar, se ve al instante y vuelve atrás si falla.
+  const [repartoBusy, setRepartoBusy] = useState(false);
+  const guardarReparto = async (cambios: { activo?: boolean; reciben?: string[] }) => {
+    if (!data?.reparto) return;
+    const antes = data.reparto;
+    setData((d) => (d && d.reparto ? { ...d, reparto: { ...d.reparto, ...cambios } } : d));
+    setRepartoBusy(true);
+    try {
+      const res = await fetch('/api/admin/empresa/reparto', json('PATCH', cambios));
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? 'No se pudo guardar el reparto.');
+      setData((d) => (d ? { ...d, reparto: body } : d));
+    } catch (e) {
+      setData((d) => (d ? { ...d, reparto: antes } : d));
+      toast(e instanceof Error ? e.message : 'No se pudo guardar el reparto.', 'error');
+    } finally {
+      setRepartoBusy(false);
+    }
+  };
+
   const roleSelect = (m: Member) => (
     <select
       value={m.role}
@@ -257,6 +277,18 @@ export default function EmpresaView({ initialData, initialError = null, rendered
                 )}
               </Card>
 
+              {data.reparto ? (
+                <RepartoCard
+                  reparto={data.reparto} members={data.members} isAdmin={isAdmin} busy={repartoBusy}
+                  onChange={guardarReparto}
+                />
+              ) : isAdmin && (
+                <Card className="flex flex-col gap-1.5">
+                  <h2 className="m-0 text-[15px] font-semibold text-gray-900">Reparto de consultas</h2>
+                  <p className="m-0 text-[13px] text-gray-600">Falta actualizar la base para usar el reparto automático.</p>
+                </Card>
+              )}
+
               <Card className="flex flex-col gap-4">
                 <h2 className="m-0 text-[15px] font-semibold text-gray-900">Empresa</h2>
                 {isAdmin ? (
@@ -279,5 +311,77 @@ export default function EmpresaView({ initialData, initialError = null, rendered
         )}
       </main>
     </div>
+  );
+}
+
+/**
+ * Reparto automático de consultas: prendido, cada consulta nueva sin responsable
+ * se le asigna por turno a quien hace más que no recibe una (lo hace la base).
+ * Reciben solo administradores y gestores; los editores no atienden consultas.
+ */
+function RepartoCard({ reparto, members, isAdmin, busy, onChange }: {
+  reparto: NonNullable<EmpresaData['reparto']>;
+  members: Member[];
+  isAdmin: boolean;
+  busy: boolean;
+  onChange: (cambios: { activo?: boolean; reciben?: string[] }) => void;
+}) {
+  const ventas = members.filter((m) => m.role === 'administrador' || m.role === 'gestor');
+  const nombre = (id: string | null) => {
+    const m = ventas.find((x) => x.userId === id);
+    return m ? memberName(m) : null;
+  };
+  const reciben = new Set(reparto.reciben);
+  const toggle = (id: string) => {
+    const next = new Set(reciben);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    onChange({ reciben: ventas.map((m) => m.userId).filter((u) => next.has(u)) });
+  };
+  const leToca = reparto.activo ? nombre(reparto.siguiente) : null;
+
+  return (
+    <Card className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="m-0 text-[15px] font-semibold text-gray-900">Reparto de consultas</h2>
+        {reparto.activo ? <Badge tone="ok" dot>Prendido</Badge> : <Badge>Apagado</Badge>}
+      </div>
+      <p className="m-0 -mt-2 text-[13px] text-gray-600">
+        Cada consulta nueva que llega sin responsable se le asigna, por turno, a quien hace más tiempo que no recibe una.
+      </p>
+
+      {isAdmin ? (
+        <>
+          <label className="flex items-center gap-3 min-h-[44px] cursor-pointer">
+            <input
+              type="checkbox" role="switch" checked={reparto.activo} disabled={busy}
+              onChange={(e) => onChange({ activo: e.target.checked })}
+              className="size-5 accent-gray-900"
+            />
+            <span className="text-sm font-medium text-gray-900">Repartir automáticamente</span>
+          </label>
+          <fieldset className="m-0 p-0 border-0 flex flex-col gap-1">
+            <legend className="mb-1 text-[13px] font-medium text-gray-700">Reciben consultas</legend>
+            {ventas.map((m) => (
+              <label key={m.userId} className="flex items-center gap-3 min-h-[44px] cursor-pointer">
+                <input type="checkbox" checked={reciben.has(m.userId)} disabled={busy} onChange={() => toggle(m.userId)} className="size-4 accent-gray-900" />
+                <span className="flex-1 min-w-0 text-sm text-gray-900 truncate">{memberName(m)}</span>
+                {reparto.activo && reparto.siguiente === m.userId && <Badge tone="new">Le toca</Badge>}
+              </label>
+            ))}
+          </fieldset>
+          {reparto.activo && reparto.reciben.length === 0 && (
+            <p role="alert" className="m-0 text-[13px] text-amber-800">Elegí al menos una persona: mientras tanto, las consultas llegan sin asignar.</p>
+          )}
+        </>
+      ) : (
+        <p className="m-0 text-sm text-gray-900">
+          {!reparto.activo
+            ? 'Las consultas llegan sin asignar; las reparte un administrador.'
+            : reparto.reciben.length
+              ? `Reciben: ${reparto.reciben.map(nombre).filter(Boolean).join(', ')}.${leToca ? ` Le toca a ${leToca}.` : ''}`
+              : 'Nadie recibe consultas todavía.'}
+        </p>
+      )}
+    </Card>
   );
 }

@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/company/server', () => ({ emailsOfUsers: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+// El reparto tiene sus propios tests (lib/company/reparto.test.ts).
+vi.mock('@/lib/company/reparto', () => ({ loadReparto: vi.fn(async () => null) }));
 
 import { emailsOfUsers, type MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';

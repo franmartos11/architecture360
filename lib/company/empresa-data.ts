@@ -2,6 +2,7 @@ import 'server-only';
 import type { MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isCompanyRole, type CompanyRole } from '@/lib/company-roles';
+import { loadReparto, type Reparto } from '@/lib/company/reparto';
 
 export interface EmpresaMember {
   userId: string;
@@ -18,6 +19,8 @@ export interface EmpresaData {
   role: CompanyRole;
   members: EmpresaMember[];
   invitations: { id: string; email: string; role: CompanyRole; createdAt: string }[];
+  /** Reparto automático de consultas; null si la base todavía no lo tiene (falta correr schema.sql). */
+  reparto: Reparto | null;
 }
 
 /**
@@ -40,7 +43,7 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
   const userIds = members.map((m) => m.user_id);
 
   // Todo lo que sigue depende solo de la lista de miembros: en paralelo.
-  const [profilesRes, countRes, invitationsRes, authUsers] = await Promise.all([
+  const [profilesRes, countRes, invitationsRes, authUsers, reparto] = await Promise.all([
     admin.from('profiles').select('id, handle, display_name, avatar_image').in('id', userIds),
     admin.from('projects').select('id', { count: 'exact', head: true }).eq('company_id', company.id),
     isAdmin
@@ -54,6 +57,7 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
     // Mail y último ingreso: solo están en Auth. Una lectura por miembro sirve para los
     // dos; si falla, ese miembro queda sin mail (se muestra su nombre) y sin último ingreso.
     Promise.allSettled(userIds.map((id) => admin.auth.admin.getUserById(id))),
+    loadReparto(company.id),
   ]);
   if (profilesRes.error) throw profilesRes.error;
   if (countRes.error) throw countRes.error;
@@ -88,5 +92,6 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
       };
     }),
     invitations,
+    reparto,
   };
 }

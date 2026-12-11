@@ -14,6 +14,7 @@ const data = (name: string): EmpresaData => ({
   role: 'administrador',
   members: [{ userId: 'u1', email: 'a@b.c', displayName: 'Ana', handle: null, avatarImage: null, role: 'administrador', lastSignInAt: null }],
   invitations: [],
+  reparto: null,
 });
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -67,4 +68,66 @@ describe('EmpresaView', () => {
       vi.useRealTimers();
     }
   });
+
+  describe('reparto de consultas', () => {
+    const U2 = 'u2';
+    const conReparto = (reparto: EmpresaData['reparto'], role: EmpresaData['role'] = 'administrador'): EmpresaData => ({
+      ...data('Acme'),
+      role,
+      members: [
+        ...data('Acme').members,
+        { userId: U2, email: 'b@b.c', displayName: 'Beto', handle: null, avatarImage: null, role: 'gestor', lastSignInAt: null },
+        { userId: 'u3', email: 'c@b.c', displayName: 'Ceci', handle: null, avatarImage: null, role: 'editor', lastSignInAt: null },
+      ],
+      reparto,
+    });
+
+    it('administrador: prende el reparto y elige quién recibe (solo administradores y gestores); guarda solo', async () => {
+      // Como el servidor: devuelve cómo quedó con lo que se le mandó.
+      let estado = { activo: false, reciben: [] as string[] };
+      fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+        estado = { ...estado, ...JSON.parse(String(init?.body ?? '{}')) };
+        return new Response(JSON.stringify({ ...estado, siguiente: estado.reciben[0] ?? null }));
+      });
+      render(<EmpresaView initialData={conReparto({ activo: false, reciben: [], siguiente: null })} />);
+      const sw = screen.getByRole('switch', { name: 'Repartir automáticamente' }) as HTMLInputElement;
+      expect(sw.checked).toBe(false);
+      // Ceci es editora: no aparece para recibir.
+      expect(screen.queryByRole('checkbox', { name: 'Ceci' })).toBeNull();
+      fireEvent.click(sw);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/admin/empresa/reparto', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ activo: true }) })));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /^Beto/ }));
+      await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/api/admin/empresa/reparto', expect.objectContaining({ body: JSON.stringify({ reciben: [U2] }) })));
+      expect(await screen.findByText('Le toca')).toBeTruthy();
+    });
+
+    it('si no se puede guardar, vuelve como estaba', async () => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'Falta actualizar la base para usar el reparto.' }), { status: 409 }));
+      render(<EmpresaView initialData={conReparto({ activo: false, reciben: [], siguiente: null })} />);
+      const sw = screen.getByRole('switch', { name: 'Repartir automáticamente' }) as HTMLInputElement;
+      fireEvent.click(sw);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await waitFor(() => expect((screen.getByRole('switch', { name: 'Repartir automáticamente' }) as HTMLInputElement).checked).toBe(false));
+    });
+
+    it('prendido sin nadie que reciba: avisa que llegan sin asignar', () => {
+      render(<EmpresaView initialData={conReparto({ activo: true, reciben: [], siguiente: null })} />);
+      expect(screen.getByRole('alert').textContent).toContain('llegan sin asignar');
+    });
+
+    it('gestor: solo lo ve, sin controles', () => {
+      render(<EmpresaView initialData={conReparto({ activo: true, reciben: [U2], siguiente: U2 }, 'gestor')} />);
+      expect(screen.queryByRole('switch')).toBeNull();
+      expect(screen.getByText('Reciben: Beto. Le toca a Beto.')).toBeTruthy();
+    });
+
+    it('sin el reparto en la base: el administrador ve el aviso, el gestor nada', () => {
+      const { unmount } = render(<EmpresaView initialData={conReparto(null)} />);
+      expect(screen.getByText('Falta actualizar la base para usar el reparto automático.')).toBeTruthy();
+      unmount();
+      render(<EmpresaView initialData={conReparto(null, 'gestor')} />);
+      expect(screen.queryByText('Reparto de consultas')).toBeNull();
+    });
+  });
 });
+
