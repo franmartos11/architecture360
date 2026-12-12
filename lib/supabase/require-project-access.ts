@@ -1,10 +1,10 @@
 import 'server-only';
-import type { SupabaseClient, User } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { after } from 'next/server';
 import { revalidateProjectById } from '@/lib/revalidate-project';
 import { createClient } from './server';
-import { getRequestUser } from './auth';
+import { getSessionUser, type SessionUser } from './auth';
 import { DEFAULT_PROJECT_SLUG } from '@/lib/constants';
 import { rankToRole, hasRole, type ProjectRole } from '@/lib/project-roles';
 
@@ -15,7 +15,8 @@ import { rankToRole, hasRole, type ProjectRole } from '@/lib/project-roles';
 export const ACTIVE_PROJECT_COOKIE = 'active_project_id';
 
 export interface ProjectAccess {
-  user: User;
+  /** Quién pide (id y mail): lo validó el proxy o Auth (getSessionUser). */
+  user: SessionUser;
   /** Cliente scoped a la sesión de este usuario — respeta RLS, a diferencia
    *  del cliente de service-role. Las rutas deben usar ESTE cliente para
    *  leer/escribir datos de proyecto, no createAdminClient(). */
@@ -44,7 +45,7 @@ export async function requireProjectAccess(
   { revalidate = false, minRole = 'editor' }: { revalidate?: boolean; minRole?: ProjectRole } = {}
 ): Promise<ProjectAccess | null> {
   const supabase = await createClient();
-  const user = await getRequestUser();
+  const user = await getSessionUser();
   if (!user) return null;
 
   const { data, error } = await supabase.rpc('project_role_rank', { p_project_id: projectId });

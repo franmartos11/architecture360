@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
-import { getRequestUser } from '@/lib/supabase/auth';
+import { getSessionUser } from '@/lib/supabase/auth';
 import { getWorkingCompany, getMyCompany } from '@/lib/company/server';
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
 import AppShell from '@/components/app/AppShell';
@@ -14,7 +14,8 @@ import SupportBanner from '@/components/app/SupportBanner';
 // cambiar de producto; cada pantalla de adentro sigue poniendo su propio
 // chrome específico (el sidebar de ProjectAdminShell, por ejemplo).
 export default async function AuthenticatedAdminLayout({ children }: { children: React.ReactNode }) {
-  const user = await getRequestUser();
+  // La sesión ya la validó el proxy con Auth: no se vuelve a pedir (ver lib/supabase/session-mark.ts).
+  const user = await getSessionUser();
 
   // El perfil y la empresa de trabajo no dependen entre sí: van en paralelo.
   const [profile, mine] = await Promise.all([

@@ -297,6 +297,65 @@ describe('proxy: corte de acceso por empresa', () => {
   });
 });
 
+describe('proxy: marca de sesión validada (para no volver a llamar a Auth)', () => {
+  const MARK = 'x-middleware-request-x-atrium-session';
+  const cargar = async (user: { id: string; email: string } | null, renovar = false) => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://x.supabase.co');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://app.plataforma.com');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'clave');
+    vi.resetModules();
+    const { createServerClient } = await import('@supabase/ssr');
+    vi.mocked(createServerClient).mockImplementation(((_url: string, _key: string, opts: { cookies: { setAll: (c: { name: string; value: string; options: object }[]) => void } }) => ({
+      auth: {
+        getUser: vi.fn(async () => {
+          // Supabase renueva el token durante getUser y escribe las cookies nuevas.
+          if (renovar) opts.cookies.setAll([{ name: 'sb-token', value: 'nuevo', options: { path: '/' } }]);
+          return { data: { user } };
+        }),
+      },
+      rpc: vi.fn().mockResolvedValue({ data: { state: 'approved' }, error: null }),
+    })) as never);
+    return (await import('./proxy')).proxy;
+  };
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('con sesión: le pasa al servidor la marca firmada con el usuario que validó Auth', async () => {
+    const proxyConEnv = await cargar({ id: 'u1', email: 'a@b.com' });
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/proyectos', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.status).toBe(200);
+    const { readSessionMark } = await import('@/lib/supabase/session-mark');
+    expect(await readSessionMark(res.headers.get(MARK), 'clave')).toEqual({ id: 'u1', email: 'a@b.com' });
+  });
+
+  it('una marca mandada desde el navegador se pisa con la del usuario validado', async () => {
+    const { signSessionMark, readSessionMark } = await import('@/lib/supabase/session-mark');
+    const falsa = await signSessionMark({ id: 'admin', email: 'admin@x.com' }, 'clave');
+    const proxyConEnv = await cargar({ id: 'u1', email: 'a@b.com' });
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/consultas', { headers: { host: 'app.plataforma.com', 'x-atrium-session': falsa! } }));
+    expect(res.status).toBe(200);
+    expect(await readSessionMark(res.headers.get(MARK), 'clave')).toEqual({ id: 'u1', email: 'a@b.com' });
+  });
+
+  it('sin sesión (login): la marca que venga del navegador se borra', async () => {
+    const proxyConEnv = await cargar(null);
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/login', { headers: { host: 'app.plataforma.com', 'x-atrium-session': 'lo-que-sea.firma' } }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get(MARK)).toBeNull();
+    expect(res.headers.get('x-middleware-override-headers') ?? '').not.toContain('x-atrium-session');
+  });
+
+  it('las cookies que renovó Supabase siguen yendo en la respuesta', async () => {
+    const proxyConEnv = await cargar({ id: 'u1', email: 'a@b.com' }, true);
+    const res = await proxyConEnv(get('https://app.plataforma.com/admin/proyectos', { headers: { host: 'app.plataforma.com' } }));
+    expect(res.cookies.get('sb-token')?.value).toBe('nuevo');
+    expect(res.headers.get('x-middleware-request-cookie')).toContain('sb-token=nuevo');
+  });
+});
+
 describe('proxy: red social apagada', () => {
   const getUser = vi.fn().mockResolvedValue({ data: { user: { id: 'u1', email: 'a@b.com' } } });
   const cargar = async () => {

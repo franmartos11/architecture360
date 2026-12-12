@@ -6,6 +6,7 @@ import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { separarIdioma } from '@/lib/i18n/path';
 import { LOCALE_HEADER, type Locale } from '@/lib/i18n/locales';
 import { FEATURES } from '@/lib/features';
+import { SESSION_MARK_HEADER, signSessionMark } from '@/lib/supabase/session-mark';
 import { isSocialRoute } from '@/lib/social-routes';
 import { resolveHostProject, canonicalDomainForSlug, isActiveCustomDomainOrigin, isCustomDomainWithoutSite, isPlatformHost, normalizeHost } from '@/lib/project-host';
 
@@ -290,7 +291,17 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  return withCors(supabaseResponse);
+  // Sesión ya validada con Auth (getUser, arriba): se la pasa al servidor en una
+  // marca firmada para que el layout y las rutas no vuelvan a llamar a Auth (ver
+  // lib/supabase/session-mark.ts). Siempre se pisa o se borra: la que mande el
+  // navegador nunca llega. Las cookies que haya renovado Supabase van igual.
+  const forwarded = new Headers(request.headers);
+  const mark = user ? await signSessionMark({ id: user.id, email: user.email }) : null;
+  if (mark) forwarded.set(SESSION_MARK_HEADER, mark);
+  else forwarded.delete(SESSION_MARK_HEADER);
+  const response = NextResponse.next({ request: { headers: forwarded } });
+  for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
+  return withCors(response);
 }
 
 // Antes solo corría en /admin y /api/admin. Ahora corre en casi todo (menos

@@ -9,7 +9,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(),
 }));
 vi.mock('@/lib/supabase/auth', () => ({
-  getRequestUser: vi.fn(),
+  getSessionUser: vi.fn(),
 }));
 vi.mock('next/headers', () => ({
   cookies: vi.fn(async () => ({ get: () => undefined })),
@@ -22,7 +22,7 @@ vi.mock('server-only', () => ({}));
 
 import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getRequestUser } from '@/lib/supabase/auth';
+import { getSessionUser } from '@/lib/supabase/auth';
 import {
   requireProjectAccess,
   resolveProjectIdFromBimModel,
@@ -32,14 +32,14 @@ import {
 function setup(rank: unknown, { user = { id: 'user-1' } as { id: string } | null, error = null as unknown } = {}) {
   const supabase = mockSupabase({ user, rpc: [{ data: rank, error }] });
   vi.mocked(createClient).mockResolvedValue(supabase as never);
-  vi.mocked(getRequestUser).mockResolvedValue(user as never);
+  vi.mocked(getSessionUser).mockResolvedValue(user as never);
   return supabase;
 }
 
 describe('requireProjectAccess', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
-    vi.mocked(getRequestUser).mockReset();
+    vi.mocked(getSessionUser).mockReset();
     vi.mocked(after).mockReset();
   });
 
@@ -95,7 +95,7 @@ describe('requireProjectAccess', () => {
       results: [{ data: { id: 'project-1' } }],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
-    vi.mocked(getRequestUser).mockResolvedValue({ id: 'user-1' } as never);
+    vi.mocked(getSessionUser).mockResolvedValue({ id: 'user-1' } as never);
 
     const access = await requireProjectAccess('project-1', { minRole: 'administrador' });
     expect(access?.role).toBe('dueño');
@@ -116,7 +116,7 @@ describe('requireProjectAccess', () => {
       results: [{ data: null }],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
-    vi.mocked(getRequestUser).mockResolvedValue({ id: 'user-1' } as never);
+    vi.mocked(getSessionUser).mockResolvedValue({ id: 'user-1' } as never);
 
     expect(await requireProjectAccess('project-1')).toBeNull();
     expect(supabase.from).toHaveBeenCalledWith('projects');

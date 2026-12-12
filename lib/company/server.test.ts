@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockSupabase } from '@/lib/test-helpers/supabase-mock';
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
-vi.mock('@/lib/supabase/auth', () => ({ getRequestUser: vi.fn() }));
+vi.mock('@/lib/supabase/auth', () => ({ getSessionUser: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('server-only', () => ({}));
 // Sin contexto de render, cache de React no memoiza: se marca el envoltorio para comprobar que está puesto.
@@ -19,7 +19,7 @@ vi.mock('react', async (orig) => {
 });
 
 import { createClient } from '@/lib/supabase/server';
-import { getRequestUser } from '@/lib/supabase/auth';
+import { getSessionUser } from '@/lib/supabase/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   getMyCompany,
@@ -41,13 +41,13 @@ function row(role: string, status: string) {
 function setup(user: { id: string; email?: string } | null, results: { data?: unknown }[] = []) {
   const supabase = mockSupabase({ user, results });
   vi.mocked(createClient).mockResolvedValue(supabase as never);
-  vi.mocked(getRequestUser).mockResolvedValue(user as never);
+  vi.mocked(getSessionUser).mockResolvedValue(user as never);
   return supabase;
 }
 
 beforeEach(() => {
   vi.mocked(createClient).mockReset();
-  vi.mocked(getRequestUser).mockReset();
+  vi.mocked(getSessionUser).mockReset();
   vi.mocked(createAdminClient).mockReset();
 });
 
@@ -219,7 +219,7 @@ describe('modo soporte', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const own = mockSupabase({ user: ADMIN, results: [row('administrador', 'approved')] });
-    vi.mocked(getRequestUser).mockResolvedValue(ADMIN as never);
+    vi.mocked(getSessionUser).mockResolvedValue(ADMIN as never);
     // La empresa propia queda colgada hasta soltarla.
     vi.mocked(createClient).mockImplementation(async () => { await gate; return own as never; });
     const admin = mockSupabase({ results: [{ data: session }] });

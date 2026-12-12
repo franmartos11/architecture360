@@ -1,9 +1,8 @@
 import 'server-only';
 import { cache } from 'react';
-import type { User } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getRequestUser } from '@/lib/supabase/auth';
+import { getSessionUser, type SessionUser } from '@/lib/supabase/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isCompanyRole, quotaReachedMessage, type CompanyRole, type CompanyStatus } from '@/lib/company-roles';
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
@@ -26,8 +25,8 @@ interface CompanyRow {
 // Empresa de la sesión actual. Una sola consulta con el cliente de sesión:
 // la RLS deja leer la fila propia de company_members y la de su empresa.
 // null = sin sesión; company null = con sesión pero sin empresa.
-export const getMyCompany = cache(async (): Promise<{ user: User; company: MyCompany | null } | null> => {
-  const user = await getRequestUser();
+export const getMyCompany = cache(async (): Promise<{ user: SessionUser; company: MyCompany | null } | null> => {
+  const user = await getSessionUser();
   if (!user) return null;
 
   const supabase = await createClient();
@@ -56,7 +55,7 @@ export const getMyCompany = cache(async (): Promise<{ user: User; company: MyCom
 });
 
 // Administrador de una empresa aprobada (los gestos de administración: miembros, invitaciones).
-export async function requireCompanyAdmin(): Promise<{ user: User; company: MyCompany } | null> {
+export async function requireCompanyAdmin(): Promise<{ user: SessionUser; company: MyCompany } | null> {
   const mine = await getMyCompany();
   if (!mine?.company) return null;
   if (mine.company.status !== 'approved' || mine.company.role !== 'administrador') return null;
@@ -64,8 +63,8 @@ export async function requireCompanyAdmin(): Promise<{ user: User; company: MyCo
 }
 
 // Admin global de la plataforma (panel de empresas).
-export async function requirePlatformAdmin(): Promise<User | null> {
-  const user = await getRequestUser();
+export async function requirePlatformAdmin(): Promise<SessionUser | null> {
+  const user = await getSessionUser();
   if (!user || !isPlatformAdminEmail(user.email)) return null;
   return user;
 }
@@ -117,7 +116,7 @@ const supportSessionFor = cache(async (userId: string, email: string | undefined
   };
 });
 
-export async function getSupportSession(user: Pick<User, 'id' | 'email'> | null): Promise<SupportSession | null> {
+export async function getSupportSession(user: SessionUser | null): Promise<SupportSession | null> {
   if (!user) return null;
   return supportSessionFor(user.id, user.email);
 }
@@ -125,8 +124,8 @@ export async function getSupportSession(user: Pick<User, 'id' | 'email'> | null)
 // La empresa con la que se está trabajando: la de la sesión de soporte (como
 // administrador) si el admin global tiene una abierta, o la propia. null = sin sesión.
 // Las dos lecturas necesitan solo al usuario (cacheado por request): van en paralelo.
-export const getWorkingCompany = cache(async (): Promise<{ user: User; company: MyCompany | null; support: SupportSession | null } | null> => {
-  const user = await getRequestUser();
+export const getWorkingCompany = cache(async (): Promise<{ user: SessionUser; company: MyCompany | null; support: SupportSession | null } | null> => {
+  const user = await getSessionUser();
   if (!user) return null;
   const [mine, support] = await Promise.all([getMyCompany(), getSupportSession(user)]);
   if (!mine) return null;
@@ -148,7 +147,7 @@ export const getWorkingCompany = cache(async (): Promise<{ user: User; company: 
 // Consultas, Visitas). En modo soporte vale la empresa de la sesión aunque no
 // esté aprobada. O devuelve `working`, o la respuesta de error lista para devolver.
 export async function requireSalesCompany(): Promise<
-  { working: { user: User; company: MyCompany; support: SupportSession | null } } | { response: NextResponse }
+  { working: { user: SessionUser; company: MyCompany; support: SupportSession | null } } | { response: NextResponse }
 > {
   const mine = await getWorkingCompany();
   if (!mine) return { response: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) };
