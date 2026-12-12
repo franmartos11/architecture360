@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { getWorkingCompany, type MyCompany } from '@/lib/company/server';
+import { loadPendingQuotaRequest } from '@/lib/company/quota-request';
 import { notCompanyAdmin } from '@/lib/company/responses';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { readJsonObject, validateJson } from '@/lib/api-validate';
@@ -36,22 +37,11 @@ export async function GET() {
   if ('error' in ctx) return ctx.error;
   if (ctx.support) return NextResponse.json({ request: null });
 
-  const { data, error } = await createAdminClient()
-    .from('company_quota_requests')
-    .select('id, requested_max, note, created_at')
-    .eq('company_id', ctx.company.id)
-    .eq('status', 'pending')
-    .maybeSingle();
-  if (error) return serverError(error);
-  if (!data) return NextResponse.json({ request: null });
-  return NextResponse.json({
-    request: {
-      id: data.id as string,
-      requestedMax: data.requested_max as number,
-      note: (data.note as string | null) ?? null,
-      createdAt: data.created_at as string,
-    },
-  });
+  try {
+    return NextResponse.json({ request: await loadPendingQuotaRequest(ctx.company.id) });
+  } catch (e) {
+    return serverError(e);
+  }
 }
 
 export async function POST(request: Request) {

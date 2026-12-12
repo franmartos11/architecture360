@@ -3,13 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import { btnPrimary, fieldClass } from '@/components/admin/panel-ui';
-
-interface PendingRequest {
-  id: string;
-  requestedMax: number;
-  note: string | null;
-  createdAt: string;
-}
+import type { QuotaRequest as PendingRequest } from '@/lib/company/quota-request';
 
 const CHIPS = [1, 2, 5] as const;
 
@@ -17,11 +11,12 @@ const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' });
 
 // Pedir más proyectos al equipo de Atrium. Solo para administradores (y fuera
-// del modo soporte): el que lo monta decide dónde mostrarlo.
-export default function QuotaRequestForm({ maxProjects }: { maxProjects: number }) {
+// del modo soporte): el que lo monta decide dónde mostrarlo. Con `initialRequest`
+// (el pedido pendiente que ya trajo el servidor, o null si no hay) no lo pide al montar.
+export default function QuotaRequestForm({ maxProjects, initialRequest }: { maxProjects: number; initialRequest?: PendingRequest | null }) {
   const toast = useToast();
-  const [pending, setPending] = useState<PendingRequest | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [pending, setPending] = useState<PendingRequest | null>(initialRequest ?? null);
+  const [loaded, setLoaded] = useState(initialRequest !== undefined);
   const [extra, setExtra] = useState<(typeof CHIPS)[number]>(1);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,9 +28,10 @@ export default function QuotaRequestForm({ maxProjects }: { maxProjects: number 
       .catch((err) => console.error('[QuotaRequestForm] no se pudo leer el pedido', err))
       .finally(() => setLoaded(true));
 
+  const yaVino = initialRequest !== undefined;
   useEffect(() => {
-    load();
-  }, []);
+    if (!yaVino) load();
+  }, [yaVino]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

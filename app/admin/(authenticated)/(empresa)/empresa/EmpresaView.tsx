@@ -36,8 +36,10 @@ const BUSCAR_DESDE = 7;
 const lastSeenAt = (iso: string | null, now: Date) => (iso ? formatRelativeTime(iso, 'es', now.getTime()) : 'Nunca entró');
 
 // El servidor entrega la ficha ya armada (initialData); acá solo se vuelve a pedir
-// después de cada cambio (renombrar, invitar, cambiar un rol, sacar a alguien) o al
-// volver con atrás/adelante a una página vieja (renderedAt: cuándo la armó el servidor).
+// después de un cambio que mueve otras cosas (invitar, sacar a alguien, un rol que
+// entra o sale de editor: cambian las consultas y el reparto) o al volver con
+// atrás/adelante a una página vieja (renderedAt: cuándo la armó el servidor). Renombrar,
+// reenviar, revocar y pasar entre administrador y gestor se aplican ahí mismo.
 export default function EmpresaView({ initialData, initialError = null, renderedAt, meId = null }: {
   initialData: EmpresaData | null; initialError?: string | null; renderedAt?: number;
   /** Quien mira: su fila dice "Vos" y sacarse o bajarse el rol avisa distinto. */
@@ -51,6 +53,8 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   const [inviting, setInviting] = useState(false);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  // "Pedir más proyectos" abierto a mano (con lugar libre arranca plegado).
+  const [pidiendo, setPidiendo] = useState(false);
   // "Hace 3 horas" con la hora del servidor en el primer render: la hidratación coincide.
   const now = useNow(renderedAt);
   const lastSeen = (iso: string | null) => lastSeenAt(iso, now);
@@ -77,14 +81,15 @@ export default function EmpresaView({ initialData, initialError = null, rendered
 
   useStaleReload(renderedAt, load);
 
-  // Una sola función para todos los gestos: manda, avisa con el error del servidor y recarga.
-  const act = async (url: string, init: RequestInit, okMessage: string, failMessage: string) => {
+  // Una sola función para todos los gestos: manda, avisa con el error del servidor y, si
+  // salió bien, aplica el cambio (`done`; por defecto, vuelve a pedir la ficha).
+  const act = async (url: string, init: RequestInit, okMessage: string, failMessage: string, done: () => void = load) => {
     setBusy(true);
     try {
       const res = await fetch(url, init);
       if (res.ok) {
         toast(okMessage);
-        load();
+        done();
         return true;
       }
       const body = await res.json().catch(() => ({}));
@@ -106,7 +111,11 @@ export default function EmpresaView({ initialData, initialError = null, rendered
 
   const rename = (e: React.FormEvent) => {
     e.preventDefault();
-    return act('/api/admin/empresa', json('PATCH', { name }), 'Nombre actualizado.', 'No se pudo cambiar el nombre.');
+    const nuevo = name.trim();
+    return act('/api/admin/empresa', json('PATCH', { name }), 'Nombre actualizado.', 'No se pudo cambiar el nombre.', () => {
+      setData((d) => (d ? { ...d, company: { ...d.company, name: nuevo } } : d));
+      setName(nuevo);
+    });
   };
 
   // Quien deja de atender consultas (lo sacan o pasa a editor) y tiene abiertas: se elige qué hacer con ellas.
@@ -123,7 +132,10 @@ export default function EmpresaView({ initialData, initialError = null, rendered
       danger: m.userId === meId,
     });
     if (!ok) return;
-    return act(`/api/admin/empresa/miembros/${m.userId}`, json('PATCH', { role }), 'Rol actualizado.', 'No se pudo cambiar el rol.');
+    // Entre administrador y gestor no cambian las consultas ni el reparto: se aplica ahí mismo.
+    const soloRol = role !== 'editor' && m.role !== 'editor';
+    return act(`/api/admin/empresa/miembros/${m.userId}`, json('PATCH', { role }), 'Rol actualizado.', 'No se pudo cambiar el rol.',
+      soloRol ? () => setData((d) => (d ? { ...d, members: d.members.map((x) => (x.userId === m.userId ? { ...x, role } : x)) } : d)) : load);
   };
 
   const removeMember = async (m: Member) => {
@@ -155,10 +167,12 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   };
 
   const revoke = (id: string) =>
-    act(`/api/admin/empresa/invitaciones/${id}`, { method: 'DELETE' }, 'Invitación revocada.', 'No se pudo revocar la invitación.');
+    act(`/api/admin/empresa/invitaciones/${id}`, { method: 'DELETE' }, 'Invitación revocada.', 'No se pudo revocar la invitación.',
+      () => setData((d) => (d ? { ...d, invitations: d.invitations.filter((i) => i.id !== id) } : d)));
 
+  // Reenviar solo manda el mail: no cambia nada de la ficha.
   const resend = (id: string) =>
-    act(`/api/admin/empresa/invitaciones/${id}`, { method: 'POST' }, 'Invitación reenviada.', 'No se pudo reenviar la invitación.');
+    act(`/api/admin/empresa/invitaciones/${id}`, { method: 'POST' }, 'Invitación reenviada.', 'No se pudo reenviar la invitación.', () => {});
 
   const isAdmin = data?.role === 'administrador';
   // El único administrador no puede sacarse ni bajarse el rol (la empresa se quedaría sin nadie que la maneje).
@@ -186,15 +200,16 @@ export default function EmpresaView({ initialData, initialError = null, rendered
     }
   };
 
-  const roleSelect = (m: Member) => (
-    <span className="flex flex-col gap-1">
+  // `ancho`: en la tarjeta del celular ocupa lo que deja la casilla de "Recibe nuevas".
+  const roleSelect = (m: Member, ancho = false) => (
+    <span className={`flex flex-col gap-1 ${ancho ? 'flex-1 basis-[138px] min-w-[138px] max-w-[220px]' : ''}`}>
       <select
         value={m.role}
         disabled={busy || isLastAdmin(m)}
         aria-label={`Rol de ${m.email ?? m.displayName ?? 'miembro'}`}
         aria-describedby={isLastAdmin(m) ? `unico-admin-${m.userId}` : undefined}
         onChange={(e) => isCompanyRole(e.target.value) && void changeRole(m, e.target.value)}
-        className={`${selectClass} !w-auto min-w-[150px] disabled:opacity-70`}
+        className={`${selectClass} ${ancho ? '!pl-3 !pr-1' : '!w-auto min-w-[150px]'} disabled:opacity-70`}
       >
         {COMPANY_ROLES.map((r) => <option key={r} value={r}>{COMPANY_ROLE_LABELS[r]}</option>)}
       </select>
@@ -227,33 +242,44 @@ export default function EmpresaView({ initialData, initialError = null, rendered
     </span>
   );
 
-  // Consultas de cada uno (administradores y gestores), con link a Consultas filtrado por esa persona;
-  // debajo, para el administrador, si le entran las nuevas del reparto.
-  const cargaCell = (m: Member) => {
-    if (m.role === 'editor') return <span className="text-[13px] text-gray-500">No atiende</span>;
+  // Consultas de cada uno (administradores y gestores), con link a Consultas filtrado por esa
+  // persona (y por "Sin responder"). `largo`: "consultas abiertas" (en la tarjeta del celular
+  // no hay columna que diga Consultas).
+  const cargaResumen = (m: Member, largo = false) => {
+    if (m.role === 'editor') return <span className="text-[13px] text-gray-500">{largo ? 'No atiende consultas' : 'No atiende'}</span>;
     const c = data?.cargas?.[m.userId];
+    if (!c) return <span className="text-[13px] text-gray-500">{largo ? 'Ninguna consulta abierta' : 'Ninguna abierta'}</span>;
+    const base = `/admin/consultas?responsable=${encodeURIComponent(m.userId)}`;
     return (
-      <span className="flex flex-col items-start gap-1">
-        {c ? (
-          <span className="flex items-center gap-2 flex-wrap">
-            <Link href={`/admin/consultas?responsable=${encodeURIComponent(m.userId)}`} className="text-sm font-medium text-gray-900 underline underline-offset-2 hover:text-brand-700">
-              {c.abiertas === 1 ? '1 abierta' : `${c.abiertas} abiertas`}
-            </Link>
-            {c.sinResponder > 0 && <Badge tone="new">{c.sinResponder} sin responder</Badge>}
-          </span>
-        ) : <span className="text-[13px] text-gray-500">Ninguna abierta</span>}
-        {isAdmin && recibe(m)}
+      <span className="flex items-center gap-2 flex-wrap">
+        <Link href={base} prefetch={false} className="text-sm font-medium text-gray-900 underline underline-offset-2 hover:text-brand-700">
+          {c.abiertas === 1 ? `1 ${largo ? 'consulta abierta' : 'abierta'}` : `${c.abiertas} ${largo ? 'consultas abiertas' : 'abiertas'}`}
+        </Link>
+        {c.sinResponder > 0 && (
+          <Link href={`${base}&status=nuevo`} prefetch={false} aria-label={`${c.sinResponder} sin responder de ${memberName(m)}`} className="rounded-full hover:ring-1 hover:ring-amber-300">
+            <Badge tone="new">{c.sinResponder} sin responder</Badge>
+          </Link>
+        )}
       </span>
     );
   };
+  // En la tabla: las consultas y debajo, para el administrador, si le entran las nuevas del reparto.
+  const cargaCell = (m: Member) => (
+    <span className="flex flex-col items-start gap-1">
+      {cargaResumen(m)}
+      {isAdmin && recibe(m)}
+    </span>
+  );
 
-  // Si le toca recibir consultas nuevas en el reparto (solo administradores y gestores).
-  const recibe = (m: Member) => {
+  // Si le toca recibir consultas nuevas en el reparto (solo administradores y gestores, y
+  // solo con el reparto prendido: apagado, la casilla no haría nada).
+  // `apilado`: "Le toca" debajo de la casilla (en la tarjeta, al lado del rol).
+  const recibe = (m: Member, apilado = false) => {
     const rep = data?.reparto;
-    if (!rep) return null;
+    if (!rep || !rep.activo || m.role === 'editor') return null;
     const on = rep.reciben.includes(m.userId);
     return (
-      <span className="flex items-center gap-x-2 gap-y-1 flex-wrap min-h-[36px] sm:min-h-0">
+      <span className={apilado ? 'flex flex-col items-start gap-1 shrink-0' : 'flex items-center gap-x-2 gap-y-1 flex-wrap'}>
         <label className="flex items-center gap-1.5 text-[13px] text-gray-700 whitespace-nowrap cursor-pointer">
           <input
             type="checkbox" checked={on} disabled={repartoBusy} aria-label={`${memberName(m)} recibe consultas`}
@@ -268,6 +294,7 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   };
 
   const full = data ? data.company.projectCount >= data.company.maxProjects : false;
+  const libres = data ? Math.max(0, data.company.maxProjects - data.company.projectCount) : 0;
   const conBuscador = (data?.members.length ?? 0) >= BUSCAR_DESDE;
   const qn = sinAcentos(q.trim());
   const rows = sortMembers(data?.members ?? []).filter((m) =>
@@ -278,16 +305,18 @@ export default function EmpresaView({ initialData, initialError = null, rendered
       <main className="max-w-[1240px] mx-auto px-4 py-6 sm:px-8 sm:py-8 flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <h1 className="sr-only">Equipo</h1>
-          {data && <p className={screenLeadClass}>Quién trabaja en {data.company.name} y cuánto cupo te queda</p>}
+          {data && <p className={screenLeadClass}>Quién trabaja en {data.company.name}{isAdmin ? ' y cuánto cupo te queda' : ''}</p>}
         </div>
 
         {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}
         {!data && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
 
         {data && (
+          // En el celular (una columna) el reparto va justo después de Personas, donde se marca
+          // quién recibe; desde xl, cada tarjeta en su columna (contents + order, sin repetir nada).
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px] items-start">
-            <div className="flex flex-col gap-5 min-w-0">
-              <Card padded={false} className="overflow-hidden">
+            <div className="contents xl:flex xl:flex-col xl:gap-5 xl:min-w-0">
+              <Card padded={false} className="overflow-hidden order-1 xl:order-none min-w-0">
                 <div className="p-5 pb-3 flex items-start justify-between gap-3 flex-wrap">
                   <div className="flex flex-col gap-1 min-w-0 flex-1 basis-[260px]">
                     <h2 className="m-0 text-[15px] font-semibold text-gray-900">Personas</h2>
@@ -327,8 +356,12 @@ export default function EmpresaView({ initialData, initialError = null, rendered
                         {person(m)}
                         {isAdmin && memberMenu(m)}
                       </div>
-                      {data.cargas && <div className="flex items-start gap-2 text-[13px] text-gray-600"><span className="shrink-0 leading-5">Consultas:</span>{cargaCell(m)}</div>}
-                      {isAdmin ? roleSelect(m) : <span><Badge>{COMPANY_ROLE_LABELS[m.role]}</Badge></span>}
+                      {data.cargas && cargaResumen(m, true)}
+                      {/* El rol y, al lado, si recibe consultas del reparto (si no entra, debajo: nunca cortar el rol). */}
+                      <div className="flex items-center gap-x-2 gap-y-2 flex-wrap">
+                        {isAdmin ? roleSelect(m, true) : <span><Badge>{COMPANY_ROLE_LABELS[m.role]}</Badge></span>}
+                        {isAdmin && recibe(m, true)}
+                      </div>
                     </div>
                   )}
                 />
@@ -337,7 +370,7 @@ export default function EmpresaView({ initialData, initialError = null, rendered
               </Card>
 
               {isAdmin && data.invitations.length > 0 && (
-                <Card padded={false} className="overflow-hidden">
+                <Card padded={false} className="overflow-hidden order-3 xl:order-none min-w-0">
                   <div className="p-5 pb-2"><CardHeader title={`Invitaciones pendientes · ${data.invitations.length}`} /></div>
                   <ul className="m-0 p-0 list-none">
                     {data.invitations.map((inv) => (
@@ -360,11 +393,11 @@ export default function EmpresaView({ initialData, initialError = null, rendered
               )}
             </div>
 
-            <div className="flex flex-col gap-5 min-w-0">
-              <Card className="flex flex-col gap-4">
+            <div className="contents xl:flex xl:flex-col xl:gap-5 xl:min-w-0">
+              <Card className="flex flex-col gap-4 order-4 xl:order-none min-w-0">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <h2 className="m-0 text-[15px] font-semibold text-gray-900">Cupo de proyectos</h2>
-                  {full ? <Badge tone="warn" dot>Lleno</Badge> : <Badge tone="ok" dot>{data.company.maxProjects - data.company.projectCount} disponibles</Badge>}
+                  {full ? <Badge tone="warn" dot>Lleno</Badge> : <Badge tone="ok" dot>{libres === 1 ? '1 disponible' : `${libres} disponibles`}</Badge>}
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-[28px] leading-none font-semibold text-gray-900">{data.company.projectCount} de {data.company.maxProjects}</span>
@@ -374,26 +407,32 @@ export default function EmpresaView({ initialData, initialError = null, rendered
                 {isAdmin && data.company.status === 'approved' && (
                   <>
                     {full && <p className="m-0 text-sm text-gray-600">Para publicar otro proyecto pedí más cupo. Lo revisa el equipo de la plataforma.</p>}
+                    {/* Con lugar libre, el pedido queda plegado; lleno o con un pedido en curso, a la vista. */}
                     <div className="border-t border-gray-100 pt-4">
-                      <QuotaRequestForm maxProjects={data.company.maxProjects} />
+                      {full || data.quotaRequest || pidiendo ? (
+                        <QuotaRequestForm maxProjects={data.company.maxProjects} initialRequest={data.quotaRequest} />
+                      ) : (
+                        <button type="button" onClick={() => setPidiendo(true)} className={btn}>Pedir más proyectos</button>
+                      )}
                     </div>
                   </>
                 )}
               </Card>
 
-              {data.reparto ? (
+              {/* Los editores no atienden consultas: el reparto no es para ellos. */}
+              {data.role === 'editor' ? null : data.reparto ? (
                 <RepartoCard
                   reparto={data.reparto} members={data.members} isAdmin={isAdmin} busy={repartoBusy}
                   onChange={guardarReparto}
                 />
               ) : isAdmin && (
-                <Card className="flex flex-col gap-1.5">
+                <Card className="flex flex-col gap-1.5 order-2 xl:order-none min-w-0">
                   <h2 className="m-0 text-[15px] font-semibold text-gray-900">Reparto de consultas</h2>
                   <p className="m-0 text-[13px] text-gray-600">Falta actualizar la base para usar el reparto automático.</p>
                 </Card>
               )}
 
-              <Card className="flex flex-col gap-4">
+              <Card className="flex flex-col gap-4 order-5 xl:order-none min-w-0">
                 <h2 className="m-0 text-[15px] font-semibold text-gray-900">Empresa</h2>
                 {isAdmin ? (
                   <form onSubmit={rename} className="flex flex-col gap-3">
@@ -529,7 +568,7 @@ function RepartoCard({ reparto, members, isAdmin, busy, onChange }: {
   const leToca = reparto.activo ? nombre(reparto.siguiente) : null;
 
   return (
-    <Card className="flex flex-col gap-4">
+    <Card className="flex flex-col gap-4 order-2 xl:order-none min-w-0">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 className="m-0 text-[15px] font-semibold text-gray-900">Reparto de consultas</h2>
         {reparto.activo ? <Badge tone="ok" dot>Prendido</Badge> : <Badge>Apagado</Badge>}
@@ -549,10 +588,14 @@ function RepartoCard({ reparto, members, isAdmin, busy, onChange }: {
             <span className="text-sm font-medium text-gray-900">Repartir automáticamente</span>
           </label>
           <p className="m-0 text-[13px] text-gray-600">
-            {reparto.reciben.length
-              ? `Reciben: ${reparto.reciben.map(nombre).filter(Boolean).join(', ')}.${leToca ? ` Le toca a ${leToca}.` : ''}`
-              : 'Nadie recibe consultas todavía.'}{' '}
-            Elegí quién marcando «Recibe nuevas» en Personas.
+            {!reparto.activo
+              ? 'Al prenderlo, elegí quién recibe marcando «Recibe nuevas» en Personas.'
+              : <>
+                  {reparto.reciben.length
+                    ? `Reciben: ${reparto.reciben.map(nombre).filter(Boolean).join(', ')}.${leToca ? ` Le toca a ${leToca}.` : ''}`
+                    : 'Nadie recibe consultas todavía.'}{' '}
+                  Elegí quién marcando «Recibe nuevas» en Personas.
+                </>}
           </p>
           {reparto.activo && reparto.reciben.length === 0 && (
             <p role="alert" className="m-0 text-[13px] text-amber-800">Elegí al menos una persona: mientras tanto, las consultas llegan sin asignar.</p>

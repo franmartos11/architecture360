@@ -2,7 +2,8 @@ import 'server-only';
 import type { MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isCompanyRole, type CompanyRole } from '@/lib/company-roles';
-import { loadReparto, type Reparto } from '@/lib/company/reparto';
+import { faltaColumna, loadReparto, type MiembroTurno, type Reparto } from '@/lib/company/reparto';
+import { loadPendingQuotaRequest, type QuotaRequest } from '@/lib/company/quota-request';
 import { loadCargas, type Carga } from '@/lib/company/cargas';
 import { loadMemberAccounts } from '@/lib/company/member-accounts';
 
@@ -25,6 +26,8 @@ export interface EmpresaData {
   reparto: Reparto | null;
   /** Consultas abiertas por responsable (solo quien tiene alguna); null si quien mira es editor (no ve consultas). */
   cargas: Record<string, Carga> | null;
+  /** El pedido de cupo pendiente (solo para administradores de una empresa aprobada; si no, null). */
+  quotaRequest: QuotaRequest | null;
 }
 
 /**
@@ -38,16 +41,20 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
   const isAdmin = company.role === 'administrador';
   const admin = createAdminClient();
 
-  const { data: rows, error: membersError } = await admin
-    .from('company_members')
-    .select('user_id, role')
-    .eq('company_id', company.id);
-  if (membersError) throw membersError;
-  const members = (rows ?? []).filter((m) => isCompanyRole(m.role)) as { user_id: string; role: CompanyRole }[];
+  // Los miembros con las columnas del turno, de una vez (el reparto las usa); si la base
+  // todavía no las tiene, sin ellas y sin reparto.
+  type Fila = { user_id: string; role: CompanyRole } & Partial<Omit<MiembroTurno, 'user_id'>>;
+  const leerMiembros = (columns: string) => admin.from('company_members').select(columns).eq('company_id', company.id);
+  let res = await leerMiembros('user_id, role, recibe_consultas, ultima_consulta_at, created_at');
+  const conReparto = !(res.error && faltaColumna(res.error));
+  if (!conReparto) res = await leerMiembros('user_id, role');
+  if (res.error) throw res.error;
+  const members = ((res.data ?? []) as unknown as Fila[]).filter((m) => isCompanyRole(m.role));
   const userIds = members.map((m) => m.user_id);
+  const ventas = members.filter((m) => m.role !== 'editor') as MiembroTurno[];
 
   // Todo lo que sigue depende solo de la lista de miembros: en paralelo.
-  const [profilesRes, countRes, invitationsRes, accounts, reparto, cargas] = await Promise.all([
+  const [profilesRes, countRes, invitationsRes, accounts, reparto, cargas, quotaRequest] = await Promise.all([
     admin.from('profiles').select('id, handle, display_name, avatar_image').in('id', userIds),
     admin.from('projects').select('id', { count: 'exact', head: true }).eq('company_id', company.id),
     isAdmin
@@ -60,8 +67,9 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
       : Promise.resolve({ data: null, error: null }),
     // Mail y último ingreso: solo están en Auth.
     loadMemberAccounts(company.id, userIds),
-    loadReparto(company.id),
+    conReparto ? loadReparto(company.id, ventas) : Promise.resolve(null),
     company.role === 'editor' ? Promise.resolve(null) : loadCargas(company.id),
+    isAdmin && company.status === 'approved' ? loadPendingQuotaRequest(company.id) : Promise.resolve(null),
   ]);
   if (profilesRes.error) throw profilesRes.error;
   if (countRes.error) throw countRes.error;
@@ -90,5 +98,6 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
     invitations,
     reparto,
     cargas,
+    quotaRequest,
   };
 }

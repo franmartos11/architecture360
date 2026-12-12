@@ -4,12 +4,19 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/company/server', () => ({ emailsOfUsers: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 // El reparto tiene sus propios tests (lib/company/reparto.test.ts).
-vi.mock('@/lib/company/reparto', () => ({ loadReparto: vi.fn(async () => null) }));
+vi.mock('@/lib/company/reparto', () => ({
+  loadReparto: vi.fn(async () => null),
+  faltaColumna: (e: { code?: string } | null) => e?.code === '42703' || e?.code === 'PGRST204',
+}));
+// El pedido de cupo pendiente se lee aparte (lib/company/quota-request.ts).
+vi.mock('@/lib/company/quota-request', () => ({ loadPendingQuotaRequest: vi.fn(async () => null) }));
 vi.mock('@/lib/company/cargas', () => ({ loadCargas: vi.fn(async () => ({})) }));
 
 import { emailsOfUsers, type MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mockSupabase, type MockResult } from '@/lib/test-helpers/supabase-mock';
+import { loadReparto } from '@/lib/company/reparto';
+import { loadPendingQuotaRequest } from '@/lib/company/quota-request';
 import { loadEmpresa } from './empresa-data';
 
 const getUserById = vi.fn();
@@ -72,6 +79,43 @@ describe('loadEmpresa', () => {
     const d = await loadEmpresa({ ...company, role: 'editor' });
     expect(d.invitations).toEqual([]);
     expect(admin.from.mock.calls.map((c) => c[0])).toEqual(['company_members', 'profiles', 'projects']);
+  });
+
+  it('los miembros se leen una vez, con las columnas del turno, y el reparto usa esos (sin volver a pedirlos)', async () => {
+    const filas = [
+      { user_id: 'u1', role: 'administrador', recibe_consultas: true, ultima_consulta_at: null, created_at: '2026-01-01' },
+      { user_id: 'u2', role: 'editor', recibe_consultas: false, ultima_consulta_at: null, created_at: '2026-01-02' },
+    ];
+    const admin = setup([{ data: filas }, { data: [] }, { count: 0 }, { data: [] }]);
+    await loadEmpresa(company);
+    expect(admin.from.mock.calls.filter((c) => c[0] === 'company_members')).toHaveLength(1);
+    expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith('user_id, role, recibe_consultas, ultima_consulta_at, created_at');
+    expect(loadReparto).toHaveBeenCalledWith('c1', [filas[0]]);
+  });
+
+  it('sin las columnas del turno en la base: vuelve a leer sin ellas y no hay reparto', async () => {
+    vi.mocked(loadReparto).mockClear();
+    const admin = setup([{ data: null, error: { code: '42703', message: 'no existe' } }, { data: [{ user_id: 'u1', role: 'administrador' }] }, { data: [] }, { count: 0 }, { data: [] }]);
+    const d = await loadEmpresa(company);
+    expect(admin.from.mock.results[1].value.select).toHaveBeenCalledWith('user_id, role');
+    expect(d.members).toHaveLength(1);
+    expect(d.reparto).toBeNull();
+    expect(loadReparto).not.toHaveBeenCalled();
+  });
+
+  it('el pedido de cupo pendiente viene con la ficha, solo para administradores de una empresa aprobada', async () => {
+    const pedido = { id: 'q1', requestedMax: 7, note: null, createdAt: '2026-12-10T10:00:00Z' };
+    vi.mocked(loadPendingQuotaRequest).mockClear().mockResolvedValueOnce(pedido);
+    setup([{ data: [{ user_id: 'u1', role: 'administrador' }] }, { data: [] }, { count: 0 }, { data: [] }]);
+    expect((await loadEmpresa(company)).quotaRequest).toEqual(pedido);
+    expect(loadPendingQuotaRequest).toHaveBeenCalledWith('c1');
+
+    vi.mocked(loadPendingQuotaRequest).mockClear();
+    setup([{ data: [{ user_id: 'u1', role: 'gestor' }] }, { data: [] }, { count: 0 }]);
+    expect((await loadEmpresa({ ...company, role: 'gestor' })).quotaRequest).toBeNull();
+    setup([{ data: [{ user_id: 'u1', role: 'administrador' }] }, { data: [] }, { count: 0 }, { data: [] }]);
+    expect((await loadEmpresa({ ...company, status: 'pending' })).quotaRequest).toBeNull();
+    expect(loadPendingQuotaRequest).not.toHaveBeenCalled();
   });
 
   it('todo se acota a la empresa: miembros, proyectos e invitaciones por company_id', async () => {

@@ -13,7 +13,7 @@ export interface Reparto {
   siguiente: string | null;
 }
 
-interface MiembroTurno { user_id: string; recibe_consultas: boolean; ultima_consulta_at: string | null; created_at: string }
+export interface MiembroTurno { user_id: string; recibe_consultas: boolean; ultima_consulta_at: string | null; created_at: string }
 
 /** El orden del trigger: quien hace más que no recibe (nunca primero), después el más antiguo en la empresa. */
 export function siguienteEnTurno(miembros: MiembroTurno[]): string | null {
@@ -31,18 +31,24 @@ export function siguienteEnTurno(miembros: MiembroTurno[]): string | null {
 }
 
 // La columna todavía no existe (falta correr schema.sql): el reparto no está disponible.
-const faltaColumna = (e: unknown) => {
+export const faltaColumna = (e: unknown) => {
   const code = (e as { code?: string } | null)?.code;
   return code === '42703' || code === 'PGRST204';
 };
 
-/** La configuración de la empresa; null si la base todavía no tiene las columnas. */
-export async function loadReparto(companyId: string): Promise<Reparto | null> {
+/**
+ * La configuración de la empresa; null si la base todavía no tiene las columnas.
+ * `ventas`: los administradores y gestores ya leídos (con las columnas del turno),
+ * para no volver a pedirlos (la ficha de Equipo los lee junto con los miembros).
+ */
+export async function loadReparto(companyId: string, ventas?: MiembroTurno[]): Promise<Reparto | null> {
   const admin = createAdminClient();
   const [company, members] = await Promise.all([
     admin.from('companies').select('reparto_activo').eq('id', companyId).maybeSingle(),
-    admin.from('company_members').select('user_id, recibe_consultas, ultima_consulta_at, created_at')
-      .eq('company_id', companyId).in('role', ['administrador', 'gestor']),
+    ventas
+      ? Promise.resolve({ data: ventas, error: null })
+      : admin.from('company_members').select('user_id, recibe_consultas, ultima_consulta_at, created_at')
+        .eq('company_id', companyId).in('role', ['administrador', 'gestor']),
   ]);
   for (const r of [company, members]) {
     if (r.error) {

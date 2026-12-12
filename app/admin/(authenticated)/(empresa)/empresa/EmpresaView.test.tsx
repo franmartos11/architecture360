@@ -17,6 +17,7 @@ const data = (name: string): EmpresaData => ({
   invitations: [],
   reparto: null,
   cargas: null,
+  quotaRequest: null,
 });
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -41,8 +42,32 @@ describe('EmpresaView', () => {
     render(<EmpresaView initialData={data('Acme')} />);
     expect(screen.getByText('Quién trabaja en Acme y cuánto cupo te queda')).toBeTruthy();
     expect(screen.getAllByText('Nunca entró').length).toBeGreaterThan(0);
+    expect(screen.getByText('2 disponibles')).toBeTruthy();
+    // Con lugar libre el pedido de cupo queda plegado.
+    expect(screen.queryByTestId('quota')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir más proyectos' }));
     expect(screen.getByTestId('quota')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('cupo: "1 disponible"; lleno o con un pedido en curso, el pedido a la vista', () => {
+    const uno = data('Acme');
+    uno.company.projectCount = 2;
+    const { unmount } = render(<EmpresaView initialData={uno} />);
+    expect(screen.getByText('1 disponible')).toBeTruthy();
+    unmount();
+    const lleno = data('Acme');
+    lleno.company.projectCount = 3;
+    const { unmount: u2 } = render(<EmpresaView initialData={lleno} />);
+    expect(screen.getByTestId('quota')).toBeTruthy();
+    u2();
+    render(<EmpresaView initialData={{ ...data('Acme'), quotaRequest: { id: 'q1', requestedMax: 5, note: null, createdAt: '2026-12-10T10:00:00Z' } }} />);
+    expect(screen.getByTestId('quota')).toBeTruthy();
+  });
+
+  it('gestor o editor: el título no habla del cupo', () => {
+    render(<EmpresaView initialData={{ ...data('Acme'), role: 'gestor' }} />);
+    expect(screen.getByText('Quién trabaja en Acme')).toBeTruthy();
   });
 
   it('con initialError muestra el aviso y no pide nada', () => {
@@ -51,14 +76,14 @@ describe('EmpresaView', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('después de un cambio vuelve a pedir la ficha', async () => {
+  it('renombrar se aplica ahí mismo, sin volver a pedir la ficha', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
-      new Response(JSON.stringify(init?.method === 'PATCH' ? { ok: true } : data('Nueva'))));
+      new Response(JSON.stringify(init?.method === 'PATCH' ? { ok: true } : data('Otra'))));
     render(<EmpresaView initialData={data('Acme')} />);
-    fireEvent.change(screen.getByLabelText(/Nombre visible/), { target: { value: 'Nueva' } });
+    fireEvent.change(screen.getByLabelText(/Nombre visible/), { target: { value: '  Nueva ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(screen.getByText('Quién trabaja en Nueva y cuánto cupo te queda')).toBeTruthy());
-    expect(fetchMock.mock.calls.map((c) => c[1]?.method ?? 'GET')).toEqual(['PATCH', 'GET']);
+    expect(fetchMock.mock.calls.map((c) => c[1]?.method ?? 'GET')).toEqual(['PATCH']);
   });
 
   it('página vieja (atrás/adelante): vuelve a pedir la ficha una vez al montar', async () => {
@@ -135,6 +160,17 @@ describe('EmpresaView', () => {
       expect(screen.getByText('Reciben: Beto. Le toca a Beto.')).toBeTruthy();
     });
 
+    it('apagado: no aparece "Recibe nuevas" en las filas (no haría nada)', () => {
+      render(<EmpresaView initialData={conReparto({ activo: false, reciben: [U2], siguiente: U2 })} />);
+      expect(screen.queryByRole('checkbox', { name: 'Beto recibe consultas' })).toBeNull();
+      expect(screen.getByText(/Al prenderlo, elegí quién recibe/)).toBeTruthy();
+    });
+
+    it('editor: no ve el reparto', () => {
+      render(<EmpresaView initialData={conReparto({ activo: true, reciben: [U2], siguiente: U2 }, 'editor')} />);
+      expect(screen.queryByText('Reparto de consultas')).toBeNull();
+    });
+
     it('sin el reparto en la base: el administrador ve el aviso, el gestor nada', () => {
       const { unmount } = render(<EmpresaView initialData={conReparto(null)} />);
       expect(screen.getByText('Falta actualizar la base para usar el reparto automático.')).toBeTruthy();
@@ -173,6 +209,24 @@ describe('EmpresaView', () => {
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(confirmMock.mock.calls[1][0].message).toContain('manejar el equipo');
       expect(llamadas()[0]).toEqual(['/api/admin/empresa/miembros/u2', 'PATCH', JSON.stringify({ role: 'administrador' })]);
+      // Entre gestor y administrador se aplica ahí mismo, sin volver a pedir la ficha.
+      await waitFor(() => expect((screen.getAllByRole('combobox', { name: 'Rol de u2@b.c' })[0] as HTMLSelectElement).value).toBe('administrador'));
+      expect(llamadas()).toHaveLength(1);
+    });
+
+    it('pasar a editor (sin consultas) sí vuelve a pedir la ficha: cambian las consultas y el reparto', async () => {
+      fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => new Response(JSON.stringify(init?.method === 'PATCH' ? { ok: true } : equipo())));
+      render(<EmpresaView initialData={equipo()} meId="u1" />);
+      fireEvent.change(screen.getAllByRole('combobox', { name: 'Rol de u2@b.c' })[0], { target: { value: 'editor' } });
+      await waitFor(() => expect(llamadas().map((l) => l[1])).toEqual(['PATCH', 'GET']));
+    });
+
+    it('revocar saca la invitación ahí mismo', async () => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true })));
+      render(<EmpresaView renderedAt={Date.now()} initialData={equipo({ invitations: [{ id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date().toISOString() }] as EmpresaData['invitations'] })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Revocar la invitación a nuevo@b.c' }));
+      await waitFor(() => expect(screen.queryByText('nuevo@b.c')).toBeNull());
+      expect(llamadas()).toEqual([['/api/admin/empresa/invitaciones/i1', 'DELETE', null]]);
     });
 
     it('sacarte a vos mismo avisa que perdés el acceso', async () => {
@@ -188,6 +242,9 @@ describe('EmpresaView', () => {
       const link = screen.getAllByRole('link', { name: '4 abiertas' })[0];
       expect(link.getAttribute('href')).toBe('/admin/consultas?responsable=u2');
       expect(screen.getAllByText('2 sin responder').length).toBeGreaterThan(0);
+      expect(screen.getAllByRole('link', { name: '2 sin responder de Beto' })[0].getAttribute('href')).toBe('/admin/consultas?responsable=u2&status=nuevo');
+      // La tarjeta del celular dice "consultas" (no hay encabezado de columna).
+      expect(screen.getAllByRole('link', { name: '4 consultas abiertas' }).length).toBeGreaterThan(0);
       expect(screen.getAllByText('Ninguna abierta').length).toBeGreaterThan(0); // Ana
       expect(screen.getAllByText('No atiende').length).toBeGreaterThan(0); // Ceci, editora
     });
@@ -248,6 +305,9 @@ describe('EmpresaView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reenviar la invitación a nuevo@b.c' }));
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(llamadas()[0]).toEqual(['/api/admin/empresa/invitaciones/i1', 'POST', null]);
+      // Reenviar no cambia la ficha: no se vuelve a pedir.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Reenviar la invitación a nuevo@b.c' }).hasAttribute('disabled')).toBe(false));
+      expect(llamadas()).toHaveLength(1);
     });
   });
 
