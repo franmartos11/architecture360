@@ -17,7 +17,7 @@ const data = (name: string, range: '7' | '30' | 'all' = '30'): TableroData => ({
   funnel: [],
   projects: [{ id: 'p1', name: 'Torre I', slug: 't', published: true, visitors: 5, leads: 3, uncontacted: 1, upcomingVisits: 0, unitsTotal: 2, unitsSold: 1 }],
   origenes: [{ label: 'WhatsApp', count: 2 }, { label: 'Sin origen', count: 1 }],
-  attention: [], attentionTotal: 0, upcoming: [], weekVisits: [], visitorsFailed: [],
+  attention: [], attentionTotal: 0, upcoming: [], weekVisits: [], visitorsFailed: [], porCerrar: [], porCerrarTotal: 0, previo: null,
 } as unknown as TableroData);
 
 class RO { observe() {} unobserve() {} disconnect() {} }
@@ -180,5 +180,62 @@ describe('TableroView', () => {
     expect(items[0].textContent).toContain('vie, 11 dic, 10:00');
     expect(items[3].className).toContain('hidden sm:block');
     expect(screen.getByRole('link', { name: 'Ver agenda' }).getAttribute('href')).toBe('/admin/visitas');
+  });
+
+  describe('visitas por cerrar', () => {
+    const visita = { id: 'v1', projectId: 'p1', projectName: 'Torre I', name: 'Ana', start: '2026-12-09T13:00:00Z', status: 'confirmada' };
+    const conPorCerrar = () => ({ ...data('Acme'), porCerrar: [visita], porCerrarTotal: 3 } as TableroData);
+
+    it('sin ninguna, la sección no aparece', () => {
+      render(<TableroView initialData={data('Acme')} />);
+      expect(screen.queryByRole('list', { name: 'Visitas por cerrar' })).toBeNull();
+    });
+
+    it('"Se hizo" la marca como realizada, la saca de la lista y vuelve a pedir el tablero', async () => {
+      render(<TableroView initialData={conPorCerrar()} />);
+      expect(screen.getByText(/Visitas por cerrar/).textContent).toContain('3');
+      expect(screen.getByRole('link', { name: 'Ver todas' }).getAttribute('href')).toBe('/admin/visitas');
+      fireEvent.click(screen.getByRole('button', { name: /^Se hizo: Ana/ }));
+      expect(screen.queryByRole('button', { name: /^Se hizo: Ana/ })).toBeNull();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/api/admin/whatsapp-bot/visitas/v1');
+      expect(init.method).toBe('PATCH');
+      expect(JSON.parse(String(init.body))).toEqual({ estado: 'realizada' });
+      expect(String(fetchMock.mock.calls[1][0])).toContain('/api/admin/empresa/tablero?range=30');
+    });
+
+    it('"No vino" manda no_vino', async () => {
+      render(<TableroView initialData={conPorCerrar()} />);
+      fireEvent.click(screen.getByRole('button', { name: /^No vino: Ana/ }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toEqual({ estado: 'no_vino' });
+    });
+
+    it('si falla, la visita vuelve a la lista y no se pide el tablero', async () => {
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
+      render(<TableroView initialData={conPorCerrar()} />);
+      fireEvent.click(screen.getByRole('button', { name: /^Se hizo: Ana/ }));
+      expect(await screen.findByRole('button', { name: /^Se hizo: Ana/ })).toBeTruthy();
+      expect(screen.getByText(/Visitas por cerrar/).textContent).toContain('3');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('compara consultas y ventas cerradas con el período anterior', () => {
+    const d = {
+      ...data('Acme'),
+      totals: { ...data('Acme').totals, leads: 48 },
+      funnel: [{ key: 'leads', label: 'Consultas', count: 48, pct: 100 }, { key: 'closed', label: 'Venta cerrada', count: 2, pct: 4 }],
+      previo: { leads: 40, closed: 3 },
+    } as TableroData;
+    render(<TableroView initialData={d} />);
+    const line = document.querySelector('[data-previo]')!.textContent!;
+    expect(line).toBe('Contra los 30 días anteriores: consultas +20 % (40 → 48) · ventas cerradas −33 % (3 → 2)');
+  });
+
+  it('con "Todo" (sin período anterior) no compara', () => {
+    render(<TableroView initialData={data('Acme', 'all')} />);
+    expect(document.querySelector('[data-previo]')).toBeNull();
   });
 });

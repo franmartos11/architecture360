@@ -76,6 +76,8 @@ describe('GET /api/admin/empresa/tablero', () => {
         { count: 2 }, // realizadas
         { data: [{ floors: { buildings: { project_id: 'p1' } }, status: 'sold', price: 100, currency: 'USD' }, { floors: { buildings: { project_id: 'p1' } }, status: 'available', price: 90, currency: 'USD' }] }, // units (join interno)
         { data: [] }, // cambios de etapa (tiempo de respuesta)
+        { data: [] }, { count: 0 }, // visitas por cerrar
+        { count: 0 }, { count: 0 }, // período anterior: consultas y ventas cerradas
       ],
       [{ data: { visitors: 40 } }],
     );
@@ -139,6 +141,8 @@ describe('GET /api/admin/empresa/tablero', () => {
         { count: 23 }, // total
         { data: [] }, { data: [] }, { data: [] }, { count: 0 }, { data: [] },
         { data: [] }, // cambios de etapa (tiempo de respuesta)
+        { data: [] }, { count: 0 }, // visitas por cerrar
+        { count: 0 }, { count: 0 }, // período anterior: consultas y ventas cerradas
       ],
       [{ data: { visitors: 0 } }],
     );

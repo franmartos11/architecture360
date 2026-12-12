@@ -10,7 +10,7 @@ import { openProject as openProjectAndGo } from '@/lib/open-project';
 import { sourceLabel } from '@/lib/lead-sources';
 import type { TableroData, TableroRange, TableroVisit } from '@/lib/company/tablero-data';
 import { useStaleReload } from '@/lib/use-stale-reload';
-import { UNANSWERED_ALERT_DAYS, waLink } from '@/lib/company-dashboard';
+import { UNANSWERED_ALERT_DAYS, cambioPct, waLink } from '@/lib/company-dashboard';
 import { fmtDuracion } from '@/lib/response-times';
 
 // Tablero de la empresa (administradores y gestores): lo urgente primero, la
@@ -43,6 +43,8 @@ const fmtToday = (key: string) => {
   const s = new Date(`${key}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
+const PREV_TEXT: Record<Range, string> = { '7': 'los 7 días anteriores', '30': 'los 30 días anteriores', all: '' };
+
 /** Visitas de lo que queda de la semana que se listan (en el celular, las primeras 3). */
 const WEEK_LIST = 5;
 const WEEK_LIST_MOBILE = 3;
@@ -80,6 +82,8 @@ export default function TableroView({ initialData, initialError = null, rendered
   const [loadError, setLoadError] = useState(initialError ?? '');
   const [opening, setOpening] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
+  // Visita que se está marcando (Se hizo / No vino).
+  const [closingVisit, setClosingVisit] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   // Qué período ya está pintado: el que vino del servidor, y después el último pedido.
   const loadedKey = useRef<string>(initialData?.range ?? '30');
@@ -111,6 +115,33 @@ export default function TableroView({ initialData, initialError = null, rendered
     } catch {
       setOpening(null);
       toast('No se pudo entrar a ese proyecto.', 'error');
+    }
+  };
+
+  // Marca una visita que ya pasó: sale de la lista enseguida y se vuelve a pedir el
+  // tablero (cambian "realizadas" y el total). Si falla, vuelve a la lista.
+  const closeVisit = async (v: Visit, estado: 'realizada' | 'no_vino') => {
+    if (!data) return;
+    const before = data;
+    setClosingVisit(v.id);
+    setData({ ...data, porCerrar: data.porCerrar.filter((x) => x.id !== v.id), porCerrarTotal: Math.max(0, data.porCerrarTotal - 1) });
+    try {
+      const res = await fetch(`/api/admin/whatsapp-bot/visitas/${v.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body && typeof body.error === 'string' && body.error.trim() ? body.error : 'No se pudo marcar la visita.');
+      }
+      toast(estado === 'realizada' ? 'Visita marcada como realizada.' : 'Visita marcada como "no vino".', 'success');
+      setReload((n) => n + 1);
+    } catch (e) {
+      setData((d) => (d === null ? d : { ...d, porCerrar: before.porCerrar, porCerrarTotal: before.porCerrarTotal }));
+      toast(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : 'No se pudo marcar la visita.', 'error');
+    } finally {
+      setClosingVisit(null);
     }
   };
 
@@ -236,6 +267,37 @@ export default function TableroView({ initialData, initialError = null, rendered
                     {todayVisits.length === 0
                       ? <p className="m-0 px-4 sm:px-5 py-3 text-sm text-gray-600">No hay visitas para hoy.</p>
                       : <ul className="m-0 px-4 sm:px-5 list-none divide-y divide-gray-100">{todayVisits.map((v) => visitRow(v, fmtHour(v.start)))}</ul>}
+
+                    {data.porCerrarTotal > 0 && (
+                      <>
+                        <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-y border-gray-100">
+                          Visitas por cerrar <span className="tabular-nums">{fmtInt(data.porCerrarTotal)}</span>
+                          <span className="hidden sm:inline normal-case tracking-normal font-normal text-gray-500">· ya pasaron, ¿cómo salieron?</span>
+                          {data.porCerrarTotal > data.porCerrar.length && (
+                            <Link href="/admin/visitas" className="ml-auto inline-flex items-center min-h-[44px] sm:min-h-0 whitespace-nowrap normal-case tracking-normal text-[13px] font-semibold text-brand-700 hover:underline">
+                              Ver todas
+                            </Link>
+                          )}
+                        </div>
+                        <ul aria-label="Visitas por cerrar" className="m-0 px-4 sm:px-5 list-none divide-y divide-gray-100">
+                          {data.porCerrar.map((v) => {
+                            const label = `${v.name ?? 'Sin nombre'}, ${fmtVisit(v.start)}`;
+                            return (
+                              <li key={v.id} className="flex items-center justify-between gap-3 flex-wrap py-2.5">
+                                <span className="min-w-0 flex flex-col">
+                                  <span className="text-sm font-medium text-gray-900">{fmtVisit(v.start)}</span>
+                                  <span className="text-[13px] text-gray-600 truncate">{v.projectName}{v.name ? ` · ${v.name}` : ''}</span>
+                                </span>
+                                <span className="flex items-center gap-1.5">
+                                  <button type="button" disabled={closingVisit !== null} onClick={() => closeVisit(v, 'realizada')} aria-label={`Se hizo: ${label}`} className={openBtn}>Se hizo</button>
+                                  <button type="button" disabled={closingVisit !== null} onClick={() => closeVisit(v, 'no_vino')} aria-label={`No vino: ${label}`} className={openBtn}>No vino</button>
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </>
+                    )}
                   </Card>
                 </div>
 
@@ -258,7 +320,30 @@ export default function TableroView({ initialData, initialError = null, rendered
                           </div>
                         );
                       })}
-                      <p data-visitantes="" className="m-0 border-t border-gray-100 pt-3 text-[13px] text-gray-600">
+                      {data.previo && (() => {
+                        const closedNow = data.funnel.find((f) => f.key === 'closed')?.count ?? 0;
+                        const items = [
+                          { label: 'consultas', ahora: t.leads, antes: data.previo.leads },
+                          { label: 'ventas cerradas', ahora: closedNow, antes: data.previo.closed },
+                        ];
+                        return (
+                          <p data-previo="" className="m-0 border-t border-gray-100 pt-3 text-[13px] text-gray-600">
+                            Contra {PREV_TEXT[range]}:{' '}
+                            {items.map((it, i) => {
+                              const c = cambioPct(it.ahora, it.antes);
+                              return (
+                                <span key={it.label}>
+                                  {i > 0 && ' · '}
+                                  {it.label}{' '}
+                                  {c && <span className={`font-semibold ${c.tone === 'up' ? 'text-brand-700' : c.tone === 'down' ? 'text-red-700' : 'text-gray-900'}`}>{c.text}</span>}
+                                  <span className="tabular-nums"> ({fmtInt(it.antes)} → {fmtInt(it.ahora)})</span>
+                                </span>
+                              );
+                            })}
+                          </p>
+                        );
+                      })()}
+                      <p data-visitantes="" className={`m-0 text-[13px] text-gray-600 ${data.previo ? '' : 'border-t border-gray-100 pt-3'}`}>
                         {t.visitors > 0
                           ? <>{fmtInt(t.visitors)} {t.visitors === 1 ? 'visitante' : 'visitantes'} del sitio · {fmtInt(t.fromSite)} {t.fromSite === 1 ? 'consultó' : 'consultaron'} desde el sitio ({Math.min(100, Math.round((t.fromSite / t.visitors) * 100))} %)</>
                           : 'Todavía no hay visitantes del sitio en este período.'}

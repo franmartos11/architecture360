@@ -126,6 +126,14 @@ export function summarizeInventory(units: CompanyDashboardInput['units']): Inven
   };
 }
 
+/** Cambio contra el período anterior: "+20 %", "−15 %", "igual"; sin base (antes 0), null. */
+export function cambioPct(ahora: number, antes: number): { text: string; tone: 'up' | 'down' | 'same' } | null {
+  if (antes === 0) return ahora === 0 ? { text: 'igual', tone: 'same' } : null;
+  const pct = Math.round(((ahora - antes) / antes) * 100);
+  if (pct === 0) return { text: 'igual', tone: 'same' };
+  return pct > 0 ? { text: `+${pct} %`, tone: 'up' } : { text: `−${Math.abs(pct)} %`, tone: 'down' };
+}
+
 export const SIN_ORIGEN = 'Sin origen';
 export interface OrigenCount { label: string; count: number }
 

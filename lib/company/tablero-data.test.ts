@@ -17,10 +17,11 @@ const company = { id: 'c1', name: 'Acme', status: 'approved', maxProjects: 8, ro
 const P1 = { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true };
 const unit = (project: string, status: string, price: number) => ({ floors: { buildings: { project_id: project } }, status, price, currency: 'USD' });
 
-// leads período, sin contactar, más viejas, vencidas, total, visitas próximas, lista, semana, realizadas, unidades, cambios de etapa
-const queue = (units: MockResult, etapas: MockResult = { data: [] }): MockResult[] => [
+// leads período, sin contactar, más viejas, vencidas, total, visitas próximas, lista, semana, realizadas, unidades, cambios de etapa,
+// visitas por cerrar (lista y total), período anterior (consultas y ventas cerradas; no con range 'all')
+const queue = (units: MockResult, etapas: MockResult = { data: [] }, extra: MockResult[] = [{ data: [] }, { count: 0 }, { count: 0 }, { count: 0 }]): MockResult[] => [
   { data: [{ id: 'l1', project_id: 'p1', status: 'nuevo', created_at: '2026-12-10T10:00:00Z' }] }, { data: [{ project_id: 'p1', assigned_to: null }] }, { data: [] }, { data: [] }, { count: 0 },
-  { data: [] }, { data: [] }, { data: [] }, { count: 0 }, units, etapas,
+  { data: [] }, { data: [] }, { data: [] }, { count: 0 }, units, etapas, ...extra,
 ];
 
 function setup(results: MockResult[], rpc: MockResult[] = [{ data: { visitors: 10 } }]) {
@@ -129,6 +130,45 @@ describe('loadTablero', () => {
     setup(q);
     const data = await loadTablero(company, { range: '30' });
     expect(data.attention.map((a) => [a.id, a.assignedName])).toEqual([['l1', 'Agustín'], ['l2', null], ['l3', 'Alguien que ya no está']]);
+  });
+
+  it('visitas por cerrar: las del último mes que terminaron y siguen agendadas o confirmadas, la más reciente primero', async () => {
+    const now = new Date('2026-12-10T15:00:00Z');
+    const { admin } = setup(queue({ data: [] }, { data: [], }, [
+      { data: [{ id: 'v1', project_id: 'p1', nombre: 'Ana', inicio: '2026-12-09T13:00:00Z', estado: 'confirmada' }] },
+      { count: 7 }, { count: 0 }, { count: 0 },
+    ]));
+    const data = await loadTablero(company, { range: '30', now });
+    expect(data.porCerrar).toEqual([{ id: 'v1', projectId: 'p1', projectName: 'Torre I', name: 'Ana', start: '2026-12-09T13:00:00Z', status: 'confirmada' }]);
+    expect(data.porCerrarTotal).toBe(7);
+    const list = admin.from.mock.results[11].value;
+    expect(admin.from.mock.calls[11][0]).toBe('wa_visitas');
+    expect(list.in).toHaveBeenCalledWith('estado', ['agendada', 'confirmada']);
+    expect(list.lt).toHaveBeenCalledWith('fin', now.toISOString());
+    expect(list.gte).toHaveBeenCalledWith('inicio', '2026-11-10T15:00:00.000Z');
+    expect(list.order).toHaveBeenCalledWith('inicio', { ascending: false });
+    expect(list.limit).toHaveBeenCalledWith(5);
+  });
+
+  it('período anterior: mismo largo justo antes, consultas y ventas cerradas', async () => {
+    const now = new Date('2026-12-10T00:00:00Z');
+    const { admin } = setup(queue({ data: [] }, { data: [] }, [{ data: [] }, { count: 0 }, { count: 40 }, { count: 3 }]));
+    const data = await loadTablero(company, { range: '7', now });
+    expect(data.previo).toEqual({ leads: 40, closed: 3 });
+    const prev = admin.from.mock.results[13].value;
+    const prevClosed = admin.from.mock.results[14].value;
+    expect(prev.gte).toHaveBeenCalledWith('created_at', '2026-11-26T00:00:00.000Z');
+    expect(prev.lt).toHaveBeenCalledWith('created_at', '2026-12-03T00:00:00.000Z');
+    expect(prev.is).toHaveBeenCalledWith('discarded_at', null);
+    expect(prev.eq).not.toHaveBeenCalled();
+    expect(prevClosed.eq).toHaveBeenCalledWith('status', 'cerrado');
+  });
+
+  it('con "Todo" no hay período anterior y no se pide', async () => {
+    const { admin } = setup(queue({ data: [] }, { data: [] }, [{ data: [] }, { count: 0 }]));
+    const data = await loadTablero(company, { range: 'all' });
+    expect(data.previo).toBeNull();
+    expect(admin.from).toHaveBeenCalledTimes(13);
   });
 
   it('empresa sin proyectos: todo en cero', async () => {

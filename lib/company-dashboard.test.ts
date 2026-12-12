@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCompanyDashboard, buildFunnel, countOrigins, summarizeInventory, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
+import { buildCompanyDashboard, buildFunnel, cambioPct, countOrigins, summarizeInventory, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
 
 const projects = [
   { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true },
@@ -185,5 +185,19 @@ describe('countOrigins', () => {
 
   it('sin consultas: lista vacía', () => {
     expect(countOrigins([])).toEqual([]);
+  });
+});
+
+describe('cambioPct', () => {
+  it('sube, baja o queda igual, redondeado', () => {
+    expect(cambioPct(48, 40)).toEqual({ text: '+20 %', tone: 'up' });
+    expect(cambioPct(2, 3)).toEqual({ text: '−33 %', tone: 'down' });
+    expect(cambioPct(5, 5)).toEqual({ text: 'igual', tone: 'same' });
+    expect(cambioPct(1001, 1000)).toEqual({ text: 'igual', tone: 'same' });
+  });
+
+  it('antes 0: sin porcentaje (null), salvo que ahora también sea 0', () => {
+    expect(cambioPct(4, 0)).toBeNull();
+    expect(cambioPct(0, 0)).toEqual({ text: 'igual', tone: 'same' });
   });
 });
