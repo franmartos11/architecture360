@@ -1,7 +1,7 @@
 // Tipos de las respuestas de /api/admin/plataforma/*.
 
 
-export type Status = 'pending' | 'approved' | 'blocked';
+export type Status = 'pending' | 'approved' | 'blocked' | 'trial';
 
 export interface CompanyRow {
   id: string;
@@ -16,8 +16,13 @@ export interface CompanyRow {
   approvedAt: string | null;
   invitations: { id: string; email: string; role: string; createdAt: string }[];
   projects: ProjectRow[];
-  quotaRequest: { id: string; requestedMax: number; note: string | null; createdAt: string } | null;
+  quotaRequest: { id: string; requestedMax: number; tipo: 'cupo' | 'pasar_a_cliente'; note: string | null; createdAt: string } | null;
   adminNotes: AdminNotes | null;
+  /** Solo pruebas: cuándo vence (null en el resto). */
+  trialEndsAt: string | null;
+  verifiedPhone: string | null;
+  /** Solo se llena en pruebas: con qué otras empresas comparte algo. */
+  posibleRepetida: { motivo: 'dominio' | 'direccion' | 'nombre'; otraId: string; otraName: string }[];
 }
 
 export interface AdminNotes {
@@ -47,6 +52,8 @@ export interface Summary {
     leads: number;
     uncontacted: number;
     upcomingVisits: number;
+    pruebasActivas: number;
+    vencenEstaSemana: number;
   };
   atLimit: { id: string; name: string; projectCount: number; maxProjects: number }[];
   quiet: { id: string; name: string; projectCount: number }[];

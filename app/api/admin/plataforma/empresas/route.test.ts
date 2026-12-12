@@ -40,7 +40,7 @@ describe('GET /api/admin/plataforma/empresas', () => {
         { data: [{ project_id: '1' }] }, // wa_visitas próximas
         { data: [{ company_id: 'a' }, { company_id: 'b' }, { company_id: 'a' }] }, // company_members
         { data: [{ id: 'i1', company_id: 'b', email: 'leo@acme.com', role: 'editor', created_at: '2026-12-02' }] }, // company_invitations
-        { data: [{ id: 'q1', company_id: 'a', requested_max: 6, note: 'crecemos', created_at: '2026-12-09' }] }, // company_quota_requests pendientes
+        { data: [{ id: 'q1', company_id: 'a', requested_max: 6, tipo: 'pasar_a_cliente', note: 'crecemos', created_at: '2026-12-09' }] }, // company_quota_requests pendientes
         { data: [{ id: 'u1', display_name: 'Ana' }] }, // profiles
         { data: [{ company_id: 'a', contact_name: 'Luz', contact_email: 'luz@acme.com', contact_phone: null, notes: 'VIP', updated_at: '2026-12-09T10:00:00Z' }] }, // company_admin_notes
       ],
@@ -63,7 +63,7 @@ describe('GET /api/admin/plataforma/empresas', () => {
     expect(b.projects).toEqual([]);
     expect(b.invitations).toEqual([{ id: 'i1', email: 'leo@acme.com', role: 'editor', createdAt: '2026-12-02' }]);
     expect(a.invitations).toEqual([]);
-    expect(a.quotaRequest).toEqual({ id: 'q1', requestedMax: 6, note: 'crecemos', createdAt: '2026-12-09' });
+    expect(a.quotaRequest).toEqual({ id: 'q1', requestedMax: 6, tipo: 'pasar_a_cliente', note: 'crecemos', createdAt: '2026-12-09' });
     expect(b.quotaRequest).toBeNull();
     expect(a.adminNotes).toEqual({ contactName: 'Luz', contactEmail: 'luz@acme.com', contactPhone: '', notes: 'VIP', updatedAt: '2026-12-09T10:00:00Z' });
     expect(b.adminNotes).toBeNull();
@@ -73,13 +73,37 @@ describe('GET /api/admin/plataforma/empresas', () => {
 
     expect(summary).toEqual({
       days: 30,
-      totals: { companies: { approved: 1, pending: 2, blocked: 1 }, projects: 3, published: 2, leads: 3, uncontacted: 1, upcomingVisits: 1 },
+      totals: { companies: { approved: 1, pending: 2, blocked: 1 }, projects: 3, published: 2, leads: 3, uncontacted: 1, upcomingVisits: 1, pruebasActivas: 0, vencenEstaSemana: 0 },
       atLimit: [],
       quiet: [],
       quotaRequests: [{ companyId: 'a', companyName: 'Empresa a', requestedMax: 6 }],
     });
     // Una consulta por tabla, no una por empresa.
     expect(supabase.from).toHaveBeenCalledTimes(10);
+  });
+
+  it('pruebas: trae vencimiento y teléfono verificado, y marca las posibles repetidas (solo en las pruebas)', async () => {
+    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const trial = (id: string, name: string, requestedBy: string | null) => ({ ...row(id, 'trial', '2026-12-10', requestedBy), name, trial_ends_at: soon, verified_phone: '+5491155551234' });
+    vi.mocked(emailsOfUsers).mockResolvedValue(new Map([['u1', 'ana@constructoralp.com'], ['u2', 'leo@constructoralp.com']]));
+    const supabase = mockSupabase({
+      results: [
+        { data: [trial('t', 'Nueva SA', 'u1'), { ...row('c', 'approved', '2026-11-01', 'u2'), name: 'Vieja SRL' }, row('z', 'approved', '2026-11-02')] },
+        { data: [{ id: '1', name: 'P1', slug: 'p1', published: true, company_id: 't', latitude: -34.60371, longitude: -58.38158 }, { id: '2', name: 'P2', slug: 'p2', published: true, company_id: 'z', latitude: '-34.60372', longitude: '-58.38161' }] },
+        { data: [] }, { data: [] }, { data: [] },
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] },
+      ],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(supabase as never);
+    const { companies, summary } = await (await GET()).json();
+    const t = companies.find((c: { id: string }) => c.id === 't');
+    expect(t).toMatchObject({ status: 'trial', trialEndsAt: soon, verifiedPhone: '+5491155551234' });
+    expect(t.posibleRepetida).toEqual([
+      { motivo: 'dominio', otraId: 'c', otraName: 'Vieja SRL' },
+      { motivo: 'direccion', otraId: 'z', otraName: 'Empresa z' },
+    ]);
+    expect(companies.find((c: { id: string }) => c.id === 'c').posibleRepetida).toEqual([]);
+    expect(summary.totals).toMatchObject({ pruebasActivas: 1, vencenEstaSemana: 1 });
   });
 
   it('si falla una consulta de los números: 500', async () => {
@@ -134,5 +158,29 @@ describe('POST /api/admin/plataforma/empresas', () => {
     const inserted = supabase.from.mock.results[0].value.insert.mock.calls[0][0];
     expect(inserted).toMatchObject({ name: 'Acme', status: 'approved', max_projects: 4, approved_by: 'admin' });
     expect(typeof inserted.approved_at).toBe('string');
+  });
+
+  it('con trial: true crea una prueba de 30 días con un proyecto, sin aprobar', async () => {
+    const supabase = mockSupabase({ results: [{ data: { id: 'prueba' } }] });
+    vi.mocked(createAdminClient).mockReturnValue(supabase as never);
+    const before = Date.now();
+    const res = await post({ name: 'Acme', maxProjects: 4, trial: true });
+    expect(res.status).toBe(201);
+    const inserted = supabase.from.mock.results[0].value.insert.mock.calls[0][0];
+    expect(inserted).toMatchObject({ name: 'Acme', status: 'trial', max_projects: 1 });
+    expect(inserted).not.toHaveProperty('approved_at');
+    expect(inserted).not.toHaveProperty('approved_by');
+    const ends = Date.parse(inserted.trial_ends_at);
+    expect(ends).toBeGreaterThanOrEqual(before + 30 * 86_400_000);
+    expect(ends).toBeLessThanOrEqual(Date.now() + 30 * 86_400_000);
+  });
+
+  it('con trial: false sigue creando la empresa aprobada', async () => {
+    const supabase = mockSupabase({ results: [{ data: { id: 'x' } }] });
+    vi.mocked(createAdminClient).mockReturnValue(supabase as never);
+    await post({ name: 'Acme', maxProjects: 2, trial: false });
+    const inserted = supabase.from.mock.results[0].value.insert.mock.calls[0][0];
+    expect(inserted).toMatchObject({ status: 'approved', max_projects: 2 });
+    expect(inserted).not.toHaveProperty('trial_ends_at');
   });
 });

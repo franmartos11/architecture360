@@ -21,13 +21,16 @@ export async function GET(request: Request) {
     .eq('project_id', projectId)
     .maybeSingle();
   if (error) return serverError(error);
-  if (!data) return NextResponse.json({ bot: null, puenteVivo: false });
+  // Una prueba no puede vincular su número (lo muestra la pestaña del bot).
+  const { data: prueba } = await access.supabase.rpc('public_project_trial', { p_project_id: projectId });
+  const enPrueba = prueba === true;
+  if (!data) return NextResponse.json({ bot: null, puenteVivo: false, enPrueba });
 
   const bot = data as WaBot;
   const puenteVivo = !!bot.heartbeat_at && Date.now() - new Date(bot.heartbeat_at).getTime() < PUENTE_VIVO_MS;
   // El QR es grande: solo viaja mientras se espera el escaneo.
   if (bot.estado !== 'esperando_qr') bot.qr = null;
-  return NextResponse.json({ bot, puenteVivo });
+  return NextResponse.json({ bot, puenteVivo, enPrueba });
 }
 
 export async function PATCH(request: Request) {

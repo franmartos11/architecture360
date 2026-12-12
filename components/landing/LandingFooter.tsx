@@ -24,7 +24,7 @@ export default function LandingFooter() {
             Ingresar
           </Link>
           <Link href="/admin/signup" className="text-sm text-[#878D89] hover:text-[#1B1E1C] transition-colors">
-            Pedir acceso
+            Probar 30 días gratis
           </Link>
         </div>
       </div>

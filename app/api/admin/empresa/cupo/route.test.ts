@@ -104,6 +104,7 @@ describe('POST /api/admin/empresa/cupo: validación y alta', () => {
       company_id: 'c1',
       requested_by: 'u1',
       requested_max: 5,
+      tipo: 'cupo',
       note: expect.any(String),
     });
 
@@ -129,6 +130,59 @@ describe('POST /api/admin/empresa/cupo: validación y alta', () => {
     const supabase = setup([{ data: { id: 'r1' } }]);
     await post({ requestedMax: 5 });
     expect(supabase.from.mock.results[0].value.insert.mock.calls[0][0].note).toBeNull();
+  });
+});
+
+describe('POST /api/admin/empresa/cupo: pasar a cliente', () => {
+  it('en prueba (vigente o vencida) con tipo pasar_a_cliente: 201, cupo 1 y mail que lo dice', async () => {
+    vi.mocked(getWorkingCompany).mockResolvedValue(working({ status: 'trial' }));
+    const supabase = setup([{ data: { id: 'r2' } }]);
+    const res = await post({ tipo: 'pasar_a_cliente', note: 'Quiero seguir' });
+    expect(res.status).toBe(201);
+    expect(supabase.from.mock.results[0].value.insert).toHaveBeenCalledWith({
+      company_id: 'c1',
+      requested_by: 'u1',
+      requested_max: 1,
+      tipo: 'pasar_a_cliente',
+      note: 'Quiero seguir',
+    });
+    await Promise.all(pendientes);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    const { html, subject } = vi.mocked(sendEmail).mock.calls[0][0];
+    expect(subject).toBe('Acme <SA> quiere pasar a cliente');
+    expect(html).toContain('pasar a cliente');
+  });
+
+  it('en prueba sin tipo (o con tipo cupo): 403 sin tocar la base', async () => {
+    vi.mocked(getWorkingCompany).mockResolvedValue(working({ status: 'trial' }));
+    const supabase = setup([]);
+    expect((await post({ requestedMax: 5 })).status).toBe(403);
+    expect((await post({ tipo: 'cupo', requestedMax: 5 })).status).toBe(403);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('ya cliente con tipo pasar_a_cliente: 409', async () => {
+    const supabase = setup([]);
+    const res = await post({ tipo: 'pasar_a_cliente' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('Tu empresa ya es cliente.');
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('un segundo "Quiero seguir": 409 con el texto de seguir', async () => {
+    vi.mocked(getWorkingCompany).mockResolvedValue(working({ status: 'trial' }));
+    setup([{ error: { code: '23505', message: 'dup' } }]);
+    const res = await post({ tipo: 'pasar_a_cliente' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('Ya pediste seguir. Te escribimos en breve.');
+    expect(pendientes).toHaveLength(0);
+  });
+
+  it('tipo inválido: 400; empresa pendiente con pasar_a_cliente: 403', async () => {
+    setup([]);
+    expect((await post({ tipo: 'regalo' })).status).toBe(400);
+    vi.mocked(getWorkingCompany).mockResolvedValue(working({ status: 'pending' }));
+    expect((await post({ tipo: 'pasar_a_cliente' })).status).toBe(403);
   });
 });
 

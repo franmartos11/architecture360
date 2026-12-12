@@ -47,5 +47,7 @@ describe('AppShell', () => {
     path = '/';
     render(<AppShell {...base} userEmail={null} companyName={null} canSeeDashboard={false} />);
     expect(screen.getByText('Ingresar')).toBeTruthy();
+    expect(screen.getByText('Probar 30 días gratis').closest('a')?.getAttribute('href')).toBe('/admin/signup');
+    expect(screen.queryByText('Pedir acceso')).toBeNull();
   });
 });

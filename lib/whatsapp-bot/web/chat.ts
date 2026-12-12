@@ -139,6 +139,8 @@ export async function turnoChatWeb(i: {
   sitio: string;
   urlAdmin: string;
   ahora: Date;
+  /** Tope de turnos del día para este proyecto (las pruebas tienen uno más bajo). */
+  turnosPorDia: number;
   responder: (x: {
     system: Anthropic.Beta.BetaTextBlockParam[];
     mensajes: Anthropic.Beta.BetaMessageParam[];
@@ -165,7 +167,7 @@ export async function turnoChatWeb(i: {
   if (existente && (await contarMensajesCliente(sb, existente.id)) >= LIMITES_CHAT_WEB.mensajesPorCharla) {
     return sinRespuesta(i.token, 'limite_charla');
   }
-  if ((await turnosWebHoy(sb, i.projectId, ahora)) >= LIMITES_CHAT_WEB.turnosPorDia) return sinRespuesta(i.token, 'limite_dia');
+  if ((await turnosWebHoy(sb, i.projectId, ahora)) >= i.turnosPorDia) return sinRespuesta(i.token, 'limite_dia');
 
   const nueva = existente ? null : await crearConversacionWeb(sb, bot);
   const charla = existente ?? nueva!.conv;

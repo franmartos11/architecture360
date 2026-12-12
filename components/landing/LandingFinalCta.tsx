@@ -12,7 +12,7 @@ export default function LandingFinalCta() {
             Sumá tu empresa a Atrium.
           </h2>
           <p className="text-base md:text-[17px] leading-relaxed text-white/70 max-w-lg">
-            Entrás con Google, nos contás de qué empresa sos y te avisamos por mail cuando esté habilitada. Desde ahí, el primer proyecto puede estar publicado el mismo día.
+            Creás tu cuenta, verificás tu WhatsApp y probás Atrium 30 días gratis, sin tarjeta. El primer proyecto puede estar publicado el mismo día.
           </p>
         </div>
         <div className="flex flex-col gap-3 items-start">
@@ -20,7 +20,7 @@ export default function LandingFinalCta() {
             href="/admin/signup"
             className="w-full text-center px-6 py-[15px] rounded-[10px] bg-white text-brand-900 text-[15px] font-medium hover:bg-brand-50 transition-colors"
           >
-            Pedir acceso
+            Probar 30 días gratis
           </Link>
           <Link
             href="/admin/login"
@@ -32,10 +32,10 @@ export default function LandingFinalCta() {
             <a
               href={ventas}
               target="_blank"
-              rel="noopener"
-              className="w-full text-center text-[14.5px] text-white/80 underline underline-offset-4 hover:text-white py-1"
+              rel="noopener noreferrer"
+              className="w-full text-center px-6 py-[15px] rounded-[10px] border border-white/25 text-white text-[15px] font-medium hover:bg-white/10 transition-colors"
             >
-              Prefiero hablar por WhatsApp
+              Hablar con ventas
             </a>
           )}
           <span className="text-[13px] text-white/55">Sin instalar nada ni contratar hosting.</span>

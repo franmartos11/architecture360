@@ -99,6 +99,18 @@ describe('newProjectBlocker', () => {
     expect(newProjectBlocker({ ...empresa, projectCount: 3 })).toBe('quota');
     expect(newProjectBlocker({ ...empresa, projectCount: 0, maxProjects: 0 })).toBe('quota');
   });
+  it('prueba vencida: antes que el cupo (pero después del soporte y el rol)', () => {
+    const vencida = { ...empresa, maxProjects: 1, trial: { expired: true } };
+    expect(newProjectBlocker({ ...vencida, projectCount: 0 })).toBe('trial_expired');
+    expect(newProjectBlocker({ ...vencida, projectCount: 1 })).toBe('trial_expired');
+    expect(newProjectBlocker({ ...vencida, role: 'gestor' })).toBe('role');
+    expect(newProjectBlocker({ ...vencida, support: true })).toBe('support');
+  });
+  it('prueba vigente: con el cupo lleno, trial_quota; con lugar, nada', () => {
+    const vigente = { ...empresa, maxProjects: 1, trial: { expired: false } };
+    expect(newProjectBlocker({ ...vigente, projectCount: 1 })).toBe('trial_quota');
+    expect(newProjectBlocker({ ...vigente, projectCount: 0 })).toBeNull();
+  });
 });
 
 describe('decideAddToCompany', () => {

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/company/server', () => ({ requirePlatformAdmin: vi.fn(), emailsOfUsers: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+vi.mock('@/lib/revalidate-project', () => ({ revalidateProjectBySlug: vi.fn() }));
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('@/lib/site-url', () => ({ siteUrl: () => 'https://atrium.test' }));
 const pendientes: Promise<unknown>[] = [];
@@ -161,5 +162,47 @@ describe('PATCH /api/admin/plataforma/pedidos-cupo/[id]', () => {
     setup([{ error: { message: 'boom' } }]);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect((await patch({ action: 'approve' })).status).toBe(500);
+  });
+
+  describe('pedido de pasar a cliente', () => {
+    const pasar = { data: [{ id: ID, company_id: 'c1', requested_by: 'u1', requested_max: 1, tipo: 'pasar_a_cliente' }] };
+
+    it('aprobar convierte la empresa en cliente con el cupo elegido y manda el mail de acceso', async () => {
+      const supabase = setup([
+        pasar,
+        { data: [{ name: 'Acme', requested_by: 'u1' }] }, // companies
+        { data: null }, // pedidos pendientes de la empresa
+        { data: [] }, // proyectos
+      ]);
+      const res = await patch({ action: 'approve', maxProjects: 4 });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ status: 'approved', maxProjects: 4 });
+      expect(supabase.from).toHaveBeenNthCalledWith(2, 'companies');
+      const upd = supabase.from.mock.results[1].value;
+      expect(upd.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved', max_projects: 4, approved_by: 'fran' }));
+      expect(upd.eq).toHaveBeenCalledWith('status', 'trial');
+      await Promise.all(pendientes);
+      expect(vi.mocked(sendEmail).mock.calls[0][0].subject).toBe('Tu empresa ya tiene acceso a Atrium');
+    });
+
+    it('sin cupo en el cuerpo: 1', async () => {
+      const supabase = setup([pasar, { data: [{ name: 'Acme', requested_by: 'u1' }] }, { data: null }, { data: [] }]);
+      const res = await patch({ action: 'approve' });
+      expect(await res.json()).toEqual({ status: 'approved', maxProjects: 1 });
+      expect(supabase.from.mock.results[1].value.update).toHaveBeenCalledWith(expect.objectContaining({ max_projects: 1 }));
+    });
+
+    it('si la empresa ya no está en prueba: 409 y el pedido vuelve a pendiente, sin mail', async () => {
+      const supabase = setup([pasar, { data: [] }, { data: null }]);
+      const res = await patch({ action: 'approve' });
+      expect(res.status).toBe(409);
+      expect(supabase.from.mock.results[2].value.update).toHaveBeenCalledWith({ status: 'pending', resolved_at: null });
+      expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('cupo 0 al aprobar: 400', async () => {
+      setup([]);
+      expect((await patch({ action: 'approve', maxProjects: 0 })).status).toBe(400);
+    });
   });
 });

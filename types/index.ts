@@ -649,6 +649,8 @@ export interface Project {
   id: string;
   /** Número (solo dígitos) del bot de WhatsApp conectado; ausente si no hay bot conectado. */
   whatsappNumber?: string;
+  /** El proyecto es de una empresa en prueba: el pie del sitio público lleva "Hecho con Atrium". */
+  isTrial?: boolean;
   /** Botón de consulta: modo y número efectivo (bot o manual). Ver lib/contacto. */
   contacto?: ProjectContacto;
   /** Chat del sitio (asistente del bot) encendido; ausente si no hay. */

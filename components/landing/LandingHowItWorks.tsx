@@ -2,8 +2,8 @@ import Reveal from '@/components/ui/Reveal';
 
 const STEPS = [
   {
-    title: 'Pedí acceso para tu empresa',
-    copy: 'Entrás con tu cuenta de Google y nos contás de qué empresa sos. Cuando la habilitamos te llega un mail y ya podés invitar a tu equipo.',
+    title: 'Empezá tu prueba gratis',
+    copy: 'Creás tu cuenta y verificás tu WhatsApp. Tenés 30 días para probar Atrium con un proyecto, sin tarjeta, y podés invitar a tu equipo.',
   },
   {
     title: 'Cargá el proyecto',
@@ -11,7 +11,7 @@ const STEPS = [
   },
   {
     title: 'Conectá el asistente y compartí el link',
-    copy: 'Escaneás un QR con el WhatsApp del proyecto, como en WhatsApp Web, prendés el chat del sitio y mandás el link a compradores e inmobiliarias.',
+    copy: 'Prendés el chat del sitio y mandás el link a compradores e inmobiliarias. Cuando seas cliente, conectás el WhatsApp del proyecto escaneando un QR, como en WhatsApp Web.',
   },
 ];
 

@@ -32,6 +32,7 @@ export default function CustomDomainsSection({ projectId }: { projectId: string 
   const base = `/api/admin/projects/${projectId}/domains`;
   const [domains, setDomains] = useState<DomainRow[] | null>(null);
   const [automatic, setAutomatic] = useState(true);
+  const [trial, setTrial] = useState(false);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState<string | null>(null); // 'add' | id del dominio que se está verificando/quitando
 
@@ -51,6 +52,7 @@ export default function CustomDomainsSection({ projectId }: { projectId: string 
         if (cancelled) return;
         setDomains(data.domains ?? []);
         setAutomatic(data.automatic !== false);
+        setTrial(data.trial === true);
       })
       .catch(() => { if (!cancelled) setDomains([]); });
     return () => { cancelled = true; };
@@ -105,7 +107,7 @@ export default function CustomDomainsSection({ projectId }: { projectId: string 
       </div>
 
       <div className="px-5 sm:px-6 py-5 flex flex-col gap-5">
-        {!automatic && (
+        {!automatic && !trial && (
           <p className="m-0 text-[13px] text-amber-800">El alta automática todavía no está habilitada en este servidor. Escribinos y lo dejamos configurado.</p>
         )}
 
@@ -144,7 +146,9 @@ export default function CustomDomainsSection({ projectId }: { projectId: string 
           );
         })}
 
-        {automatic && (
+        {trial && <p className="m-0 text-[13px] font-medium text-gray-600">Disponible al pasar a cliente</p>}
+
+        {automatic && !trial && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="custom-domain" className="text-xs font-medium text-gray-700">Agregar dominio</label>
             <div className="flex gap-2 flex-wrap">

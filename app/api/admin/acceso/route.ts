@@ -5,8 +5,11 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { serverError } from '@/lib/api-errors';
 import { isCompanyRole, type CompanyRole } from '@/lib/company-roles';
 import type { AccessState } from '@/lib/access-gate';
+import { getVerifierNumber, trialWaLink } from '@/lib/trial-whatsapp';
 
-const STATES: readonly AccessState[] = ['approved', 'pending', 'blocked', 'none'];
+type TrialInfo = { code: string; expiresAt: string; waLink: string; result: null | 'numero_usado' | 'ya_tiene_empresa' };
+
+const STATES: readonly AccessState[] = ['approved', 'pending', 'blocked', 'none', 'trial', 'trial_expired'];
 
 // Estado de acceso de la cuenta para la pantalla /admin/acceso: estado de la
 // empresa (RPC my_access_state), su nombre y las invitaciones pendientes al mail.
@@ -60,5 +63,28 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({ state, company, invitations });
+  // Prueba en curso de quien todavía no tiene empresa: el último código, vigente
+  // o con resultado (la página lo consulta hasta que el bot lo usa).
+  let trial: TrialInfo | null = null;
+  if (state === 'none') {
+    const admin = createAdminClient();
+    const { data: row, error: trialError } = await admin
+      .from('trial_codes')
+      .select('code, expires_at, used_at, result')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (trialError) return serverError(trialError);
+    const vigente = row && (row.used_at || new Date(row.expires_at).getTime() > Date.now());
+    if (row && vigente) {
+      const numero = await getVerifierNumber(admin);
+      if (numero) {
+        const result = row.result === 'numero_usado' || row.result === 'ya_tiene_empresa' ? row.result : null;
+        trial = { code: row.code, expiresAt: row.expires_at, waLink: trialWaLink(numero, row.code), result };
+      }
+    }
+  }
+
+  return NextResponse.json({ state, company, invitations, trial });
 }

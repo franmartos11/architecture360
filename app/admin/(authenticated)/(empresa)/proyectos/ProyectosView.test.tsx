@@ -346,6 +346,73 @@ describe('ProyectosView', () => {
       expect(screen.getByRole('button', { name: 'Pedido enviado' })).toBeTruthy();
     });
 
+    describe('empresa en prueba', () => {
+      const prueba = (trial: { expired: boolean; pending: boolean }, projectCount = 1) =>
+        ({ ...initial.company!, maxProjects: 1, projectCount, trial });
+      const VENCIDA = 'Tu prueba venció. Tu sitio no está en línea, pero todo lo que cargaste sigue guardado.';
+      const SIN_CUPO = 'Tu prueba incluye 1 proyecto. Para sumar más, pasá a cliente.';
+
+      it('vigente con el cupo lleno: la ventana ofrece "Quiero seguir" (pasar a cliente), nunca el pedido de cupo', async () => {
+        render(<ProyectosView initial={con(initial.projects, { company: prueba({ expired: false, pending: false }) })} />);
+        expect(screen.queryByRole('button', { name: 'Pedir más proyectos' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Nuevo proyecto' }));
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).getByText(SIN_CUPO)).toBeTruthy();
+        expect(quotaProps.current).toBeNull();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Quiero seguir' }));
+        expect(await within(dialog).findByText('Te escribimos en breve.')).toBeTruthy();
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe('/api/admin/empresa/cupo');
+        expect(init.method).toBe('POST');
+        expect(JSON.parse(String(init.body))).toEqual({ tipo: 'pasar_a_cliente' });
+        expect(within(dialog).queryByRole('button', { name: 'Quiero seguir' })).toBeNull();
+      });
+
+      it('vencida: el aviso de vencida va antes que el cupo', () => {
+        render(<ProyectosView initial={con(initial.projects, { company: prueba({ expired: true, pending: false }) })} />);
+        expect(screen.getByText('Tu prueba venció')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Nuevo proyecto' }));
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).getByText(VENCIDA)).toBeTruthy();
+        expect(within(dialog).queryByText(SIN_CUPO)).toBeNull();
+        expect(within(dialog).getByRole('button', { name: 'Quiero seguir' })).toBeTruthy();
+        expect(quotaProps.current).toBeNull();
+      });
+
+      it('vencida y sin proyectos: el aviso va en el centro, sin "Crear el primer proyecto"', () => {
+        render(<ProyectosView initial={con([], { company: prueba({ expired: true, pending: false }, 0) })} />);
+        expect(screen.getByText(VENCIDA)).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Quiero seguir' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Crear el primer proyecto' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Nuevo proyecto' })).toBeNull();
+      });
+
+      it('con el pedido de seguir pendiente: "Te escribimos en breve", sin botón y sin volver a pedir', () => {
+        render(<ProyectosView initial={con(initial.projects, { company: prueba({ expired: false, pending: true }) })} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pedido enviado' }));
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).getByText('Te escribimos en breve.')).toBeTruthy();
+        expect(within(dialog).queryByRole('button', { name: 'Quiero seguir' })).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('si el pedido falla, el error queda en la ventana y se puede volver a intentar', async () => {
+        fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Ya pediste seguir. Te escribimos en breve.' }), { status: 409 }));
+        render(<ProyectosView initial={con(initial.projects, { company: prueba({ expired: true, pending: false }) })} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Nuevo proyecto' }));
+        const dialog = screen.getByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Quiero seguir' }));
+        expect((await within(dialog).findByRole('alert')).textContent).toBe('Ya pediste seguir. Te escribimos en breve.');
+        expect(within(dialog).getByRole('button', { name: 'Quiero seguir' })).toBeTruthy();
+      });
+
+      it('vigente con lugar: crea como siempre', () => {
+        render(<ProyectosView initial={con([], { company: prueba({ expired: false, pending: false }, 0) })} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Crear el primer proyecto' }));
+        expect(within(screen.getByRole('dialog')).getByText('1 · ¿Qué forma tiene el desarrollo?')).toBeTruthy();
+      });
+    });
+
     it('sin proyectos: invita a crear el primero', () => {
       render(<ProyectosView initial={con([], { company: { ...initial.company!, projectCount: 0 } })} />);
       fireEvent.click(screen.getByRole('button', { name: 'Crear el primer proyecto' }));

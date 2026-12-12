@@ -264,7 +264,8 @@ export async function proxy(request: NextRequest) {
       accessCheckFailed = true;
     } else {
       const s = (data as { state?: string } | null)?.state;
-      state = s === 'approved' || s === 'pending' || s === 'blocked' ? s : 'none';
+      state =
+        s === 'approved' || s === 'pending' || s === 'blocked' || s === 'trial' || s === 'trial_expired' ? s : 'none';
     }
     const decision = accessGateDecision({ pathname, state, email: user.email ?? null });
     if (decision.kind === 'redirect') {

@@ -19,6 +19,9 @@ import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_S
 import { pluralize } from '@/lib/units';
 import { Badge, screenLeadClass } from '@/components/admin/panel-ui';
 import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
+import { useQuieroSeguir } from '@/components/app/useQuieroSeguir';
+import PrimerosPasos from '@/components/admin/PrimerosPasos';
+import type { PrimerosPasos as PrimerosPasosDatos } from '@/lib/company/primeros-pasos';
 import Dialog from '@/components/ui/Dialog';
 import { FEATURES } from '@/lib/features';
 import { newProjectBlocker, quotaReachedMessage, type CompanyRole } from '@/lib/company-roles';
@@ -63,7 +66,13 @@ export interface CompanyInfo {
   role: CompanyRole;
   /** Modo soporte del admin global: no se crean ni duplican proyectos. */
   support?: boolean;
+  /** Solo en prueba: si venció y si ya pidió seguir (pasar a cliente). Nunca ve "Pedir más proyectos". */
+  trial?: { expired: boolean; pending: boolean };
 }
+
+/** Lo que se le dice a una prueba que no puede crear otro proyecto. */
+const TRIAL_EXPIRED_TEXT = 'Tu prueba venció. Tu sitio no está en línea, pero todo lo que cargaste sigue guardado.';
+const trialQuotaText = (max: number) => `Tu prueba incluye ${max} ${max === 1 ? 'proyecto' : 'proyectos'}. Para sumar más, pasá a cliente.`;
 
 type Filter = FiltroEstado;
 const FILTERS: { value: Filter; label: string }[] = [
@@ -100,6 +109,8 @@ export interface ProyectosInitial {
   projects: ProjectRow[]; activeProjectId: string | null; company: CompanyInfo | null;
   /** Con el cupo lleno, el pedido de más proyectos que espera respuesta (solo administradores). */
   quotaRequest?: QuotaRequest | null;
+  /** La tarjeta de "Primeros pasos" de las empresas nuevas (solo administradores); null = no va. */
+  primerosPasos?: PrimerosPasosDatos | null;
 }
 
 // El servidor entrega la lista ya armada (initial); acá solo se vuelve a pedir después
@@ -114,6 +125,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   const [projects, setProjects] = useState<ProjectRow[] | null>(initial?.projects ?? null);
   const [company, setCompany] = useState<CompanyInfo | null>(initial?.company ?? null);
   const [quotaRequest, setQuotaRequest] = useState<QuotaRequest | null>(initial?.quotaRequest ?? null);
+  // "Quiero seguir" de una prueba (sin cupo o vencida): pide pasar a cliente.
+  const seguir = useQuieroSeguir(!!company?.trial?.pending);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState(initialFiltros.q);
   const [filter, setFilter] = useState<Filter>(initialFiltros.estado);
@@ -332,19 +345,25 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
 
   const total = projects?.length ?? 0;
   const publishedCount = (projects ?? []).filter(p => p.published).length;
-  // Quién puede crear: null = sí; 'quota' = sin cupo (el botón pasa a pedir más); 'role'/'support' = no.
+  // Quién puede crear: null = sí; 'quota' = sin cupo (el botón pasa a pedir más); 'role'/'support' = no;
+  // 'trial_expired'/'trial_quota' = prueba vencida o sin cupo (la ventana ofrece "Quiero seguir").
   const blocker = newProjectBlocker(company);
+  const trialBlocker = blocker === 'trial_expired' || blocker === 'trial_quota';
+  const sinCupo = blocker === 'quota' || trialBlocker;
   const cupoTexto = !company ? null
     : blocker === 'support' ? 'Modo soporte: acá no se crean ni duplican proyectos'
-    : blocker === 'quota' ? 'Sin cupo para proyectos nuevos'
+    : blocker === 'trial_expired' ? 'Tu prueba venció'
+    : blocker === 'quota' || blocker === 'trial_quota' ? 'Sin cupo para proyectos nuevos'
     : blocker === 'role' ? 'Los proyectos nuevos los crea un administrador'
     : cupoLibre === 1 ? 'Te queda 1' : `Te quedan ${cupoLibre}`;
   // Sin proyectos, el botón está en el centro ("Crear el primer proyecto"): arriba no se repite.
-  const botonNuevo = blocker === 'quota' || (blocker === null && total > 0);
+  // Una prueba sin proyectos ve el aviso en el centro (ver abajo).
+  const botonNuevo = blocker === 'quota' || ((trialBlocker || blocker === null) && total > 0);
 
   return (
     <m.div {...contentIn} className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE]">
       <main className="max-w-[1320px] mx-auto px-4 py-8 sm:px-10 sm:py-10 flex flex-col gap-6">
+        <PrimerosPasos datos={initial?.primerosPasos} />
         <div className="flex items-start justify-between gap-x-6 gap-y-4 flex-wrap">
           <div className="min-w-0">
             <h1 className="sr-only">Mis proyectos</h1>
@@ -356,16 +375,18 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
               <div className="mt-2 flex items-center gap-2.5 flex-wrap text-[13px]">
                 <span className="text-gray-700"><span className="font-semibold text-gray-900">{company.projectCount} de {company.maxProjects}</span> proyectos</span>
                 <span aria-hidden="true" className="w-24 h-1.5 rounded-full bg-[#EAE7E0] overflow-hidden">
-                  <span className={`block h-full rounded-full ${blocker === 'quota' ? 'bg-amber-600' : 'bg-[#37463F]'}`} style={{ width: `${Math.min(100, (company.projectCount / Math.max(1, company.maxProjects)) * 100)}%` }} />
+                  <span className={`block h-full rounded-full ${sinCupo ? 'bg-amber-600' : 'bg-[#37463F]'}`} style={{ width: `${Math.min(100, (company.projectCount / Math.max(1, company.maxProjects)) * 100)}%` }} />
                 </span>
-                <span className={blocker === 'quota' ? 'text-amber-800 font-medium' : 'text-gray-600'}>{cupoTexto}</span>
+                <span className={sinCupo ? 'text-amber-800 font-medium' : 'text-gray-600'}>{cupoTexto}</span>
               </div>
             )}
           </div>
           {botonNuevo && (
             <button type="button" onClick={() => setNuevoOpen(true)}
-              className={`min-h-[44px] px-4 rounded-[10px] text-sm font-semibold inline-flex items-center gap-2 max-sm:w-full justify-center ${blocker === 'quota' ? 'border border-gray-300 bg-white text-gray-900 hover:border-gray-400' : 'bg-gray-900 text-white hover:bg-gray-800'}`}>
-              {blocker === 'quota' ? (quotaRequest ? 'Pedido enviado' : 'Pedir más proyectos') : (<><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Nuevo proyecto</>)}
+              className={`min-h-[44px] px-4 rounded-[10px] text-sm font-semibold inline-flex items-center gap-2 max-sm:w-full justify-center ${sinCupo ? 'border border-gray-300 bg-white text-gray-900 hover:border-gray-400' : 'bg-gray-900 text-white hover:bg-gray-800'}`}>
+              {blocker === 'quota' ? (quotaRequest ? 'Pedido enviado' : 'Pedir más proyectos')
+                : trialBlocker ? (seguir.asked ? 'Pedido enviado' : 'Nuevo proyecto')
+                : (<><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Nuevo proyecto</>)}
             </button>
           )}
         </div>
@@ -481,10 +502,14 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                         {/* Modo soporte: ni duplicar ni borrar (ver docs/superpowers/specs/2026-12-10-modo-soporte-design.md). */}
                         {!company?.support && (
                           <>
-                            {cupoLibre > 0 ? (
+                            {cupoLibre > 0 && blocker !== 'trial_expired' ? (
                               <button type="button" onClick={() => handleDuplicate(p)} className={item}>Duplicar</button>
                             ) : (
-                              <span className="flex flex-col px-2.5 py-1.5 text-[13px] text-gray-500">Duplicar<span className="text-[11px]">Sin cupo: pedí más proyectos.</span></span>
+                              <span className="flex flex-col px-2.5 py-1.5 text-[13px] text-gray-500">Duplicar<span className="text-[11px]">{
+                                blocker === 'trial_expired' ? 'Tu prueba venció.'
+                                  : company?.trial ? 'Sin cupo en la prueba: pasá a cliente.'
+                                  : 'Sin cupo: pedí más proyectos.'
+                              }</span></span>
                             )}
                             <div className="h-px bg-gray-200 my-1 mx-1.5" />
                             <button type="button" onClick={() => { setMenuOpenId(null); setDeleteTarget(p); }} className={`${item} !text-red-700 hover:!bg-red-50`}>Eliminar proyecto</button>
@@ -578,7 +603,13 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
         {total === 0 && !loadError && (
           <div className="px-6 py-12 bg-white border border-gray-200 rounded-2xl flex flex-col items-center gap-3 text-center">
             <p className="m-0 font-display text-[22px] font-semibold text-gray-900">{blocker === 'role' ? 'Tu empresa todavía no tiene proyectos' : 'Empezá por tu primer proyecto'}</p>
-            {blocker !== 'role' && <p className="m-0 max-w-[420px] text-sm text-gray-600">Elegís qué forma tiene y le ponés nombre. La carga guiada te lleva paso a paso por lo demás.</p>}
+            {blocker !== 'role' && !trialBlocker && <p className="m-0 max-w-[420px] text-sm text-gray-600">Elegís qué forma tiene y le ponés nombre. La carga guiada te lleva paso a paso por lo demás.</p>}
+            {trialBlocker && company && (
+              <TrialSeguir
+                text={blocker === 'trial_expired' ? TRIAL_EXPIRED_TEXT : trialQuotaText(company.maxProjects)}
+                seguir={seguir}
+              />
+            )}
             {blocker === null && (
               <button type="button" onClick={() => setNuevoOpen(true)} className="mt-2 min-h-[44px] px-5 rounded-[10px] bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800">Crear el primer proyecto</button>
             )}
@@ -599,6 +630,12 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
       {nuevoOpen && blocker === 'quota' && company && (
         <Dialog open onClose={() => setNuevoOpen(false)} title="Sin cupo para proyectos nuevos" description={quotaReachedMessage(company.maxProjects)} size="md" variant="sheet">
           <QuotaRequestForm maxProjects={company.maxProjects} initialRequest={quotaRequest} onChange={setQuotaRequest} />
+        </Dialog>
+      )}
+      {nuevoOpen && trialBlocker && company && (
+        <Dialog open onClose={() => setNuevoOpen(false)} title="Nuevo proyecto" size="md" variant="sheet"
+          description={blocker === 'trial_expired' ? TRIAL_EXPIRED_TEXT : trialQuotaText(company.maxProjects)}>
+          <TrialSeguir seguir={seguir} align="start" />
         </Dialog>
       )}
       {nuevoOpen && blocker === null && (
@@ -805,5 +842,27 @@ function NewProjectDialog({ onCreated, onClose }: {
         {error && <p role="alert" className="m-0 text-[13px] text-red-700">{error}</p>}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Por qué una prueba no puede crear otro proyecto y "Quiero seguir" (o, si ya
+ * lo pidió, "Te escribimos en breve"). Nunca el formulario de pedir cupo: una
+ * prueba no pide cupo, pasa a cliente.
+ */
+function TrialSeguir({ text, seguir, align = 'center' }: { text?: string; seguir: ReturnType<typeof useQuieroSeguir>; align?: 'center' | 'start' }) {
+  return (
+    <div className={`flex flex-col gap-3 ${align === 'center' ? 'items-center text-center' : 'items-start'}`}>
+      {text && <p className="m-0 max-w-[420px] text-sm text-gray-700">{text}</p>}
+      {seguir.asked ? (
+        <p role="status" className="m-0 text-sm font-semibold text-gray-900">Te escribimos en breve.</p>
+      ) : (
+        <button type="button" onClick={() => void seguir.ask()} disabled={seguir.sending}
+          className="min-h-[44px] px-5 rounded-[10px] bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800 disabled:opacity-60">
+          {seguir.sending ? 'Mandando…' : 'Quiero seguir'}
+        </button>
+      )}
+      {seguir.error && <p role="alert" className="m-0 text-sm text-red-700">{seguir.error}</p>}
+    </div>
   );
 }

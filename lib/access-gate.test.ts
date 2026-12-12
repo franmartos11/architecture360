@@ -9,6 +9,11 @@ describe('accessGateDecision', () => {
     expect(decide('/admin/proyectos', state)).toEqual({ kind: 'redirect', to: '/admin/acceso' });
   });
 
+  it.each(['trial', 'trial_expired'] as const)('%s pasa en el panel y en la API', (state) => {
+    expect(decide('/admin/proyectos', state)).toEqual({ kind: 'pass' });
+    expect(decide('/api/admin/units', state)).toEqual({ kind: 'pass' });
+  });
+
   it('pending en rutas API de admin: forbidden', () => {
     expect(decide('/api/admin/places-search', 'pending')).toEqual({ kind: 'forbidden' });
     expect(decide('/api/admin/upload', 'pending')).toEqual({ kind: 'forbidden' });

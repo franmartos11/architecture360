@@ -121,7 +121,7 @@ do $$
 declare
   v_state jsonb := my_access_state();
 begin
-  if v_state = '{"state": "none", "company_id": null, "role": null}'::jsonb then
+  if v_state = '{"state": "none", "company_id": null, "role": null, "trial_ends_at": null}'::jsonb then
     raise notice 'ok    acceso: una cuenta sin empresa está "none"';
   else
     raise notice 'FALLA acceso: una cuenta sin empresa debería estar none y devuelve %', v_state;
@@ -845,6 +845,294 @@ end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
 update companies set status = 'blocked' where id = current_setting('t.company_a')::uuid;
+
+-- ─── (t) Prueba de 30 días ──────────────────────────────────────────
+-- Spec: docs/superpowers/specs/2026-12-12-prueba-30-dias-design.md
+-- Una cuenta empieza la prueba con un código (como lo haría el puente con
+-- service role); el mismo código dos veces no crea otra empresa; otra
+-- cuenta con el mismo número no la empieza; con 5 códigos equivocados el
+-- número queda frenado. Con la prueba vencida el administrador sigue con
+-- rango 4 pero no crea proyectos (PRUEBA_VENCIDA). Las consultas de
+-- prueba quedan en el proyecto de A (hace de proyecto interno de Atrium).
+-- Los números y wids empiezan con "verif-" para no chocar con reales.
+reset role;
+select set_config('request.jwt.claims', '', true);
+do $$
+declare
+  v_user uuid;
+  v_key text;
+  v_code text;
+begin
+  foreach v_key in array array['trial_1', 'trial_2'] loop
+    v_user := gen_random_uuid();
+    insert into auth.users (id, email, aud, role)
+    values (v_user, 'verif-' || replace(v_key, '_', '-') || '-' || current_setting('t.suffix') || '@example.invalid', 'authenticated', 'authenticated');
+    perform set_config('t.' || v_key, v_user::text, true);
+
+    -- Un código libre entre los vigentes (índice único parcial).
+    loop
+      v_code := lpad(floor(random() * 1000000)::int::text, 6, '0');
+      exit when not exists (select 1 from trial_codes where code = v_code and used_at is null);
+    end loop;
+    insert into trial_codes (user_id, code, company_name, contact_name, expires_at)
+    values (v_user, v_code, 'Verificación T ' || current_setting('t.suffix'), 'Persona de prueba', now() + interval '30 minutes');
+    perform set_config('t.code_' || v_key, v_code, true);
+  end loop;
+
+  perform set_config('t.trial_phone', 'verif-' || current_setting('t.suffix'), true);
+  perform set_config('t.trial_wid', 'verif-' || current_setting('t.suffix') || '@c.us', true);
+end $$;
+
+-- Desde el navegador no se empieza una prueba ni se leen los códigos.
+do $$
+declare
+  v_anon boolean := has_function_privilege('anon', 'public.start_trial_from_whatsapp(text, text, text, uuid)', 'execute');
+  v_auth boolean := has_function_privilege('authenticated', 'public.start_trial_from_whatsapp(text, text, text, uuid)', 'execute');
+  v_tablas int;
+begin
+  if not v_anon and not v_auth then
+    raise notice 'ok    (t) anon y authenticated no pueden ejecutar start_trial_from_whatsapp';
+  else
+    raise notice 'FALLA (t) start_trial_from_whatsapp ejecutable por anon: %, por authenticated: %', v_anon, v_auth;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  select count(*) into v_tablas
+  from unnest(array['public.trial_codes', 'public.trial_code_attempts', 'public.trial_notices']) as t(tabla)
+  cross join unnest(array['anon', 'authenticated']) as r(rol)
+  where has_table_privilege(r.rol, t.tabla, 'select') or has_table_privilege(r.rol, t.tabla, 'insert');
+  if v_tablas = 0 then
+    raise notice 'ok    (t) anon y authenticated no leen ni escriben trial_codes, trial_code_attempts ni trial_notices';
+  else
+    raise notice 'FALLA (t) % permiso(s) de anon/authenticated sobre las tablas de la prueba', v_tablas;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Empieza la prueba; el mismo código otra vez no crea otra empresa.
+do $$
+declare
+  v_res jsonb;
+  v_res2 jsonb;
+  v_company uuid;
+  v_status text;
+  v_max int;
+  v_ends timestamptz;
+  v_role text;
+  v_empresas int;
+  v_lead_msg text;
+  v_code_result text;
+begin
+  v_res := start_trial_from_whatsapp(current_setting('t.code_trial_1'), current_setting('t.trial_phone'), current_setting('t.trial_wid'), current_setting('t.project')::uuid);
+  v_company := (v_res ->> 'company_id')::uuid;
+  select status, max_projects, trial_ends_at into v_status, v_max, v_ends from companies where id = v_company;
+  select role into v_role from company_members where company_id = v_company and user_id = current_setting('t.trial_1')::uuid;
+  select message into v_lead_msg from leads
+  where project_id = current_setting('t.project')::uuid and source = 'prueba' and phone = current_setting('t.trial_phone');
+  if v_res ->> 'result' = 'started' and v_status = 'trial' and v_max = 1
+     and v_ends between now() + interval '29 days' and now() + interval '31 days'
+     and v_role = 'administrador'
+     and v_lead_msg = 'Empezó la prueba: Verificación T ' || current_setting('t.suffix') then
+    raise notice 'ok    (t) con el código empieza la prueba: empresa trial, cupo 1, 30 días, administradora y consulta para ventas';
+  else
+    raise notice 'FALLA (t) empezar la prueba: devolvió %, estado %, cupo %, fin %, rol %, consulta %', v_res, v_status, v_max, v_ends, v_role, v_lead_msg;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+  perform set_config('t.company_t', coalesce(v_company::text, ''), true);
+
+  v_res2 := start_trial_from_whatsapp(current_setting('t.code_trial_1'), current_setting('t.trial_phone'), current_setting('t.trial_wid'), current_setting('t.project')::uuid);
+  select count(*) into v_empresas from companies where verified_phone = current_setting('t.trial_phone');
+  select result into v_code_result from trial_codes where code = current_setting('t.code_trial_1') and user_id = current_setting('t.trial_1')::uuid;
+  if v_res2 ->> 'result' = 'sin_codigo' and v_empresas = 1 and v_code_result = 'started' then
+    raise notice 'ok    (t) el mismo código dos veces no crea otra empresa';
+  else
+    raise notice 'FALLA (t) segundo uso del código: devolvió %, % empresa(s) con el número, resultado del código %', v_res2, v_empresas, v_code_result;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Otra cuenta con el mismo número: numero_usado, sin empresa nueva.
+do $$
+declare
+  v_res jsonb;
+  v_miembro int;
+  v_code_result text;
+  v_leads int;
+begin
+  v_res := start_trial_from_whatsapp(current_setting('t.code_trial_2'), current_setting('t.trial_phone'), 'verif-otro-' || current_setting('t.suffix') || '@c.us', current_setting('t.project')::uuid);
+  select count(*) into v_miembro from company_members where user_id = current_setting('t.trial_2')::uuid;
+  select result into v_code_result from trial_codes where code = current_setting('t.code_trial_2') and user_id = current_setting('t.trial_2')::uuid;
+  select count(*) into v_leads from leads
+  where project_id = current_setting('t.project')::uuid and source = 'prueba' and phone = current_setting('t.trial_phone');
+  if v_res ->> 'result' = 'numero_usado' and v_res ->> 'company_id' is null and v_miembro = 0
+     and v_code_result = 'numero_usado' and v_leads = 2 then
+    raise notice 'ok    (t) otra cuenta con el mismo número no empieza otra prueba (numero_usado, con consulta)';
+  else
+    raise notice 'FALLA (t) mismo número, otra cuenta: devolvió %, miembro %, resultado del código %, % consulta(s)', v_res, v_miembro, v_code_result, v_leads;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- 5 códigos equivocados en la última hora: el número queda frenado.
+do $$
+declare
+  v_res jsonb;
+  v_i int;
+begin
+  for v_i in 1..5 loop
+    perform start_trial_from_whatsapp('no-es-un-codigo', 'verif-frenado-' || current_setting('t.suffix'), null, null);
+  end loop;
+  v_res := start_trial_from_whatsapp('no-es-un-codigo', 'verif-frenado-' || current_setting('t.suffix'), null, null);
+  if v_res ->> 'result' = 'demasiados_intentos' then
+    raise notice 'ok    (t) con 5 códigos equivocados en una hora el número queda frenado';
+  else
+    raise notice 'FALLA (t) sexto intento equivocado: devolvió %', v_res;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Prueba vigente: estado "trial", crea su proyecto, en línea.
+insert into projects (slug, name, owner_id, company_id, show_in_portfolio, published)
+values ('verificacion-prueba-' || current_setting('t.suffix'), 'Verificación de la prueba', current_setting('t.trial_1')::uuid, nullif(current_setting('t.company_t'), '')::uuid, false, true);
+select set_config('t.project_t', (select id::text from projects where slug = 'verificacion-prueba-' || current_setting('t.suffix')), true);
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.trial_1'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_state jsonb := my_access_state();
+  v_rank int := project_role_rank(current_setting('t.project_t')::uuid);
+begin
+  if v_state ->> 'state' = 'trial' and v_state ->> 'trial_ends_at' is not null and v_rank = 4 then
+    raise notice 'ok    (t) con la prueba vigente: estado "trial", trial_ends_at y rango 4';
+  else
+    raise notice 'FALLA (t) prueba vigente: estado %, rango %', v_state, v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Vencida: se le da cupo de sobra para que el rechazo sea por la fecha.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update companies set trial_ends_at = now() - interval '1 minute', max_projects = 5
+where id = current_setting('t.company_t')::uuid;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.trial_1'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_state text := my_access_state() ->> 'state';
+  v_rank int := project_role_rank(current_setting('t.project_t')::uuid);
+  v_resultado text;
+begin
+  if v_state = 'trial_expired' and v_rank = 4 then
+    raise notice 'ok    (t) con la prueba vencida: estado "trial_expired" y el administrador sigue con rango 4';
+  else
+    raise notice 'FALLA (t) prueba vencida: estado %, rango %', v_state, v_rank;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  begin
+    insert into projects (slug, name, owner_id, published)
+    values ('verificacion-prueba-vencida-' || current_setting('t.suffix'), 'Prueba vencida', current_setting('t.trial_1')::uuid, false);
+    v_resultado := 'entró';
+  exception
+    when raise_exception then v_resultado := sqlerrm;
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  if v_resultado = 'PRUEBA_VENCIDA' then
+    raise notice 'ok    (t) con la prueba vencida el insert falla con PRUEBA_VENCIDA';
+  else
+    raise notice 'FALLA (t) creando un proyecto con la prueba vencida: %', v_resultado;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- Vencida: el administrador no vuelve a publicar escribiendo directo (como
+-- haría el cron, el proyecto se despublica antes con service role), pero
+-- sí sigue editando.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update projects set published = false where id = current_setting('t.project_t')::uuid;
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.trial_1'), 'role', 'authenticated')::text, true);
+do $$
+declare
+  v_resultado text;
+  v_rows int;
+  v_published boolean;
+begin
+  begin
+    update projects set published = true where id = current_setting('t.project_t')::uuid;
+    get diagnostics v_rows = row_count;
+    v_resultado := 'entró (' || v_rows || ' fila(s))';
+  exception
+    when insufficient_privilege then v_resultado := sqlerrm;
+    when others then v_resultado := 'error inesperado: ' || sqlerrm || ' (' || sqlstate || ')';
+  end;
+  select published into v_published from projects where id = current_setting('t.project_t')::uuid;
+  if v_resultado = 'PRUEBA_VENCIDA' and v_published is false then
+    raise notice 'ok    (t) con la prueba vencida el administrador no vuelve a publicar (PRUEBA_VENCIDA)';
+  else
+    raise notice 'FALLA (t) volviendo a publicar con la prueba vencida: %, publicado %', v_resultado, v_published;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+
+  begin
+    update projects set name = 'Editado con la prueba vencida' where id = current_setting('t.project_t')::uuid;
+    get diagnostics v_rows = row_count;
+  exception
+    when others then v_rows := -1;
+  end;
+  if v_rows = 1 then
+    raise notice 'ok    (t) con la prueba vencida el administrador sigue editando el proyecto';
+  else
+    raise notice 'FALLA (t) editando con la prueba vencida: % fila(s)', v_rows;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+-- company_is_active es company_is_live (A bloqueada, P pendiente, O
+-- aprobada, T vencida); T sigue pudiendo editar. Y el pie del sitio sabe
+-- que T está en prueba (anon).
+reset role;
+select set_config('request.jwt.claims', '', true);
+do $$
+declare
+  v_distintas int;
+  v_live_t boolean := company_is_live(current_setting('t.company_t')::uuid);
+  v_edit_t boolean := company_can_edit(current_setting('t.company_t')::uuid);
+  v_live_o boolean := company_is_live(current_setting('t.company_o')::uuid);
+begin
+  select count(*) into v_distintas
+  from unnest(array[
+    current_setting('t.company_a'), current_setting('t.company_p'),
+    current_setting('t.company_o'), current_setting('t.company_t')
+  ]::uuid[]) as e(id)
+  where company_is_active(e.id) is distinct from company_is_live(e.id);
+  if v_distintas = 0 and not v_live_t and v_edit_t and v_live_o then
+    raise notice 'ok    (t) company_is_active = company_is_live; la prueba vencida no está en línea pero puede editar';
+  else
+    raise notice 'FALLA (t) % empresa(s) con is_active <> is_live; T en línea %, T edita %, O en línea %', v_distintas, v_live_t, v_edit_t, v_live_o;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
+
+set local role anon;
+select set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
+do $$
+declare
+  v_t boolean := public_project_trial(current_setting('t.project_t')::uuid);
+  v_a boolean := public_project_trial(current_setting('t.project')::uuid);
+begin
+  if v_t and not v_a then
+    raise notice 'ok    (t) public_project_trial: true para el proyecto en prueba, false para el otro';
+  else
+    raise notice 'FALLA (t) public_project_trial: en prueba %, el de A %', v_t, v_a;
+    perform set_config('t.fallas', (current_setting('t.fallas')::int + 1)::text, true);
+  end if;
+end $$;
 
 -- ─── Resultado ──────────────────────────────────────────────────────
 reset role;

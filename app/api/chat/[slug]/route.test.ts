@@ -5,7 +5,7 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimitOrRespond: vi.fn(async () => null)
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/project-canonical', () => ({ projectCanonical: vi.fn(async (slug: string) => `https://atrium.app/proyecto/${slug}`) }));
 vi.mock('@/lib/whatsapp-bot/ia/cliente', () => ({ crearClienteClaude: vi.fn(() => ({})) }));
-vi.mock('@/lib/whatsapp-bot/web/chat', () => ({ turnoChatWeb: vi.fn(), charlaWeb: vi.fn() }));
+vi.mock('@/lib/whatsapp-bot/web/chat', () => ({ turnoChatWeb: vi.fn(), charlaWeb: vi.fn(), LIMITES_CHAT_WEB: { mensajesPorCharla: 40, turnosPorDia: 300 } }));
 
 import { NextResponse } from 'next/server';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
@@ -76,10 +76,23 @@ describe('POST /api/chat/[slug]', () => {
   });
 
   it('proyecto de empresa aprobada: el chat anda', async () => {
-    const sb = mockSupabase({ results: [{ data: { id: 'p1', slug: 'torre-sol', published: true, company_id: 'e1' } }, { data: BOT }], rpc: [{ data: true }] });
+    const sb = mockSupabase({ results: [{ data: { id: 'p1', slug: 'torre-sol', published: true, company_id: 'e1' } }, { data: BOT }], rpc: [{ data: true }, { data: false }] });
     vi.mocked(createAdminClient).mockReturnValue(sb as never);
     const res = await POST(post({ mensaje: 'Hola' }), ctx);
     expect(res.status).toBe(200);
+    expect(vi.mocked(turnoChatWeb).mock.calls[0][0].turnosPorDia).toBe(300);
+  });
+
+  it.each([
+    ['en prueba', { data: true }, 50],
+    ['la RPC de prueba falla (tope normal)', { data: null, error: { message: 'caído' } }, 300],
+  ])('proyecto %s: tope diario %i', async (_n, trial, tope) => {
+    const sb = mockSupabase({ results: [{ data: { id: 'p1', slug: 'torre-sol', published: true, company_id: 'e1' } }, { data: BOT }], rpc: [{ data: true }, trial] });
+    vi.mocked(createAdminClient).mockReturnValue(sb as never);
+    const res = await POST(post({ mensaje: 'Hola' }), ctx);
+    expect(res.status).toBe(200);
+    expect(sb.rpc).toHaveBeenCalledWith('public_project_trial', { p_project_id: 'p1' });
+    expect(vi.mocked(turnoChatWeb).mock.calls[0][0].turnosPorDia).toBe(tope);
   });
 
   it('límite por IP: 20 cada 10 minutos', async () => {

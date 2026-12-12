@@ -30,6 +30,7 @@ import { correrTurnoIA, type DepsTurnoBot } from '@/lib/whatsapp-bot/puente/turn
 import { correrSeguimiento } from '@/lib/whatsapp-bot/puente/seguimiento-bot';
 import { DIAS_MAX_SEGUIMIENTO, HORAS_SEGUIMIENTO_DEFAULT } from '@/lib/whatsapp-bot/seguimiento';
 import { UnaALaVez } from '@/lib/whatsapp-bot/puente/una-a-la-vez';
+import { crearVerificadorPrueba } from '@/lib/whatsapp-bot/puente/verificacion';
 import * as repo from '@/lib/whatsapp-bot/repo';
 import { MS_AGRUPAR } from '@/lib/whatsapp-bot/reglas';
 
@@ -184,6 +185,9 @@ class BotVivo {
       // Spec §6: un contacto que ya charlaba con este número antes del vínculo
       // no lo atiende el bot. Solo se consulta al crear la conversación.
       historialPrevio: (wid, antesDe) => this.sesion?.tieneHistorialPrevio(wid, antesDe) ?? Promise.resolve(false),
+      verificarPrueba: this.bot.verifica_pruebas
+        ? crearVerificadorPrueba({ sb, repo, bot: this.bot, log: (m) => this.logError(m) })
+        : undefined,
       ahora: () => new Date(),
       enSerie,
       log: (m) => this.logError(m),

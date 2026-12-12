@@ -92,6 +92,7 @@ export default function BotWhatsapp() {
   const confirmDialog = useConfirm();
   const [bot, setBot] = useState<WaBot | null>(null);
   const [puenteVivo, setPuenteVivo] = useState(true);
+  const [enPrueba, setEnPrueba] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [form, setForm] = useState<Form>(formDesde(null));
@@ -116,10 +117,11 @@ export default function BotWhatsapp() {
     try {
       const res = await fetch(miUrl);
       if (!res.ok) throw new Error('Request failed');
-      const data: { bot: WaBot | null; puenteVivo: boolean } = await res.json();
+      const data: { bot: WaBot | null; puenteVivo: boolean; enPrueba?: boolean } = await res.json();
       if (urlRef.current !== miUrl) return; // cambió el proyecto mientras tanto
       setBot(data.bot);
       setPuenteVivo(data.puenteVivo);
+      setEnPrueba(data.enPrueba === true);
       if (inicial) setForm(formDesde(data.bot));
       setError(false);
     } catch (e) {
@@ -371,11 +373,13 @@ export default function BotWhatsapp() {
                   Desconectar
                 </button>
               )}
-              {sinVincular && (
+              {sinVincular && (enPrueba ? (
+                <span className="text-sm font-medium text-gray-600">Disponible al pasar a cliente</span>
+              ) : (
                 <button type="button" onClick={() => pedir('conectar')} disabled={esperandoConexion} className={btnPrimary}>
                   Vincular número
                 </button>
-              )}
+              ))}
               {panel === 'error' && (
                 <button type="button" onClick={() => pedir('reiniciar')} disabled={esperandoConexion} className={btnPrimary}>
                   Reintentar

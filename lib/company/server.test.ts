@@ -52,6 +52,11 @@ beforeEach(() => {
 });
 
 describe('getMyCompany', () => {
+  it('lee trial_ends_at', async () => {
+    setup({ id: 'u1' }, [{ data: { role: 'administrador', company: { id: 'c1', name: 'Acme', status: 'trial', max_projects: 1, trial_ends_at: '2027-01-01T00:00:00Z' } } }]);
+    expect((await getMyCompany())?.company?.trialEndsAt).toBe('2027-01-01T00:00:00Z');
+  });
+
   it('sin sesión: null', async () => {
     const supabase = setup(null);
     expect(await getMyCompany()).toBeNull();
@@ -68,7 +73,7 @@ describe('getMyCompany', () => {
   it('devuelve la empresa y el rol, en una sola consulta', async () => {
     const supabase = setup({ id: 'u1' }, [row('gestor', 'approved')]);
     const res = await getMyCompany();
-    expect(res?.company).toEqual({ id: 'c1', name: 'Acme', status: 'approved', maxProjects: 5, role: 'gestor' });
+    expect(res?.company).toEqual({ id: 'c1', name: 'Acme', status: 'approved', maxProjects: 5, role: 'gestor', trialEndsAt: null });
     expect(supabase.from).toHaveBeenCalledTimes(1);
     expect(supabase.from).toHaveBeenCalledWith('company_members');
   });
@@ -121,6 +126,12 @@ describe('requirePlatformAdmin', () => {
 });
 
 describe('mapQuotaError', () => {
+  it('PRUEBA_VENCIDA: 403 con el texto exacto', async () => {
+    const res = mapQuotaError({ message: 'PRUEBA_VENCIDA' });
+    expect(res?.status).toBe(403);
+    expect(await res?.json()).toEqual({ error: 'Tu prueba venció. Escribinos para seguir.' });
+  });
+
   it('CUPO_AGOTADO: 403 con el texto exacto', async () => {
     const res = mapQuotaError({ message: 'CUPO_AGOTADO' });
     expect(res?.status).toBe(403);
@@ -184,7 +195,7 @@ describe('modo soporte', () => {
     const admin = mockSupabase({ results: [{ data: session }] });
     vi.mocked(createAdminClient).mockReturnValue(admin as never);
     expect(await getSupportSession(ADMIN)).toEqual({
-      id: 's1', companyId: 'c9', companyName: 'Otra', companyStatus: 'blocked', maxProjects: 4, expiresAt: '2026-12-10T15:00:00Z',
+      id: 's1', companyId: 'c9', companyName: 'Otra', companyStatus: 'blocked', maxProjects: 4, trialEndsAt: null, expiresAt: '2026-12-10T15:00:00Z',
     });
     const q = admin.from.mock.results[0].value;
     expect(admin.from).toHaveBeenCalledWith('platform_support_sessions');
@@ -211,7 +222,7 @@ describe('modo soporte', () => {
     setup(ADMIN, [row('administrador', 'approved')]);
     vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ data: session }] }) as never);
     const working = await getWorkingCompany();
-    expect(working?.company).toEqual({ id: 'c9', name: 'Otra', status: 'blocked', maxProjects: 4, role: 'administrador' });
+    expect(working?.company).toEqual({ id: 'c9', name: 'Otra', status: 'blocked', maxProjects: 4, role: 'administrador', trialEndsAt: null });
     expect(working?.support?.id).toBe('s1');
   });
 
@@ -277,6 +288,12 @@ describe('requireSalesCompany', () => {
     const res = await requireSalesCompany();
     expect('working' in res && res.working.company.role).toBe('gestor');
     expect('working' in res && res.working.support).toBeNull();
+  });
+
+  it('gestor de una empresa en prueba: working', async () => {
+    setup({ id: 'u1', email: 'ana@acme.com' }, [row('gestor', 'trial')]);
+    const res = await requireSalesCompany();
+    expect('working' in res && res.working.company.role).toBe('gestor');
   });
 
   it('soporte en una empresa bloqueada: working', async () => {

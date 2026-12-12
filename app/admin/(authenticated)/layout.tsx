@@ -2,9 +2,12 @@ import { createClient } from '@/lib/supabase/server';
 import { getSessionUser } from '@/lib/supabase/auth';
 import { getWorkingCompany, getMyCompany } from '@/lib/company/server';
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
+import { loadPendingQuotaRequest } from '@/lib/company/quota-request';
+import { companyCanEdit, companyIsLive } from '@/lib/trial';
 import AppShell from '@/components/app/AppShell';
 import NumberPasteFix from '@/components/admin/NumberPasteFix';
 import SupportBanner from '@/components/app/SupportBanner';
+import TrialBanner from '@/components/app/TrialBanner';
 
 // Todo lo que cuelga de este grupo (Mis proyectos, el portfolio propio, y
 // cada pantalla dentro de un proyecto vía (project)/layout.tsx) ya requiere
@@ -30,12 +33,21 @@ export default async function AuthenticatedAdminLayout({ children }: { children:
   // En modo soporte, la empresa de la sesión (ver docs/superpowers/specs/2026-12-10-modo-soporte-design.md).
   const support = mine?.support ?? null;
   // Solo con la empresa aprobada: una pendiente o bloqueada no se muestra como si ya estuviera adentro.
-  const companyName = support ? support.companyName : mine?.company?.status === 'approved' ? mine.company.name : null;
+  const companyName = support ? support.companyName : mine?.company && companyCanEdit(mine.company.status) ? mine.company.name : null;
   const isPlatformAdmin = isPlatformAdminEmail(user?.email);
   const canSeeDashboard = companyName !== null && (mine?.company?.role === 'administrador' || mine?.company?.role === 'gestor');
 
   // El botón "← empresa" de Plataforma vuelve a la propia, también en soporte.
   const ownCompanyName = !isPlatformAdmin ? null : support ? ((await getMyCompany())?.company?.name ?? null) : (mine?.company?.name ?? null);
+
+  // La banda de la prueba: solo para administradores de una empresa en prueba, nunca en modo soporte.
+  const trial = !support && mine?.company?.status === 'trial' && mine.company.role === 'administrador' && mine.company.trialEndsAt ? mine.company : null;
+  const trialPending = trial
+    ? await loadPendingQuotaRequest(trial.id, 'pasar_a_cliente').then(
+        (r) => r !== null,
+        (e) => { console.error('[layout] pedido de pasar a cliente', e); return false; },
+      )
+    : false;
 
   return (
     <>
@@ -49,6 +61,13 @@ export default async function AuthenticatedAdminLayout({ children }: { children:
         ownCompanyName={ownCompanyName}
       />
       {support && <SupportBanner companyName={support.companyName} companyStatus={support.companyStatus} expiresAt={support.expiresAt} />}
+      {trial && (
+        <TrialBanner
+          trialEndsAt={trial.trialEndsAt!}
+          expired={!companyIsLive(trial.status, trial.trialEndsAt, new Date())}
+          pending={trialPending}
+        />
+      )}
       <NumberPasteFix />
       {children}
     </>

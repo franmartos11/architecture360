@@ -1,3 +1,4 @@
+import { companyCanEdit } from '@/lib/trial';
 import SideNav from '@/components/app/SideNav';
 import { companyNavItems } from '@/lib/admin-nav';
 import { getWorkingCompany, countUncontactedLeads } from '@/lib/company/server';
@@ -14,7 +15,7 @@ export default async function CompanyLayout({ children }: { children: React.Reac
   // Solo con la empresa aprobada (o en soporte): una pendiente o bloqueada no
   // ve el menú y las páginas muestran su propio aviso.
   const company = mine?.company ?? null;
-  const active = support !== null || company?.status === 'approved';
+  const active = support !== null || (company ? companyCanEdit(company.status) : false);
   const role = !active ? null : support ? 'administrador' : (company?.role ?? null);
   const items = companyNavItems({ role, inSupport: support !== null });
   const sales = role === 'administrador' || role === 'gestor';

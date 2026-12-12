@@ -27,8 +27,8 @@ const post = (body: unknown) =>
   POST(new Request('http://x/api', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), ctx);
 const ROW = { id: 'dom-1', hostname: 'www.torre.com', status: 'pending', vercel_verification: null, created_at: 'now' };
 
-function asOwner(results: { data?: unknown; error?: unknown; count?: number | null }[] = []) {
-  const supabase = mockSupabase({ results });
+function asOwner(results: { data?: unknown; error?: unknown; count?: number | null }[] = [], trial = false) {
+  const supabase = mockSupabase({ results, rpc: [{ data: trial }] });
   vi.mocked(requireProjectAccess).mockResolvedValue({ user: { id: 'u1' }, supabase } as never);
   return supabase;
 }
@@ -52,7 +52,7 @@ describe('GET /api/admin/projects/[id]/domains', () => {
   it('lista los dominios del proyecto e informa si el alta es automática', async () => {
     asOwner([{ data: [ROW] }]);
     const res = await GET(new Request('http://x'), ctx);
-    expect(await res.json()).toEqual({ domains: [ROW], automatic: true });
+    expect(await res.json()).toEqual({ domains: [ROW], automatic: true, trial: false });
   });
 });
 
@@ -60,6 +60,25 @@ describe('POST /api/admin/projects/[id]/domains', () => {
   it('401 si no es el dueño del proyecto', async () => {
     vi.mocked(requireProjectAccess).mockResolvedValue(null);
     expect((await post({ hostname: 'www.torre.com' })).status).toBe(401);
+  });
+
+  it('empresa en prueba: 403 sin tocar nada', async () => {
+    const supabase = asOwner([], true);
+    const res = await post({ hostname: 'www.torre.com' });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'El dominio propio está disponible al pasar a cliente.' });
+    expect(supabase.rpc).toHaveBeenCalledWith('public_project_trial', { p_project_id: 'proj-1' });
+    expect(addDomain).not.toHaveBeenCalled();
+  });
+
+  it('si no se puede saber si está en prueba: 503 sin tocar nada (falla cerrado)', async () => {
+    const supabase = mockSupabase({ results: [], rpc: [{ data: null, error: { message: 'boom' } }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ user: { id: 'u1' }, supabase } as never);
+    const res = await post({ hostname: 'www.torre.com' });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'No pudimos verificar tu cuenta. Probá de nuevo.' });
+    expect(supabase.from).not.toHaveBeenCalled();
+    expect(addDomain).not.toHaveBeenCalled();
   });
 
   it('503 si Vercel no está configurado', async () => {

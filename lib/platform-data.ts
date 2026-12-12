@@ -3,6 +3,7 @@ import { emailsOfUsers, getSupportSession } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { buildPlatformOverview, OVERVIEW_DAYS } from '@/lib/platform-overview';
+import { posiblesRepetidas, puntoDeProyecto } from '@/lib/platform-duplicates';
 import { monthRange, summarizeAiUsage, type AiUsageRow } from '@/lib/platform-ai-usage';
 import type { User } from '@supabase/supabase-js';
 
@@ -25,7 +26,7 @@ export async function loadPlatformEmpresas() {
   const admin = createAdminClient();
   const { data: companies, error } = await admin
     .from('companies')
-    .select('id, name, status, max_projects, requested_by, request_note, approved_at, created_at')
+    .select('id, name, status, max_projects, requested_by, request_note, approved_at, created_at, trial_ends_at, verified_phone')
     .order('created_at', { ascending: false });
   if (error) throw error;
 
@@ -35,8 +36,8 @@ export async function loadPlatformEmpresas() {
   // Todo lo que sigue depende a lo sumo de las empresas: una sola tanda en paralelo.
   // Sin .in(ids): se trae lo de toda la plataforma y el resumen descarta lo que no es de un proyecto con empresa.
   const [projects, leads, uncontacted, upcomingVisits, membersRes, invitationsRes, quotaRes, profilesRes, emails, notesRes] = await Promise.all([
-    fetchAll<{ id: string; name: string; slug: string; published: boolean | null; company_id: string }>((from, to) =>
-      admin.from('projects').select('id, name, slug, published, company_id').not('company_id', 'is', null).order('id').range(from, to),
+    fetchAll<{ id: string; name: string; slug: string; published: boolean | null; company_id: string; latitude: number | string | null; longitude: number | string | null }>((from, to) =>
+      admin.from('projects').select('id, name, slug, published, company_id, latitude, longitude').not('company_id', 'is', null).order('id').range(from, to),
     ),
     fetchAll<{ project_id: string }>((from, to) =>
       admin.from('leads').select('project_id').is('discarded_at', null).gte('created_at', since).order('id').range(from, to),
@@ -55,7 +56,7 @@ export async function loadPlatformEmpresas() {
       .order('created_at', { ascending: true }),
     admin
       .from('company_quota_requests')
-      .select('id, company_id, requested_max, note, created_at')
+      .select('id, company_id, requested_max, note, tipo, created_at')
       .eq('status', 'pending'),
     requesterIds.length > 0
       ? admin.from('profiles').select('id, display_name').in('id', requesterIds)
@@ -76,7 +77,7 @@ export async function loadPlatformEmpresas() {
   const quotaByCompany = new Map(
     (quotaRows ?? []).map((q) => [
       q.company_id as string,
-      { id: q.id as string, requestedMax: q.requested_max as number, note: (q.note as string | null) ?? null, createdAt: q.created_at as string },
+      { id: q.id as string, requestedMax: q.requested_max as number, tipo: q.tipo === 'pasar_a_cliente' ? 'pasar_a_cliente' : 'cupo', note: (q.note as string | null) ?? null, createdAt: q.created_at as string },
     ]),
   );
   const memberCounts = countByCompany(members);
@@ -97,7 +98,7 @@ export async function loadPlatformEmpresas() {
   );
 
   const overview = buildPlatformOverview({
-    companies: (companies ?? []).map((c) => ({ id: c.id as string, name: c.name as string, status: c.status as string, maxProjects: c.max_projects as number })),
+    companies: (companies ?? []).map((c) => ({ id: c.id as string, name: c.name as string, status: c.status as string, maxProjects: c.max_projects as number, trialEndsAt: (c.trial_ends_at as string | null) ?? null })),
     projects: projects.map((p) => ({
       id: p.id,
       name: p.name,
@@ -109,6 +110,25 @@ export async function loadPlatformEmpresas() {
     uncontacted,
     upcomingVisits,
   });
+
+  // Posibles repetidas: se compara entre todas las empresas, pero solo se marcan las pruebas.
+  // El mail es el de quien pidió el alta (el administrador de una prueba).
+  // La ubicación se compara por el pin del mapa (coordenadas), no por la etiqueta de ciudad.
+  const pointsByCompany = new Map<string, string[]>();
+  for (const p of projects) {
+    const punto = puntoDeProyecto(p.latitude, p.longitude);
+    if (!punto) continue;
+    pointsByCompany.set(p.company_id, [...(pointsByCompany.get(p.company_id) ?? []), punto]);
+  }
+  const repetidas = posiblesRepetidas(
+    (companies ?? []).map((c) => ({
+      id: c.id as string,
+      name: c.name as string,
+      adminEmail: c.requested_by ? (emails.get(c.requested_by as string) ?? null) : null,
+      projectPoints: pointsByCompany.get(c.id as string) ?? [],
+    })),
+  );
+  const nameById = new Map((companies ?? []).map((c) => [c.id as string, c.name as string]));
 
   const list = (companies ?? []).map((c) => ({
     id: c.id as string,
@@ -129,6 +149,12 @@ export async function loadPlatformEmpresas() {
     projects: overview.projectsByCompany[c.id as string] ?? [],
     quotaRequest: quotaByCompany.get(c.id as string) ?? null,
     adminNotes: notesByCompany.get(c.id as string) ?? null,
+    trialEndsAt: (c.trial_ends_at as string | null) ?? null,
+    verifiedPhone: (c.verified_phone as string | null) ?? null,
+    posibleRepetida:
+      c.status === 'trial'
+        ? (repetidas.get(c.id as string) ?? []).map((r) => ({ ...r, otraName: nameById.get(r.otraId) ?? '' }))
+        : [],
   }));
 
   // Pendientes primero; dentro de cada grupo, por fecha descendente.

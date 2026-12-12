@@ -26,18 +26,26 @@ describe('/api/admin/whatsapp-bot', () => {
   });
 
   it('GET sin bot: bot null', async () => {
-    const supabase = mockSupabase({ results: [{ data: null }] });
+    const supabase = mockSupabase({ results: [{ data: null }], rpc: [{ data: false }] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'u1' }, role: 'administrador' } as never);
-    expect(await (await GET(req())).json()).toEqual({ bot: null, puenteVivo: false });
+    expect(await (await GET(req())).json()).toEqual({ bot: null, puenteVivo: false, enPrueba: false });
   });
 
   it('GET: puenteVivo por heartbeat y omite qr si no espera QR', async () => {
     const bot = { id: 'b', estado: 'conectado', qr: 'xxx', heartbeat_at: new Date().toISOString() };
-    const supabase = mockSupabase({ results: [{ data: bot }] });
+    const supabase = mockSupabase({ results: [{ data: bot }], rpc: [{ data: false }] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'u1' }, role: 'administrador' } as never);
     const json = await (await GET(req())).json();
     expect(json.puenteVivo).toBe(true);
     expect(json.bot.qr).toBeNull();
+    expect(json.enPrueba).toBe(false);
+  });
+
+  it('GET: avisa si el proyecto es de una empresa en prueba', async () => {
+    const supabase = mockSupabase({ results: [{ data: null }], rpc: [{ data: true }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'u1' }, role: 'administrador' } as never);
+    expect((await (await GET(req())).json()).enPrueba).toBe(true);
+    expect(supabase.rpc).toHaveBeenCalledWith('public_project_trial', { p_project_id: 'p1' });
   });
 
   it('PATCH inválido: 400 con campos', async () => {

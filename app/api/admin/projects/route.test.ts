@@ -6,6 +6,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/require-project-access', () => ({ resolveActiveProjectId: vi.fn() }));
 vi.mock('@/lib/provision-structure', () => ({ provisionSingleUnitStructure: vi.fn() }));
 vi.mock('@/lib/company/quota-request', () => ({ loadPendingQuotaRequest: vi.fn() }));
+vi.mock('@/lib/company/primeros-pasos-data', () => ({ loadPrimerosPasos: vi.fn().mockResolvedValue(null) }));
 vi.mock('@/lib/company/server', async () => {
   const actual = await vi.importActual<typeof import('@/lib/company/server')>('@/lib/company/server');
   return { ...actual, getWorkingCompany: vi.fn() };
@@ -59,7 +60,7 @@ describe('GET /api/admin/projects', () => {
 
     const res = await GET();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ projects: [], activeProjectId: null, company: { name: 'Acme', maxProjects: 5, projectCount: 0, role: 'administrador' }, quotaRequest: null });
+    expect(await res.json()).toEqual({ projects: [], activeProjectId: null, company: { name: 'Acme', maxProjects: 5, projectCount: 0, role: 'administrador' }, quotaRequest: null, primerosPasos: null });
     expect(supabase.from).toHaveBeenCalledTimes(1);
   });
 
@@ -95,6 +96,7 @@ describe('GET /api/admin/projects', () => {
       activeProjectId: 'project-1',
       company: { name: 'Acme', maxProjects: 5, projectCount: 2, role: 'administrador' },
       quotaRequest: null,
+      primerosPasos: null,
     });
     // Las vencidas, como el filtro "Paso vencido" de Consultas: cualquier etapa sin descartar, antes de hoy.
     const vencidasQuery = supabase.from.mock.results[3].value;

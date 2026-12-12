@@ -21,7 +21,7 @@ import LandingFooter from '@/components/landing/LandingFooter';
 // terminado pero lejos): qué traba una venta, cómo el
 // comprador recorre el proyecto, cómo se muestra cada tipo de desarrollo
 // (demo interactiva), el asistente con IA y el tablero del equipo. Lleva a
-// pedir acceso para la empresa o a ingresar.
+// probar Atrium 30 días gratis o a ingresar.
 //
 // Si ya hay sesión, no tiene sentido mostrarle la landing a alguien que ya
 // es cuenta — lo mandamos al feed, o a sus proyectos con la red social apagada.

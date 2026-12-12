@@ -192,7 +192,7 @@ export default function AppShell({
                 Ingresar
               </Link>
               <Link href="/admin/signup" className="px-3 py-1.5 rounded-lg text-sm bg-white text-gray-900 font-medium hover:bg-white/90 transition-colors">
-                Pedir acceso
+                Probar 30 días gratis
               </Link>
             </>
           )}

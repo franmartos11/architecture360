@@ -48,6 +48,6 @@ describe('TableroPage', () => {
   it('?range= elige el período de la carga', async () => {
     await render_({ range: '7' });
     expect(loadTablero).toHaveBeenCalledTimes(1);
-    expect(loadTablero).toHaveBeenCalledWith(company, { range: '7' });
+    expect(loadTablero).toHaveBeenCalledWith(company, { range: '7', primerosPasos: { support: false } });
   });
 });

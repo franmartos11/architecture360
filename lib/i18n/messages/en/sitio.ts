@@ -333,6 +333,7 @@ export const sitio: Record<keyof typeof es, string> = {
   'sitio.portada.taglinePorDefecto': 'Find your place',
   'sitio.portada.verDisponibilidad': 'See availability',
   'sitio.portada.pie': 'Footer',
+  'sitio.portada.hechoConAtrium': 'Made with Atrium',
   'sitio.portada.inicio': 'Home',
   'sitio.portada.calidades': 'Finishes',
   'sitio.portada.faq': 'FAQ',

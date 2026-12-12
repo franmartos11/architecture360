@@ -24,7 +24,15 @@ describe('companyEstado y countByEstado', () => {
     expect(companyEstado('approved')).toBe('activas');
     expect(companyEstado('pending')).toBe('pendientes');
     expect(companyEstado('blocked')).toBe('bloqueadas');
-    expect(countByEstado(rows)).toEqual({ activas: 3, pendientes: 1, bloqueadas: 1 });
+    expect(countByEstado(rows)).toEqual({ activas: 3, pendientes: 1, bloqueadas: 1, prueba: 0 });
+  });
+
+  it('las pruebas (vigentes o vencidas) van en su propio filtro, no en activas', () => {
+    expect(companyEstado('trial')).toBe('prueba');
+    expect(parseEstado('prueba')).toBe('prueba');
+    const withTrial = [...rows, { id: 't', name: 'Prueba', status: 'trial', signals: [] }];
+    expect(countByEstado(withTrial)).toEqual({ activas: 3, pendientes: 1, bloqueadas: 1, prueba: 1 });
+    expect(filterCompanies(withTrial, { estado: 'prueba' }).map((r) => r.id)).toEqual(['t']);
   });
 });
 

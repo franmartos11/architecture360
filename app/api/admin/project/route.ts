@@ -17,6 +17,8 @@ import { removeOrphanedMedia } from '@/lib/storage-cleanup';
 import type { ConstructionProgress } from '@/types';
 import { normalizarWhatsapp } from '@/lib/contacto';
 
+const TRIAL_PUBLISH_ERROR = 'Tu prueba venció: no se puede publicar. Escribinos para seguir.';
+
 const SALE_MODE_KEYS = Object.keys(PROJECT_SALE_MODES) as [string, ...string[]];
 
 // sectionConfig/themeConfig/commonAreasTour/processGallery/beforeAfter son
@@ -300,7 +302,12 @@ export async function PATCH(request: Request) {
     // muestra el panel. Se valida acá además de en el botón para que no
     // haya forma de dejar en línea un sitio roto (otra pantalla, a mano).
     if (body.published) {
-      const { data: row } = await supabase.from('projects').select('slug').eq('id', projectId).maybeSingle();
+      const { data: row } = await supabase.from('projects').select('slug, company_id').eq('id', projectId).maybeSingle();
+      // Una prueba vencida no puede dejar sitios en línea (despublicar siempre se puede).
+      if (row?.company_id) {
+        const { data: viva } = await supabase.rpc('company_is_live', { p_company_id: row.company_id });
+        if (viva === false) return NextResponse.json({ error: TRIAL_PUBLISH_ERROR }, { status: 409 });
+      }
       const project = row ? await getProjectBySlug(row.slug) : undefined;
       if (!project) return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 });
       const typeConfig = getProjectTypeConfig(project.projectType, body.saleMode ?? project.saleMode);
@@ -331,6 +338,8 @@ export async function PATCH(request: Request) {
   // 42501: lo rechazó el trigger guard_project_owner_fields (o RLS) — un
   // permiso que cambió entre el chequeo de arriba y el update. No es un 500.
   if (error?.code === '42501') {
+    // El trigger guard_project_owner_fields rechaza publicar con la prueba vencida.
+    if (error.message?.includes('PRUEBA_VENCIDA')) return NextResponse.json({ error: TRIAL_PUBLISH_ERROR }, { status: 409 });
     return NextResponse.json({ error: 'No tenés permiso para hacer este cambio en el proyecto.' }, { status: 403 });
   }
   if (error) return serverError(error);

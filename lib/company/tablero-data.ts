@@ -11,6 +11,8 @@ import { fetchAll } from '@/lib/supabase/fetch-all';
 import { leadUnitName } from '@/lib/lead-display';
 import { loadEquipo } from '@/lib/company/equipo-data';
 import { tiemposDeRespuesta, type FilaRespuesta } from '@/lib/response-times';
+import { loadPrimerosPasos } from '@/lib/company/primeros-pasos-data';
+import type { PrimerosPasos } from '@/lib/company/primeros-pasos';
 
 const LIST = 8;
 const POR_CERRAR = 5;
@@ -47,6 +49,8 @@ export interface TableroData extends CompanyDashboardNumbers {
   weekVisits: TableroVisit[];
   /** Tiempo de respuesta por persona en el período (lib/response-times.ts), con su nombre. */
   respuesta: { filas: (FilaRespuesta & { name: string })[]; respondidas: number; medianaMs: number | null };
+  /** La tarjeta de "Primeros pasos" (solo si se pidió con `primerosPasos` y corresponde); null = no se muestra. */
+  primerosPasos: PrimerosPasos | null;
 }
 
 interface UnitRow {
@@ -72,7 +76,7 @@ function countLeads(admin: ReturnType<typeof createAdminClient>, ids: string[], 
  */
 export async function loadTablero(
   company: MyCompany,
-  opts: { range: TableroRange; now?: Date },
+  opts: { range: TableroRange; now?: Date; /** Pide la tarjeta de "Primeros pasos" (la página; el cambio de rango no la necesita). */ primerosPasos?: { support: boolean } },
 ): Promise<TableroData> {
   const { range } = opts;
   const now = opts.now ?? new Date();
@@ -81,6 +85,9 @@ export async function loadTablero(
   const admin = createAdminClient();
 
   const projects = await companyProjects(company.id);
+  const pasosPromise = opts.primerosPasos
+    ? loadPrimerosPasos(company, { support: opts.primerosPasos.support, projects: null })
+    : Promise.resolve(null);
   const ids = projects.map((p) => p.id);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
 
@@ -103,6 +110,7 @@ export async function loadTablero(
       upcoming: [],
       weekVisits: [],
       respuesta: { filas: [], respondidas: 0, medianaMs: null },
+      primerosPasos: await pasosPromise,
     };
   }
 
@@ -301,5 +309,6 @@ export async function loadTablero(
     upcoming: (upcomingRes.data ?? []).map(visitRow),
     weekVisits: (weekRes.data ?? []).map(visitRow),
     respuesta,
+    primerosPasos: await pasosPromise,
   };
 }

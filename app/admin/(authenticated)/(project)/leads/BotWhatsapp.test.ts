@@ -92,4 +92,22 @@ describe('BotWhatsapp', () => {
       expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ chat_web: true });
     }, { timeout: 3000 });
   });
+
+  it('en una prueba, "Vincular número" se reemplaza por "Disponible al pasar a cliente"', async () => {
+    const respuesta = (enPrueba: boolean) => vi.fn(async (url: string) => {
+      if (url.includes('/preguntas')) return new Response(JSON.stringify({ preguntas: [] }));
+      if (url.includes('/metricas')) return new Response(JSON.stringify({ dias: 30, porDia: [], unidades: [] }));
+      return new Response(JSON.stringify({ bot: bot('p1'), puenteVivo: true, enPrueba }));
+    });
+    vi.stubGlobal('fetch', respuesta(true));
+    render(createElement(BotWhatsapp));
+    await screen.findByText('Disponible al pasar a cliente');
+    expect(screen.queryByRole('button', { name: 'Vincular número' })).toBeNull();
+    cleanup();
+
+    vi.stubGlobal('fetch', respuesta(false));
+    render(createElement(BotWhatsapp));
+    await screen.findByRole('button', { name: 'Vincular número' });
+    expect(screen.queryByText('Disponible al pasar a cliente')).toBeNull();
+  });
 });

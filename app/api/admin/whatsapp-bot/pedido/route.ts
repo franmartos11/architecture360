@@ -15,6 +15,14 @@ export async function POST(request: Request) {
   const parsed = PedidoBot.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Pedido inválido' }, { status: 400 });
 
+  // Vincular un número es de clientes: una prueba (vigente o vencida) no lo hace.
+  if (parsed.data.pedido === 'conectar') {
+    const { data: enPrueba } = await supabase.rpc('public_project_trial', { p_project_id: projectId });
+    if (enPrueba === true) {
+      return NextResponse.json({ error: 'Conectar tu WhatsApp está disponible al pasar a cliente.' }, { status: 403 });
+    }
+  }
+
   const { data: existente } = await supabase
     .from('wa_bots')
     .select('id, host_permitido')

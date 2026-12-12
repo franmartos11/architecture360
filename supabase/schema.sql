@@ -4300,3 +4300,535 @@ grant execute on function company_member_loads(uuid[], date) to service_role;
 -- ─── Último reenvío de una invitación ────────────────────────────────
 -- Equipo muestra "Reenviada hace X" en vez de "Enviada hace X".
 alter table company_invitations add column if not exists last_sent_at timestamptz;
+
+-- ═══ Prueba de 30 días (2026-12-12) ═════════════════════════════════════
+-- Spec: docs/superpowers/specs/2026-12-12-prueba-30-dias-design.md
+-- Quien entra sin empresa puede empezar una prueba de 30 días sin pasar por
+-- aprobación: deja el nombre de su empresa, recibe un código de 6 dígitos y
+-- lo manda por WhatsApp al número de Atrium. El puente (service role) llama
+-- a start_trial_from_whatsapp, que crea la empresa en estado 'trial' con 1
+-- proyecto de cupo. Una prueba por número de WhatsApp (verified_phone, o
+-- verified_wid si WhatsApp no da el número).
+--
+-- "Empresa activa" se parte en dos:
+--   - company_can_edit: aprobada o en prueba, vencida o no. Da rango en el
+--     panel (project_role_rank, "members read projects"): con la prueba
+--     vencida se sigue entrando y editando mientras se habla con ventas.
+--   - company_is_live: aprobada o prueba vigente. Sitio público, chat del
+--     sitio y crear proyectos. company_is_active queda como alias de esta
+--     (la usan public_project_chat y /api/chat/[slug]).
+-- Vencer es leer la fecha: no hay un job que cambie el estado.
+--
+-- Re-ejecutable: alter … if not exists, create or replace, drop … if exists.
+-- Corre después del bloque "Empresas y cupo", así que las funciones que
+-- redefine (mismos nombres) quedan con esta versión al pegar el archivo entero.
+-- ═══════════════════════════════════════════════════════════════════
+
+-- ─── Empresas: estado 'trial' y columnas de la prueba ────────────────
+-- El check de status vino en línea con la tabla (companies_status_check),
+-- pero se busca por columna por si en alguna base quedó con otro nombre:
+-- un check viejo que siga ahí rechazaría 'trial'.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select con.conname
+    from pg_constraint con
+    join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any(con.conkey)
+    where con.conrelid = 'public.companies'::regclass
+      and con.contype = 'c'
+      and a.attname = 'status'
+  loop
+    execute format('alter table companies drop constraint %I', r.conname);
+  end loop;
+end $$;
+alter table companies add constraint companies_status_check
+  check (status in ('pending', 'approved', 'blocked', 'trial'));
+
+-- trial_ends_at: fin de la prueba (se conserva como historial al pasar a
+-- cliente). verified_phone / verified_wid: el WhatsApp con el que se
+-- verificó; únicos para que cada número use la prueba una sola vez.
+-- contact_name: nombre de la persona (saludo del bot y ventas).
+-- onboarding_hidden_at: tocó "Ocultar" en la tarjeta de primeros pasos.
+alter table companies add column if not exists trial_ends_at timestamptz;
+alter table companies add column if not exists verified_phone text;
+alter table companies add column if not exists verified_wid text;
+alter table companies add column if not exists contact_name text;
+alter table companies add column if not exists onboarding_hidden_at timestamptz;
+
+create unique index if not exists idx_companies_verified_phone
+  on companies(verified_phone) where verified_phone is not null;
+create unique index if not exists idx_companies_verified_wid
+  on companies(verified_wid) where verified_wid is not null;
+
+-- ─── Códigos de verificación ─────────────────────────────────────────
+-- Uno por cuenta: la API borra los códigos sin usar de la persona antes de
+-- crear uno nuevo, y el cron diario borra los vencidos sin usar. Entre los
+-- vigentes (sin usar) el código es único: así el mensaje de WhatsApp, que
+-- solo trae el código, apunta a una sola cuenta. result queda como
+-- registro de qué pasó al usarlo.
+-- Solo service role (RLS sin políticas y sin permisos para el navegador).
+create table if not exists trial_codes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  code text not null,
+  company_name text not null,
+  contact_name text,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  result text check (result in ('started', 'numero_usado', 'ya_tiene_empresa'))
+);
+create unique index if not exists idx_trial_codes_code_unused
+  on trial_codes(code) where used_at is null;
+create index if not exists idx_trial_codes_user on trial_codes(user_id);
+alter table trial_codes enable row level security;
+revoke all on trial_codes from anon, authenticated;
+
+-- Intentos con un código que no existe o venció, por número (o wid si el
+-- número está oculto): con 5 en la última hora se dejan de mirar. El cron
+-- diario borra los viejos.
+create table if not exists trial_code_attempts (
+  numero text not null,
+  at timestamptz not null default now()
+);
+create index if not exists idx_trial_code_attempts_numero_at
+  on trial_code_attempts(numero, at);
+alter table trial_code_attempts enable row level security;
+revoke all on trial_code_attempts from anon, authenticated;
+
+-- Avisos de vencimiento ya mandados (7 días, 1 día, vencida): uno por
+-- empresa y tipo, así el cron no repite.
+create table if not exists trial_notices (
+  company_id uuid not null references companies(id) on delete cascade,
+  kind text not null check (kind in ('7d', '1d', 'vencida')),
+  sent_at timestamptz not null default now(),
+  primary key (company_id, kind)
+);
+alter table trial_notices enable row level security;
+revoke all on trial_notices from anon, authenticated;
+
+-- ─── Pedidos: cupo o pasar a cliente ─────────────────────────────────
+-- "Quiero seguir" de una empresa en prueba es un pedido de tipo
+-- pasar_a_cliente; los que ya había son de cupo.
+alter table company_quota_requests add column if not exists tipo text not null default 'cupo'
+  check (tipo in ('cupo', 'pasar_a_cliente'));
+
+-- ─── El bot que verifica las pruebas ─────────────────────────────────
+-- El número de Atrium es el bot de un proyecto interno. Esta marca le dice
+-- al puente que en ese bot, antes de la IA, mire si el mensaje trae un
+-- código de prueba. Un solo bot la puede tener (índice único parcial) y
+-- solo la cambia el service role (trigger de abajo).
+alter table wa_bots add column if not exists verifica_pruebas boolean not null default false;
+create unique index if not exists idx_wa_bots_one_verifica_pruebas
+  on wa_bots(verifica_pruebas) where verifica_pruebas;
+
+-- Igual que la versión de arriba, más verifica_pruebas: con una sesión del
+-- panel vuelve a su valor anterior (update) o a false (insert).
+create or replace function wa_bots_guard_host_permitido() returns trigger
+language plpgsql as $$
+begin
+  if coalesce(
+       nullif(current_setting('request.jwt.claim.role', true), ''),
+       (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')
+     ) is distinct from 'service_role'
+     and current_user not in ('postgres', 'service_role', 'supabase_admin') then
+    -- Estado del vínculo y del puente: solo lo escribe el puente (service_role).
+    -- pedido/pedido_at y la configuración siguen siendo editables por el dueño.
+    if tg_op = 'UPDATE' then
+      new.host_permitido := old.host_permitido;
+      new.estado := old.estado;
+      new.numero := old.numero;
+      new.qr := old.qr;
+      new.qr_at := old.qr_at;
+      new.vinculado_at := old.vinculado_at;
+      new.heartbeat_at := old.heartbeat_at;
+      new.puente_host := old.puente_host;
+      new.puente_hasta := old.puente_hasta;
+      new.mensajes_hoy := old.mensajes_hoy;
+      new.mensajes_hoy_fecha := old.mensajes_hoy_fecha;
+      new.ultimo_error := old.ultimo_error;
+      new.verifica_pruebas := old.verifica_pruebas;
+    else
+      new.host_permitido := null;
+      new.estado := 'desconectado';
+      new.numero := null;
+      new.qr := null;
+      new.qr_at := null;
+      new.vinculado_at := null;
+      new.heartbeat_at := null;
+      new.puente_host := null;
+      new.puente_hasta := null;
+      new.mensajes_hoy := 0;
+      new.mensajes_hoy_fecha := null;
+      new.ultimo_error := null;
+      new.verifica_pruebas := false;
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- ─── Puede editar / está en línea ────────────────────────────────────
+-- Las dos como company_is_active: security definer (las usan políticas y
+-- funciones que leen companies sin permiso del que llama) y una empresa
+-- inexistente (o null: proyecto sin migrar) no cuenta. Una prueba sin
+-- fecha de fin no está en línea (no debería existir: la crea
+-- start_trial_from_whatsapp con fecha).
+create or replace function company_can_edit(p_company_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((select status in ('approved', 'trial') from companies where id = p_company_id), false)
+$$;
+
+revoke execute on function company_can_edit(uuid) from public, anon;
+grant execute on function company_can_edit(uuid) to authenticated;
+
+-- anon la puede ejecutar (como company_is_active): solo dice si un uuid de
+-- empresa está en línea.
+create or replace function company_is_live(p_company_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select status = 'approved' or (status = 'trial' and trial_ends_at > now())
+    from companies where id = p_company_id
+  ), false)
+$$;
+
+revoke execute on function company_is_live(uuid) from public, anon;
+grant execute on function company_is_live(uuid) to anon, authenticated;
+
+-- Alias de company_is_live para lo que ya la llama (public_project_chat,
+-- /api/chat/[slug]): lo público se apaga cuando vence la prueba.
+create or replace function company_is_active(p_company_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select company_is_live(p_company_id)
+$$;
+
+revoke execute on function company_is_active(uuid) from public, anon;
+grant execute on function company_is_active(uuid) to anon, authenticated;
+
+-- ─── Rango en un proyecto: edita la prueba, vigente o vencida ────────
+-- Igual que en "Empresas y cupo", con company_can_edit en lugar de
+-- company_is_active: una prueba vencida conserva el rango (la publicación y
+-- crear proyectos los cortan el trigger de cupo y las rutas).
+create or replace function project_role_rank(p_project_id uuid) returns int
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select case
+      when p.company_id is not null and exists (
+        select 1 from platform_support_sessions s
+        where s.user_id = auth.uid() and s.company_id = p.company_id
+          and s.ended_at is null and s.expires_at > now()
+      ) then 4
+      when p.company_id is null then
+        case when p.owner_id = auth.uid() then 4 else 0 end
+      when not company_can_edit(p.company_id) then 0
+      else coalesce((
+        select case m.role when 'administrador' then 4 when 'gestor' then 2 when 'editor' then 1 end
+        from company_members m
+        where m.company_id = p.company_id and m.user_id = auth.uid()
+      ), 0)
+    end
+    from projects p
+    where p.id = p_project_id
+  ), 0)
+$$;
+
+revoke execute on function project_role_rank(uuid) from public, anon;
+grant execute on function project_role_rank(uuid) to authenticated;
+
+drop policy if exists "members read projects" on projects;
+create policy "members read projects" on projects for select to authenticated
+  using (
+    (company_id = (select my_company_id()) and company_can_edit(company_id))
+    or (select project_role_rank(projects.id)) >= 1
+  );
+
+-- ─── Trigger de cupo: acepta la prueba vigente ───────────────────────
+-- Igual que en "Empresas y cupo", salvo el estado: 'approved' o 'trial'
+-- con trial_ends_at en el futuro. La prueba vencida (o sin fecha) da
+-- PRUEBA_VENCIDA, para que la app diga "tu prueba terminó" y no "tu
+-- empresa no está aprobada"; cualquier otro estado, EMPRESA_NO_APROBADA.
+create or replace function enforce_company_project_quota() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_status text;
+  v_max int;
+  v_trial_ends timestamptz;
+  v_count int;
+begin
+  if new.company_id is null then
+    new.company_id := my_company_id();
+  end if;
+
+  if new.company_id is null then
+    raise exception 'EMPRESA_NO_APROBADA';
+  end if;
+
+  if auth.uid() is not null and new.company_id is distinct from my_company_id() then
+    raise exception 'No podés crear proyectos para otra empresa'
+      using errcode = '42501';
+  end if;
+
+  select status, max_projects, trial_ends_at into v_status, v_max, v_trial_ends
+  from companies
+  where id = new.company_id
+  for update;
+
+  if not found then
+    raise exception 'EMPRESA_NO_APROBADA';
+  end if;
+
+  if v_status = 'trial' then
+    if v_trial_ends is null or v_trial_ends <= now() then
+      raise exception 'PRUEBA_VENCIDA';
+    end if;
+  elsif v_status <> 'approved' then
+    raise exception 'EMPRESA_NO_APROBADA';
+  end if;
+
+  select count(*) into v_count from projects where company_id = new.company_id;
+  if v_count >= v_max then
+    raise exception 'CUPO_AGOTADO';
+  end if;
+
+  return new;
+end;
+$$;
+
+-- ─── Campos protegidos de projects: la prueba vencida no publica ─────
+-- Copia de la versión de "Empresas y cupo" más una regla: con la prueba
+-- vencida el administrador conserva el rango 4 (para seguir editando), así
+-- que sin esto podría volver a publicar escribiendo directo con su sesión
+-- (PostgREST), salteando las rutas, y "public read projects" (solo mira
+-- published) volvería a poner el sitio en línea, deshaciendo el despublicar
+-- del cron. Pasar de no publicado a publicado exige una empresa en línea
+-- (company_is_live). Despublicar sigue permitido. Un proyecto sin
+-- company_id (base sin migrar) sigue como antes. El service role
+-- (auth.uid() nulo) no pasa por esta regla.
+create or replace function guard_project_owner_fields() returns trigger
+language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_transfer boolean := coalesce(current_setting('app.ownership_transfer', true), '') = 'on';
+begin
+  if new.owner_id is distinct from old.owner_id and not v_transfer then
+    raise exception 'El dueño de un proyecto solo cambia aceptando una transferencia de propiedad'
+      using errcode = '42501';
+  end if;
+
+  if new.company_id is distinct from old.company_id and auth.uid() is not null then
+    raise exception 'Un proyecto no se puede pasar a otra empresa'
+      using errcode = '42501';
+  end if;
+
+  -- if anidado: project_role_rank solo se evalúa con un usuario logueado
+  -- (anon no tiene execute sobre ella).
+  if new.show_in_portfolio is distinct from old.show_in_portfolio
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 4 then
+      raise exception 'Solo un administrador de la empresa puede mostrar u ocultar el proyecto en el portfolio'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  if (new.published is distinct from old.published or new.slug is distinct from old.slug)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador puede publicar, despublicar o cambiar la dirección del proyecto'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  -- Prueba vencida: no vuelve a publicar (ver arriba).
+  if new.published is true
+     and old.published is not true
+     and auth.uid() is not null
+     and not v_transfer
+     and old.company_id is not null then
+    if not company_is_live(old.company_id) then
+      raise exception 'PRUEBA_VENCIDA'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  -- Botón de consulta (a dónde van las consultas del sitio): administrador.
+  -- Sin esto un editor podría mandarse los leads a su número escribiendo
+  -- directo con su sesión, salteando el chequeo de la API.
+  if (new.contacto_modo is distinct from old.contacto_modo
+      or new.contacto_whatsapp_origen is distinct from old.contacto_whatsapp_origen
+      or new.contacto_whatsapp_manual is distinct from old.contacto_whatsapp_manual)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador puede cambiar el botón de consulta'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+-- ─── Estado de acceso: prueba y prueba vencida ───────────────────────
+-- { "state", "company_id", "role", "trial_ends_at" }. state vale
+-- "trial_expired" cuando la prueba ya venció (o no tiene fecha, igual que
+-- company_is_live); si no, el status de la empresa. "none" = sin empresa.
+create or replace function my_access_state() returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(
+    (select jsonb_build_object(
+         'state', case
+                    when c.status = 'trial' and coalesce(c.trial_ends_at <= now(), true) then 'trial_expired'
+                    else c.status
+                  end,
+         'company_id', c.id,
+         'role', m.role,
+         'trial_ends_at', c.trial_ends_at)
+       from company_members m
+       join companies c on c.id = m.company_id
+      where m.user_id = auth.uid()),
+    jsonb_build_object('state', 'none', 'company_id', null, 'role', null, 'trial_ends_at', null)
+  )
+$$;
+
+revoke execute on function my_access_state() from public, anon;
+grant execute on function my_access_state() to authenticated;
+
+-- ─── ¿El proyecto es de una empresa en prueba? ───────────────────────
+-- Para el "Hecho con Atrium" del pie del sitio público: anon no lee
+-- companies. Solo dice si un uuid de proyecto es de una empresa en prueba.
+create or replace function public_project_trial(p_project_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select c.status = 'trial'
+    from projects p
+    join companies c on c.id = p.company_id
+    where p.id = p_project_id
+  ), false)
+$$;
+
+revoke execute on function public_project_trial(uuid) from public;
+grant execute on function public_project_trial(uuid) to anon, authenticated;
+
+-- ─── Empezar la prueba desde WhatsApp ────────────────────────────────
+-- La llama el puente (service role) cuando el bot con verifica_pruebas
+-- recibe "código de Atrium NNNNNN". p_numero: el número del contacto tal
+-- como lo guarda el puente (null si WhatsApp lo oculta); p_wid: el id de
+-- WhatsApp del contacto. p_numero tiene que llegar en la forma canónica
+-- del puente (normalizarTelefono de lib/whatsapp-bot/reglas.ts): la
+-- unicidad de verified_phone compara textos, así que "+54 9 351…" y
+-- "549351…" serían dos números distintos. p_lead_project_id: el proyecto interno del bot,
+-- donde queda la consulta para ventas (null = no la anota).
+--
+-- Devuelve { result, company_id?, company_name?, contact_name? }:
+--   demasiados_intentos  5 o más códigos equivocados del número en la
+--                        última hora (no se mira el código);
+--   sin_codigo           el código no existe, ya se usó o venció (se anota
+--                        el intento; el mensaje sigue al flujo normal);
+--   numero_usado         el número o el wid ya verificó otra empresa;
+--   ya_tiene_empresa     la cuenta del código ya está en una empresa;
+--   started              se creó la empresa en prueba con la persona como
+--                        administradora.
+-- Con código válido (los tres últimos) se marca el código como usado y se
+-- anota una consulta con source 'prueba' en p_lead_project_id.
+--
+-- Dos mensajes a la vez con el mismo código: el for update hace esperar al
+-- segundo; cuando el primero confirma, el código ya tiene used_at y el
+-- segundo da sin_codigo. Dos cuentas distintas con el mismo número a la
+-- vez: el índice único de verified_phone/verified_wid frena a la segunda
+-- (numero_usado); la misma cuenta en dos empresas, el unique de
+-- company_members.user_id (ya_tiene_empresa). Todo en una transacción: si
+-- algo falla no queda nada a medias.
+create or replace function start_trial_from_whatsapp(
+  p_code text,
+  p_numero text,
+  p_wid text,
+  p_lead_project_id uuid
+) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_numero text := nullif(btrim(p_numero), '');
+  v_wid text := nullif(btrim(p_wid), '');
+  v_identidad text := coalesce(nullif(btrim(p_numero), ''), nullif(btrim(p_wid), ''));
+  v_code trial_codes%rowtype;
+  v_result text;
+  v_company uuid;
+  v_message text;
+begin
+  if v_identidad is null then
+    return jsonb_build_object('result', 'sin_codigo');
+  end if;
+
+  if (select count(*) from trial_code_attempts a
+      where a.numero = v_identidad and a.at > now() - interval '1 hour') >= 5 then
+    return jsonb_build_object('result', 'demasiados_intentos');
+  end if;
+
+  select * into v_code
+  from trial_codes
+  where code = btrim(p_code) and used_at is null and expires_at > now()
+  for update;
+
+  if not found then
+    insert into trial_code_attempts (numero) values (v_identidad);
+    return jsonb_build_object('result', 'sin_codigo');
+  end if;
+
+  if exists (
+    select 1 from companies
+    where (v_numero is not null and verified_phone = v_numero)
+       or (v_wid is not null and verified_wid = v_wid)
+  ) then
+    v_result := 'numero_usado';
+  elsif exists (select 1 from company_members where user_id = v_code.user_id) then
+    v_result := 'ya_tiene_empresa';
+  else
+    begin
+      insert into companies (name, status, max_projects, trial_ends_at, requested_by, contact_name, verified_phone, verified_wid)
+      values (v_code.company_name, 'trial', 1, now() + interval '30 days', v_code.user_id, v_code.contact_name, v_numero, v_wid)
+      returning id into v_company;
+
+      insert into company_members (company_id, user_id, role)
+      values (v_company, v_code.user_id, 'administrador');
+
+      v_result := 'started';
+    exception
+      when unique_violation then
+        -- Otra transacción ganó la carrera: se deshace lo de este bloque.
+        v_company := null;
+        if exists (
+          select 1 from companies
+          where (v_numero is not null and verified_phone = v_numero)
+             or (v_wid is not null and verified_wid = v_wid)
+        ) then
+          v_result := 'numero_usado';
+        else
+          v_result := 'ya_tiene_empresa';
+        end if;
+    end;
+  end if;
+
+  update trial_codes set used_at = now(), result = v_result where id = v_code.id;
+
+  if p_lead_project_id is not null then
+    v_message := case v_result
+      when 'started' then 'Empezó la prueba: ' || v_code.company_name
+      when 'numero_usado' then 'Intentó con un número ya usado (' || v_code.company_name || ')'
+      else 'Intentó empezar la prueba con una cuenta que ya tiene empresa (' || v_code.company_name || ')'
+    end;
+    insert into leads (project_id, name, phone, method, message, source)
+    values (p_lead_project_id, v_code.contact_name, v_numero, 'whatsapp', v_message, 'prueba');
+  end if;
+
+  return jsonb_strip_nulls(jsonb_build_object(
+    'result', v_result,
+    'company_id', v_company,
+    'company_name', v_code.company_name,
+    'contact_name', v_code.contact_name
+  ));
+end;
+$$;
+
+revoke all on function start_trial_from_whatsapp(text, text, text, uuid) from public, anon, authenticated;
+grant execute on function start_trial_from_whatsapp(text, text, text, uuid) to service_role;

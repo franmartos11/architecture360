@@ -28,8 +28,13 @@ export default function LandingHero({ demo }: { demo: string | null }) {
               href="/admin/signup"
               className="px-6 py-3.5 rounded-[10px] bg-brand-700 text-white text-[15px] font-medium hover:bg-brand-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
-              Pedir acceso
+              Probar 30 días gratis
             </Link>
+            {ventas && (
+              <a href={ventas} target="_blank" rel="noopener noreferrer" className="px-6 py-3.5 rounded-[10px] border border-[#C5CCC6] text-[#1B1E1C] text-[15px] font-medium hover:bg-[#1B1E1C]/[0.04] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+                Hablar con ventas
+              </a>
+            )}
             {demo ? (
               <a href={demo} target="_blank" rel="noopener" className="px-6 py-3.5 rounded-[10px] border border-[#C5CCC6] text-[#1B1E1C] text-[15px] font-medium hover:bg-[#1B1E1C]/[0.04] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
                 Ver un proyecto de ejemplo

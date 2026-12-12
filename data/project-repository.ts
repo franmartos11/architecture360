@@ -407,7 +407,11 @@ function readPublicProject(slug: string) {
         // Los borradores del avance de obra no salen al sitio público (la
         // vista los oculta, pero el blob viaja entero en el HTML). El admin
         // y el preview del dueño leen por getProjectBySlug y los conservan.
-        return { ...project, constructionProgress: withoutDraftUpdates(project.constructionProgress) };
+        // Las pruebas llevan un "Hecho con Atrium" en el pie. Si no se puede saber, no.
+        const isTrial = await Promise.resolve(createPublicClient().rpc('public_project_trial', { p_project_id: project.id }))
+          .then(({ data, error }) => !error && data === true)
+          .catch(() => false);
+        return { ...project, constructionProgress: withoutDraftUpdates(project.constructionProgress), isTrial };
       },
       ['public-project', slug],
       { tags: [projectCacheTag(slug)], revalidate: PUBLIC_PROJECT_REVALIDATE_SECONDS }

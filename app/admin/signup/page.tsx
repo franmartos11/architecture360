@@ -12,8 +12,8 @@ export default function SignupPage() {
   return (
     <AuthShell>
       <div className="text-center mb-8">
-        <h1 className="font-display text-2xl font-bold text-stone-900">Creá tu cuenta</h1>
-        <p className="text-stone-500 mt-2">Para empezar a cargar tu proyecto</p>
+        <h1 className="font-display text-2xl font-bold text-stone-900">Probá Atrium 30 días</h1>
+        <p className="text-stone-500 mt-2">Un proyecto, publicado de verdad. Sin tarjeta.</p>
       </div>
 
       <GoogleAuthButton />

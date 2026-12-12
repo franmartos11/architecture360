@@ -6,10 +6,12 @@ import { resolveActiveProjectId } from '@/lib/supabase/require-project-access';
 import { hasRole } from '@/lib/project-roles';
 import { companyRoleToProjectRole } from '@/lib/company-roles';
 import { getWorkingCompany } from '@/lib/company/server';
+import { companyCanEdit, companyIsLive } from '@/lib/trial';
 import { getActiveDomains } from '@/lib/project-domains';
 import { EMPTY_STATS, loadProjectStats } from '@/lib/company/project-stats';
 import { getPublishReadiness } from '@/lib/publish-readiness';
 import { loadPendingQuotaRequest, type QuotaRequest } from '@/lib/company/quota-request';
+import { loadPrimerosPasos } from '@/lib/company/primeros-pasos-data';
 
 // Columnas del listado. owner_id sirve para distinguir "los que creé".
 const PROJECT_COLUMNS = 'id, slug, name, description, location, masterplan_image, project_type, sale_mode, show_in_portfolio, published, process_gallery, before_after, created_at, updated_at, owner_id';
@@ -32,15 +34,19 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
   const mine = await getWorkingCompany();
   const company = mine?.company ?? null;
   if (!company) return { projects: [], activeProjectId: null, company: null };
-  const companyInfo = (projectCount: number) => ({
+  // En prueba: si venció y si ya pidió seguir (pasar a cliente). Con eso la
+  // pantalla cambia "Pedir más proyectos" por "Quiero seguir".
+  const isTrial = company.status === 'trial';
+  const companyInfo = (projectCount: number, trialPending = false) => ({
     name: company.name,
     maxProjects: company.maxProjects,
     projectCount,
     role: company.role,
     ...(mine?.support ? { support: true } : {}),
+    ...(isTrial ? { trial: { expired: !companyIsLive(company.status, company.trialEndsAt, new Date()), pending: trialPending } } : {}),
   });
   // Defensivo: el proxy no deja llegar acá a una empresa sin aprobar.
-  if (company.status !== 'approved' && !mine?.support) {
+  if (!companyCanEdit(company.status) && !mine?.support) {
     return { projects: [], activeProjectId: null, company: companyInfo(0) };
   }
 
@@ -60,13 +66,19 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
   // (para que "Ver sitio público" lleve ahí) y el proyecto abierto.
   // Con el cupo lleno, el administrador ve "Pedir más proyectos" (o "Pedido enviado"):
   // el pedido pendiente viene con la lista, sin un pedido aparte al abrir la ventana.
-  const conPedido = company.role === 'administrador' && !mine?.support && data.length >= company.maxProjects;
-  const [stats, activeDomains, activeProjectId, quotaRequest] = await Promise.all([
+  // Una prueba no pide cupo: pide pasar a cliente, y ese pedido se mira siempre (vencida o no).
+  const adminPropio = company.role === 'administrador' && !mine?.support;
+  const conPedido = adminPropio && !isTrial && data.length >= company.maxProjects;
+  const conPedidoSeguir = adminPropio && isTrial;
+  const [stats, activeDomains, activeProjectId, quotaRequest, pedidoSeguir] = await Promise.all([
     loadProjectStats(supabase, projectIds, leadProjectIds),
     getActiveDomains(supabase, projectIds),
     resolveActiveProjectId(),
     conPedido
       ? loadPendingQuotaRequest(company.id).catch((e) => { console.error('[loadProjects] pedido de cupo', e); return null; })
+      : Promise.resolve(null as QuotaRequest | null),
+    conPedidoSeguir
+      ? loadPendingQuotaRequest(company.id, 'pasar_a_cliente').catch((e) => { console.error('[loadProjects] pedido de pasar a cliente', e); return null; })
       : Promise.resolve(null as QuotaRequest | null),
   ]);
 
@@ -132,5 +144,11 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
     };
   });
 
-  return { projects, activeProjectId, company: companyInfo(projects.length), quotaRequest };
+  // La tarjeta de "Primeros pasos", con lo que esta lista ya calculó (publicado y lo mínimo para publicar).
+  const primerosPasos = await loadPrimerosPasos(company, {
+    support: !!mine?.support,
+    projects: projects.map(p => ({ id: p.id, published: !!p.published, readiness: p.publishMissing.length === 0 })),
+  });
+
+  return { projects, activeProjectId, company: companyInfo(projects.length, !!pedidoSeguir), quotaRequest, primerosPasos };
 }

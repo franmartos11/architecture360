@@ -35,6 +35,8 @@ export interface WaBot {
   criterio_aviso: string | null;
   /** Chat en el sitio público del proyecto (independiente del WhatsApp). Opcional: bases sin migrar. */
   chat_web?: boolean;
+  /** Bot de Atrium que verifica los códigos de la prueba de 30 días. Opcional: bases sin migrar. */
+  verifica_pruebas?: boolean;
   /** Seguimiento automático (ver lib/whatsapp-bot/seguimiento.ts). Opcionales: bases sin migrar. */
   seguimiento_activo?: boolean;
   seguimiento_horas?: number;

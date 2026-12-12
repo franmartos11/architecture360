@@ -58,6 +58,25 @@ describe('buildPlatformOverview', () => {
     expect(projectsByCompany.e).toEqual([]);
   });
 
+  it('pruebas: cuenta aparte las vigentes y las que vencen en 7 días; las vencidas no cuentan', () => {
+    const now = new Date('2026-12-12T12:00:00Z');
+    const trial = (id: string, trialEndsAt: string | null) => ({ ...company(id, 'trial', 1), trialEndsAt });
+    const { totals } = buildPlatformOverview({
+      ...base,
+      companies: [
+        trial('t1', '2026-12-15T12:00:00Z'), // vence en 3 días
+        trial('t2', '2027-01-05T12:00:00Z'), // vence en 24 días
+        trial('t3', '2026-12-19T12:00:00Z'), // justo 7 días
+        trial('t4', '2026-12-01T12:00:00Z'), // vencida
+        trial('t5', null),
+        company('a', 'approved', 2),
+      ],
+      projects: [],
+    }, now);
+    expect(totals).toMatchObject({ pruebasActivas: 3, vencenEstaSemana: 2 });
+    expect(totals.companies).toEqual({ approved: 1, pending: 0, blocked: 0 });
+  });
+
   it('ignora filas de proyectos que no están en la lista', () => {
     const { totals, projectsByCompany } = buildPlatformOverview({ ...base, leads: [{ project_id: 'x' }, { project_id: '3' }] });
     expect(totals.leads).toBe(1);
@@ -113,6 +132,10 @@ describe('companySignals', () => {
     const s = companySignals({ ...base, status: 'pending', daysSinceLogin: null, leads30: 0 });
     expect(s).not.toContain('inactive');
     expect(s).not.toContain('quiet');
+  });
+  it('una prueba (vigente o vencida) nunca es inactiva ni sin consultas', () => {
+    expect(companySignals({ status: 'trial', projectCount: 1, maxProjects: 5, leads30: 0, uncontacted: 0, daysSinceLogin: null })).toEqual([]);
+    expect(companySignals({ status: 'trial', projectCount: 1, maxProjects: 5, leads30: 0, uncontacted: 0, daysSinceLogin: 90 })).toEqual([]);
   });
   it('quiet: aprobada con proyectos y 0 consultas; sin proyectos no', () => {
     expect(companySignals({ ...base, leads30: 0 })).toContain('quiet');

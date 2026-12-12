@@ -692,6 +692,37 @@ describe('PATCH /api/admin/project: publicar exige el mínimo', () => {
     expect(supabase.from.mock.results[1].value.update.mock.calls[0][0].published).toBe(true);
   });
 
+  it('empresa con la prueba vencida: 409 y no actualiza', async () => {
+    const supabase = mockSupabase({ results: [{ data: { slug: 'loteo-norte', company_id: 'e1' } }], rpc: [{ data: false }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+    vi.mocked(getProjectBySlug).mockResolvedValue(loteo() as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { published: true }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Tu prueba venció: no se puede publicar. Escribinos para seguir.' });
+    expect(supabase.rpc).toHaveBeenCalledWith('company_is_live', { p_company_id: 'e1' });
+    expect(supabase.from).toHaveBeenCalledTimes(1);
+  });
+
+  it('empresa con la prueba vigente: publica', async () => {
+    const supabase = mockSupabase({ results: [{ data: { slug: 'loteo-norte', company_id: 'e1' } }, { data: { id: 'project-1', published: true }, error: null }], rpc: [{ data: true }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+    vi.mocked(getProjectBySlug).mockResolvedValue(loteo() as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { published: true }));
+    expect(res.status).toBe(200);
+  });
+
+  it('si el trigger rechaza con PRUEBA_VENCIDA: mismo 409, no 500', async () => {
+    const supabase = mockSupabase({ results: [{ data: { slug: 'loteo-norte', company_id: 'e1' } }, { data: null, error: { code: '42501', message: 'PRUEBA_VENCIDA' } }], rpc: [{ data: true }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+    vi.mocked(getProjectBySlug).mockResolvedValue(loteo() as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { published: true }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('Tu prueba venció');
+  });
+
   it('despublicar no valida nada', async () => {
     const supabase = mockSupabase({ results: [{ data: { id: 'project-1', published: false }, error: null }] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);

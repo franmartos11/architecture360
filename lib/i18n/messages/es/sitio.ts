@@ -332,6 +332,7 @@ export const sitio = {
   'sitio.portada.taglinePorDefecto': 'Encontrá tu lugar',
   'sitio.portada.verDisponibilidad': 'Ver disponibilidad',
   'sitio.portada.pie': 'Pie de página',
+  'sitio.portada.hechoConAtrium': 'Hecho con Atrium',
   'sitio.portada.inicio': 'Inicio',
   'sitio.portada.calidades': 'Calidades',
   'sitio.portada.faq': 'FAQ',

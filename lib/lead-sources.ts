@@ -12,6 +12,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   home_contact_form: 'Formulario del sitio',
   form_modal: 'Formulario del sitio',
   manual: 'Carga manual',
+  prueba: 'Prueba de Atrium',
 };
 
 /** Orígenes que son el sitio del proyecto (chat y formularios): los que salen de un visitante. */

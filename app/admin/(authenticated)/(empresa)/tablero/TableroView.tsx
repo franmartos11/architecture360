@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import ScheduleVisitSheet from '@/components/admin/ScheduleVisitSheet';
+import PrimerosPasos from '@/components/admin/PrimerosPasos';
 import { Avatar, Badge, Card, CardHeader, IconButton, PageHeader, ProgressBar, SegmentedTabs, btnPrimary } from '@/components/admin/panel-ui';
 import { openProject as openProjectAndGo } from '@/lib/open-project';
 import { sourceLabel } from '@/lib/lead-sources';
@@ -178,6 +179,7 @@ export default function TableroView({ initialData, initialError = null, rendered
   return (
     <div className="min-h-[calc(100vh-var(--app-bar-h))] bg-[#F5F3EE]">
       <main className="max-w-[1240px] mx-auto px-4 py-6 sm:px-6 sm:py-8 flex flex-col gap-5">
+        <PrimerosPasos datos={initialData?.primerosPasos} />
         <PageHeader
           size="screen"
           hideTitle

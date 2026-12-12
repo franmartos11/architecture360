@@ -7,15 +7,22 @@ import { serverError } from '@/lib/api-errors';
 import { escapeHtml } from '@/lib/sanitize';
 import { sendEmail } from '@/lib/email';
 import { siteUrl } from '@/lib/site-url';
+import { convertTrialToClient, sendApprovalEmail } from '@/lib/company/convert-trial';
 
-const bodySchema = z.object({ action: z.enum(['approve', 'dismiss']) });
+// maxProjects solo cuenta al aprobar un pedido de pasar a cliente (por defecto 1).
+const bodySchema = z.object({
+  action: z.enum(['approve', 'dismiss']),
+  maxProjects: z.number('El cupo tiene que ser un número').int('El cupo tiene que ser un número entero').min(1, 'El cupo tiene que ser al menos 1').optional(),
+});
 
 const notFound = () => NextResponse.json({ error: 'No encontrado' }, { status: 404 });
 
-// El admin global aprueba o descarta un pedido de cupo. El cambio de estado es
+// El admin global aprueba o descarta un pedido de cupo. Aprobar uno de pasar a
+// cliente convierte la prueba en cliente, con el cupo que elija (por defecto 1). El cambio de estado es
 // condicional a `pending`: un doble click no aprueba dos veces ni manda dos mails.
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await requirePlatformAdmin())) return notFound();
+  const platformAdmin = await requirePlatformAdmin();
+  if (!platformAdmin) return notFound();
 
   const { id } = await params;
   if (!uuidSchema.safeParse(id).success) return notFound();
@@ -43,7 +50,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ status });
   }
 
-  const { data: changed, error } = await resolve().select('id, company_id, requested_by, requested_max');
+  const { data: changed, error } = await resolve().select('id, company_id, requested_by, requested_max, tipo');
   if (error) return serverError(error);
   if (!changed || changed.length === 0) return ALREADY();
 
@@ -60,6 +67,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       .eq('status', 'approved');
     if (revertError) console.error('[pedidos-cupo] no se pudo devolver el pedido a pendiente', id, revertError);
   };
+
+  if (requested.tipo === 'pasar_a_cliente') {
+    const result = await convertTrialToClient(admin, companyId, parsed.data.maxProjects ?? 1, platformAdmin.id);
+    if (!result.ok) {
+      await revert();
+      if (result.reason === 'not_trial') return NextResponse.json({ error: 'La empresa ya no está en prueba.' }, { status: 409 });
+      return serverError(result.error);
+    }
+    sendApprovalEmail(result.name, result.requestedBy, { despublicados: result.expired });
+    return NextResponse.json({ status, maxProjects: parsed.data.maxProjects ?? 1 });
+  }
 
   const { data: company, error: companyError } = await admin.from('companies').select('id, name, max_projects').eq('id', companyId).maybeSingle();
   if (companyError) { await revert(); return serverError(companyError); }

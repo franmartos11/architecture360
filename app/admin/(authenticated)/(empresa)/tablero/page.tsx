@@ -28,7 +28,7 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
   let data: TableroData | null = null;
   let error: string | null = null;
   try {
-    data = await loadTablero(access.working.company, { range });
+    data = await loadTablero(access.working.company, { range, primerosPasos: { support: !!access.working.support } });
   } catch (e) {
     console.error('[tablero]', e);
     error = 'No se pudo cargar el tablero.';

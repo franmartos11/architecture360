@@ -1,14 +1,14 @@
 import { companySignals, type CompanySignal } from './platform-overview';
 
-export type Estado = 'activas' | 'pendientes' | 'bloqueadas';
-export const ESTADOS: Estado[] = ['activas', 'pendientes', 'bloqueadas'];
+export type Estado = 'activas' | 'pendientes' | 'bloqueadas' | 'prueba';
+export const ESTADOS: Estado[] = ['activas', 'pendientes', 'bloqueadas', 'prueba'];
 const SENALES: CompanySignal[] = ['inactive', 'quiet', 'full', 'uncontacted'];
 
 export const parseEstado = (v: string | null | undefined): Estado | null => (ESTADOS as string[]).includes(v ?? '') ? (v as Estado) : null;
 export const parseSenal = (v: string | null | undefined): CompanySignal | null => (SENALES as string[]).includes(v ?? '') ? (v as CompanySignal) : null;
 
 export function companyEstado(status: string): Estado {
-  return status === 'pending' ? 'pendientes' : status === 'blocked' ? 'bloqueadas' : 'activas';
+  return status === 'pending' ? 'pendientes' : status === 'blocked' ? 'bloqueadas' : status === 'trial' ? 'prueba' : 'activas';
 }
 
 export interface CompanyListRow {
@@ -19,7 +19,7 @@ export interface CompanyListRow {
 }
 
 export function countByEstado(rows: { status: string }[]): Record<Estado, number> {
-  const out: Record<Estado, number> = { activas: 0, pendientes: 0, bloqueadas: 0 };
+  const out: Record<Estado, number> = { activas: 0, pendientes: 0, bloqueadas: 0, prueba: 0 };
   for (const r of rows) out[companyEstado(r.status)]++;
   return out;
 }

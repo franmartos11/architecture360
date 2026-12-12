@@ -2,7 +2,7 @@
 // Lo usa proxy.ts; es una función pura para poder probarla sin Supabase.
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
 
-export type AccessState = 'approved' | 'pending' | 'blocked' | 'none';
+export type AccessState = 'approved' | 'pending' | 'blocked' | 'none' | 'trial' | 'trial_expired';
 
 export type AccessGateDecision =
   | { kind: 'pass' }
@@ -37,7 +37,7 @@ export function accessGateDecision(args: {
     return isPlatformAdminEmail(email) ? { kind: 'pass' } : { kind: 'not-found' };
   }
   if (ALWAYS_OPEN.some((b) => matches(pathname, b))) return { kind: 'pass' };
-  if (state === 'approved') return { kind: 'pass' };
+  if (state === 'approved' || state === 'trial' || state === 'trial_expired') return { kind: 'pass' };
   return pathname.startsWith('/api/admin') ? { kind: 'forbidden' } : { kind: 'redirect', to: '/admin/acceso' };
 }
 

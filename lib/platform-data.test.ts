@@ -68,6 +68,35 @@ describe('platform-data', () => {
     expect(isMissingColumn({ message: 'otra cosa' })).toBe(false);
   });
 
+  it('posible repetida por ubicación: compara el pin (lat/lng), no la etiqueta de ciudad', async () => {
+    vi.mocked(emailsOfUsers).mockReset().mockResolvedValue(new Map());
+    const empresa = (id: string, name: string) => ({ id, name, status: 'trial', max_projects: 1, requested_by: null, request_note: null, approved_at: null, created_at: '2026-12-01', trial_ends_at: '2027-01-01', verified_phone: null });
+    const admin = mockSupabase({
+      results: [
+        { data: [empresa('a', 'Alfa'), empresa('b', 'Beta'), empresa('c', 'Ceta')] },
+        {
+          data: [
+            // a y b: mismo pin; c: misma ciudad pero a cuadras; d (de c): sin coordenadas.
+            { id: 'p1', name: 'Uno', slug: 'uno', published: true, company_id: 'a', latitude: -34.96281, longitude: -54.94981 },
+            { id: 'p2', name: 'Dos', slug: 'dos', published: true, company_id: 'b', latitude: '-34.96282', longitude: '-54.94982' },
+            { id: 'p3', name: 'Tres', slug: 'tres', published: true, company_id: 'c', latitude: -34.9581, longitude: -54.9372 },
+            { id: 'p4', name: 'Cuatro', slug: 'cuatro', published: true, company_id: 'c', latitude: null, longitude: null },
+          ],
+        },
+        { data: [] }, { data: [] }, { data: [] }, // leads, sin contactar, visitas
+        { data: [] }, { data: [] }, { data: [] }, // members, invitaciones, pedidos de cupo
+        { data: [] }, // notas
+      ],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    const { companies } = await loadPlatformEmpresas();
+    const by = new Map(companies.map((c) => [c.id, c.posibleRepetida]));
+    expect(by.get('a')).toEqual([{ motivo: 'direccion', otraId: 'b', otraName: 'Beta' }]);
+    expect(by.get('b')).toEqual([{ motivo: 'direccion', otraId: 'a', otraName: 'Alfa' }]);
+    expect(by.get('c')).toEqual([]);
+    expect(admin.from.mock.results[1].value.select).toHaveBeenCalledWith('id, name, slug, published, company_id, latitude, longitude');
+  });
+
   describe('idas en serie a la base (Resumen de Plataforma)', () => {
     it('empresas: 2 (las empresas, y después todo lo demás junto)', async () => {
       const t = tripCounter();

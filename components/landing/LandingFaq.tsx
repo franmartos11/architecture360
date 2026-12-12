@@ -30,6 +30,10 @@ const FAQS = [
     a: 'Sí. El proyecto se puede publicar como "Solo para mostrar", sin precios, disponibilidad ni formulario. Cuando salgas a vender lo pasás a "Para vender" y no se pierde nada.',
   },
   {
+    q: '¿Cómo funciona la prueba gratis?',
+    a: 'Creás tu cuenta y verificás tu WhatsApp. Tenés 30 días para probar Atrium con 1 proyecto, sin tarjeta. Al terminar la prueba el sitio queda fuera de línea y todo lo que cargaste queda guardado. Para seguir, hablás con nosotros.',
+  },
+  {
     q: '¿Cuántos proyectos puedo tener?',
     a: 'Cada empresa tiene un cupo de proyectos. Si necesitás más, lo pedís desde el panel.',
   },

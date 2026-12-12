@@ -48,13 +48,26 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     console.error('[domains] no se pudo listar', error);
     return NextResponse.json({ error: 'No se pudieron cargar los dominios.' }, { status: 500 });
   }
-  return NextResponse.json({ domains: data ?? [], automatic: vercelDomainsConfigured() });
+  // La pantalla ofrece el alta solo a clientes: una prueba ve "disponible al pasar a cliente".
+  const { data: prueba } = await access.supabase.rpc('public_project_trial', { p_project_id: id });
+  return NextResponse.json({ domains: data ?? [], automatic: vercelDomainsConfigured(), trial: prueba === true });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const access = await requireProjectAccess(id, { minRole: 'dueño' });
   if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+
+  // El dominio propio es de clientes: una prueba (vigente o vencida) no lo da de alta.
+  // Si no se puede saber, no se da de alta (falla cerrado).
+  const { data: enPrueba, error: errPrueba } = await access.supabase.rpc('public_project_trial', { p_project_id: id });
+  if (errPrueba) {
+    console.error('[domains] no se pudo verificar si la empresa está en prueba', id, errPrueba);
+    return NextResponse.json({ error: 'No pudimos verificar tu cuenta. Probá de nuevo.' }, { status: 503 });
+  }
+  if (enPrueba === true) {
+    return NextResponse.json({ error: 'El dominio propio está disponible al pasar a cliente.' }, { status: 403 });
+  }
 
   const limited = await rateLimitOrRespond(
     { key: `domains:user:${access.user.id}`, windowSeconds: 3600, max: 20 },

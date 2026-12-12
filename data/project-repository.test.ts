@@ -23,7 +23,7 @@ import { huella } from '@/lib/i18n/contenido/campos';
 import { getSiteProject, getPublicProjectBySlug, ProjectLoadError } from './project-repository';
 
 /** Cliente falso: cada tabla devuelve sus filas, sin importar la cadena de filtros. */
-function clienteFalso(tablas: Record<string, unknown>, falla?: string) {
+function clienteFalso(tablas: Record<string, unknown>, falla?: string, opciones: { trial?: { data: unknown; error: unknown } } = {}) {
   const consultadas: string[] = [];
   const chain = (data: unknown, error: unknown = null): unknown => {
     const p: unknown = new Proxy(() => {}, {
@@ -38,7 +38,7 @@ function clienteFalso(tablas: Record<string, unknown>, falla?: string) {
   return {
     consultadas,
     from: (t: string) => { consultadas.push(t); return chain(t in tablas ? tablas[t] : [], t === falla ? { message: 'timeout' } : null); },
-    rpc: () => Promise.resolve({ data: null, error: null }),
+    rpc: (fn?: string) => Promise.resolve(fn === 'public_project_trial' && opciones.trial !== undefined ? opciones.trial : { data: null, error: null }),
   };
 }
 
@@ -117,6 +117,18 @@ describe('getPublicProjectBySlug: botón de consulta', () => {
     const p = await getPublicProjectBySlug('contacto-manual');
     expect(p?.contacto).toEqual({ modo: 'whatsapp', whatsapp: '5491122334455' });
     expect(p?.whatsappNumber).toBeUndefined(); // el número del bot no se pisa con el manual
+  });
+});
+
+describe('getPublicProjectBySlug: isTrial', () => {
+  it.each([
+    ['empresa en prueba', { data: true, error: null }, true],
+    ['empresa aprobada', { data: false, error: null }, false],
+    ['la RPC falla', { data: null, error: { message: 'caído' } }, false],
+  ])('%s → isTrial %s', async (_n, trial, esperado) => {
+    vi.mocked(createPublicClient).mockReturnValue(clienteFalso({ projects: { ...fila(['es']), slug: `trial-${esperado}-${trial.error ? 'err' : 'ok'}` } }, undefined, { trial }) as never);
+    const p = await getPublicProjectBySlug(`trial-${esperado}-${trial.error ? 'err' : 'ok'}`);
+    expect(p?.isTrial).toBe(esperado);
   });
 });
 

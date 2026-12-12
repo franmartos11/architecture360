@@ -101,12 +101,13 @@ export function usePlatformActions(reload: () => void) {
     }
   };
 
-  const resolveQuotaRequest = (requestId: string, action: 'approve' | 'dismiss') =>
+  // maxProjects solo cuenta al aprobar un pedido de pasar a cliente (el cupo con el que queda).
+  const resolveQuotaRequest = (requestId: string, action: 'approve' | 'dismiss', maxProjects?: number) =>
     send(
       `/api/admin/plataforma/pedidos-cupo/${requestId}`,
       'PATCH',
-      { action },
-      action === 'approve' ? 'Pedido aprobado: ya tienen el cupo nuevo.' : 'Pedido descartado.',
+      maxProjects === undefined ? { action } : { action, maxProjects },
+      action === 'approve' ? (maxProjects === undefined ? 'Pedido aprobado: ya tienen el cupo nuevo.' : 'Pedido aprobado: la empresa pasó a cliente.') : 'Pedido descartado.',
       'No se pudo resolver el pedido.',
       // Otro click u otra pestaña ya lo resolvió: se recarga para ver cómo quedó.
       (data) => {

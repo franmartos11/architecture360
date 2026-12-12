@@ -10,7 +10,7 @@ import { Avatar, Badge, Card, CardHeader, btnPrimary, btnSecondary, fieldClass }
 import Popover, { MenuItem } from '@/components/ui/Popover';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import type { CompanyRow, Person, ProjectRow } from '../_lib/types';
-import { SIGNAL_TONE, STATUS_TEXT, STATUS_TONE, daysLabel, fmtDate, fmtUsd, plural, roleLabel, signalLabel } from '../_lib/format';
+import { SIGNAL_TONE, STATUS_TEXT, STATUS_TONE, daysLabel, fmtDate, fmtUsd, motivosText, plural, roleLabel, signalLabel, trialLabel } from '../_lib/format';
 import { useEmpresas } from './EmpresasContext';
 
 const BASE = '/admin/plataforma/empresas';
@@ -79,6 +79,8 @@ function Detail({ c, leads30, signals, uncontacted, members, ai, days, supportHe
   const toast = useToast();
   const confirm = useConfirm();
   const pending = c.status === 'pending';
+  const trial = c.status === 'trial';
+  const [convertQuota, setConvertQuota] = useState(1);
   const link = contactLink(c.adminNotes, c.requestedBy?.email ?? null);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -249,6 +251,40 @@ function Detail({ c, leads30, signals, uncontacted, members, ai, days, supportHe
         </div>
       </Card>
 
+      {trial && (
+        <Card>
+          <CardHeader title="Prueba" />
+          <p className="m-0 text-sm text-gray-900">
+            <strong className="font-semibold">{trialLabel(c.trialEndsAt, now)}</strong>
+            {c.trialEndsAt && <span className="text-gray-600"> · vence el {fmtDate(c.trialEndsAt)}</span>}
+            {c.verifiedPhone && <span className="text-gray-600"> · WhatsApp verificado {c.verifiedPhone}</span>}
+          </p>
+          {c.posibleRepetida.length > 0 && (
+            <p className="m-0 text-sm text-amber-900 rounded-[10px] bg-amber-50 p-3">
+              <strong className="font-semibold">Posible repetida</strong> · {motivosText(c.posibleRepetida)} con{' '}
+              {c.posibleRepetida.map((r, i) => (
+                <span key={`${r.motivo}-${r.otraId}`}>
+                  {i > 0 && ', '}
+                  <a href={`${BASE}/${r.otraId}`} className="font-medium underline underline-offset-2">{r.otraName}</a>
+                </span>
+              ))}
+            </p>
+          )}
+          <div className="flex gap-2 flex-wrap items-center">
+            {([7, 15, 30] as const).map((d) => (
+              <button key={d} type="button" disabled={busy} onClick={() => patch(c.id, { action: 'extendTrial', days: d }, `Prueba extendida ${d} días.`)} className={btn}>Extender +{d}</button>
+            ))}
+          </div>
+          <div className="flex gap-2 flex-wrap items-center">
+            <label className="flex items-center gap-2 text-sm text-gray-900">
+              Cupo
+              <input type="number" min={1} step={1} inputMode="numeric" value={convertQuota} onChange={(e) => setConvertQuota(Math.max(1, Math.floor(Number(e.target.value)) || 1))} className={`${fieldClass} !w-20`} />
+            </label>
+            <button type="button" disabled={busy} onClick={() => patch(c.id, { action: 'convert', maxProjects: convertQuota }, 'Empresa pasada a cliente.')} className={btnMain}>Pasar a cliente</button>
+          </div>
+        </Card>
+      )}
+
       <Card>
         <CardHeader title="Cupo de proyectos" />
         <div className="flex items-center gap-3 flex-wrap">
@@ -267,12 +303,12 @@ function Detail({ c, leads30, signals, uncontacted, members, ai, days, supportHe
         {c.quotaRequest && (
           <div className="flex flex-col gap-2 rounded-[10px] bg-amber-50 p-3">
             <p className="m-0 text-sm text-gray-900">
-              <strong className="font-semibold">Pide {plural(c.quotaRequest.requestedMax, 'proyecto', 'proyectos')}</strong>
+              <strong className="font-semibold">{c.quotaRequest.tipo === 'pasar_a_cliente' ? 'Quiere pasar a cliente' : `Pide ${plural(c.quotaRequest.requestedMax, 'proyecto', 'proyectos')}`}</strong>
               {c.quotaRequest.note && <> · «{c.quotaRequest.note}»</>}
               <span className="text-gray-600"> · {fmtDate(c.quotaRequest.createdAt)}</span>
             </p>
             <div className="flex gap-2 flex-wrap">
-              <button type="button" disabled={busy} onClick={() => { setQuotaDraft(null); void resolveQuotaRequest(c.quotaRequest!.id, 'approve'); }} className={btnMain}>Aprobar</button>
+              <button type="button" disabled={busy} onClick={() => { const pasar = c.quotaRequest!.tipo === 'pasar_a_cliente'; setQuotaDraft(null); void resolveQuotaRequest(c.quotaRequest!.id, 'approve', pasar ? Math.max(1, quota) : undefined); }} className={btnMain}>{c.quotaRequest.tipo === 'pasar_a_cliente' ? `Pasar a cliente con cupo ${Math.max(1, quota)}` : 'Aprobar'}</button>
               <button type="button" disabled={busy} onClick={() => resolveQuotaRequest(c.quotaRequest!.id, 'dismiss')} className={btn}>Descartar</button>
             </div>
           </div>

@@ -4,11 +4,12 @@
 // Spec: docs/superpowers/specs/2026-12-09-plataforma-resumen-proyectos-design.md
 
 import { waLink } from '@/lib/company-dashboard';
+import { TRIAL_WARN_DAYS } from '@/lib/trial';
 
 export const OVERVIEW_DAYS = 30;
 
 export interface PlatformOverviewInput {
-  companies: { id: string; name: string; status: string; maxProjects: number }[];
+  companies: { id: string; name: string; status: string; maxProjects: number; trialEndsAt?: string | null }[];
   projects: { id: string; name: string; slug: string; published: boolean; companyId: string }[];
   /** Consultas de los últimos OVERVIEW_DAYS días. */
   leads: { project_id: string }[];
@@ -36,6 +37,10 @@ export interface PlatformSummary {
     leads: number;
     uncontacted: number;
     upcomingVisits: number;
+    /** Pruebas no vencidas. */
+    pruebasActivas: number;
+    /** Pruebas no vencidas que vencen dentro de TRIAL_WARN_DAYS días. */
+    vencenEstaSemana: number;
   };
   atLimit: { id: string; name: string; projectCount: number; maxProjects: number }[];
   quiet: { id: string; name: string; projectCount: number }[];
@@ -56,7 +61,7 @@ function countByProject(rows: { project_id: string }[], known: Set<string>): Map
 
 const sum = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 
-export function buildPlatformOverview(input: PlatformOverviewInput): PlatformOverview {
+export function buildPlatformOverview(input: PlatformOverviewInput, now: Date = new Date()): PlatformOverview {
   const known = new Set(input.projects.map((p) => p.id));
   const leads = countByProject(input.leads, known);
   const uncontacted = countByProject(input.uncontacted, known);
@@ -82,7 +87,17 @@ export function buildPlatformOverview(input: PlatformOverviewInput): PlatformOve
   const statusCount = { approved: 0, pending: 0, blocked: 0 };
   const atLimit: PlatformSummary['atLimit'] = [];
   const quiet: PlatformSummary['quiet'] = [];
+  let pruebasActivas = 0;
+  let vencenEstaSemana = 0;
+  const weekMs = TRIAL_WARN_DAYS * 86_400_000;
   for (const c of input.companies) {
+    if (c.status === 'trial' && c.trialEndsAt) {
+      const left = Date.parse(c.trialEndsAt) - now.getTime();
+      if (left > 0) {
+        pruebasActivas++;
+        if (left <= weekMs) vencenEstaSemana++;
+      }
+    }
     if (c.status === 'approved' || c.status === 'pending' || c.status === 'blocked') statusCount[c.status]++;
     if (c.status !== 'approved') continue;
     const rows = projectsByCompany[c.id] ?? [];
@@ -98,6 +113,8 @@ export function buildPlatformOverview(input: PlatformOverviewInput): PlatformOve
       leads: sum(leads),
       uncontacted: sum(uncontacted),
       upcomingVisits: sum(upcoming),
+      pruebasActivas,
+      vencenEstaSemana,
     },
     atLimit,
     quiet,

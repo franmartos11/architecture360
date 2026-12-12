@@ -7,10 +7,10 @@ import { Badge, Card, screenLeadClass, btnPrimary, btnSecondary, fieldClass } fr
 import SegmentedTabs from '@/components/admin/SegmentedTabs';
 import { usePlatformData, useLastSignIns, type PlatformInitial } from '../_lib/use-platform-data';
 import { usePlatformActions } from '../_lib/use-platform-actions';
-import { SIGNAL_TONE, daysLabel, fmtTime, signalLabel } from '../_lib/format';
+import { SIGNAL_TONE, daysLabel, fmtTime, motivosText, signalLabel, trialLabel } from '../_lib/format';
 import { EmpresasProvider } from './EmpresasContext';
 
-const DOT: Record<string, string> = { approved: 'bg-brand-700', pending: 'bg-amber-600', blocked: 'bg-red-600' };
+const DOT: Record<string, string> = { approved: 'bg-brand-700', pending: 'bg-amber-600', blocked: 'bg-red-600', trial: 'bg-sky-600' };
 const BASE = '/admin/plataforma/empresas';
 
 // Lista (izquierda) y detalle (children, derecha). Debajo de lg se ve uno u otro según haya empresa abierta.
@@ -33,6 +33,7 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newQuota, setNewQuota] = useState('1');
+  const [newTrial, setNewTrial] = useState(false);
 
   const counts = useMemo(() => countByEstado(rows), [rows]);
   const openRow = rows.find((r) => r.id === openId);
@@ -59,11 +60,12 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
   const createCompany = async () => {
     const quota = Number(newQuota);
     if (!newName.trim() || newQuota.trim() === '' || !Number.isInteger(quota) || quota < 0) return;
-    const created = await send('/api/admin/plataforma/empresas', 'POST', { name: newName, maxProjects: quota }, 'Empresa creada. Ahora sumale gente.', 'No se pudo crear la empresa.');
+    const created = await send('/api/admin/plataforma/empresas', 'POST', { name: newName, maxProjects: quota, ...(newTrial ? { trial: true } : {}) }, 'Empresa creada. Ahora sumale gente.', 'No se pudo crear la empresa.');
     if (created) {
       setCreating(false);
       setNewName('');
       setNewQuota('1');
+      setNewTrial(false);
       const id = created.id;
       if (typeof id === 'string') router.push(`${BASE}/${id}`);
     }
@@ -102,7 +104,7 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
           <Card>
             <form aria-label="Nueva empresa" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void createCompany(); }}>
               <h2 className="m-0 text-lg font-semibold text-gray-900">Nueva empresa</h2>
-              <p className="m-0 text-sm text-gray-600">Queda aprobada al instante. Después le sumás la gente por mail.</p>
+              <p className="m-0 text-sm text-gray-600">{newTrial ? 'Queda en prueba 30 días con un proyecto.' : 'Queda aprobada al instante.'} Después le sumás la gente por mail.</p>
               <div className="flex gap-3 flex-wrap items-end">
                 <label className="flex flex-col gap-1 text-sm text-gray-900 flex-1 min-w-[220px]">
                   Nombre
@@ -110,7 +112,11 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
                 </label>
                 <label className="flex flex-col gap-1 text-sm text-gray-900">
                   Cupo de proyectos
-                  <input type="number" min={0} step={1} inputMode="numeric" value={newQuota} onChange={(e) => setNewQuota(e.target.value)} required className={`${fieldClass} sm:w-32`} />
+                  <input type="number" min={0} step={1} inputMode="numeric" value={newQuota} onChange={(e) => setNewQuota(e.target.value)} required disabled={newTrial} className={`${fieldClass} sm:w-32`} />
+                </label>
+                <label className="flex items-center gap-2 text-sm text-gray-900 min-h-[44px]">
+                  <input type="checkbox" checked={newTrial} onChange={(e) => setNewTrial(e.target.checked)} />
+                  En prueba
                 </label>
                 <button type="submit" disabled={busy || !newName.trim()} className={btnPrimary}>Crear</button>
                 <button type="button" onClick={() => setCreating(false)} className={btnSecondary}>Cancelar</button>
@@ -131,6 +137,7 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
                     options={[
                       { value: 'activas', label: `Activas ${counts.activas}` },
                       { value: 'pendientes', label: `Pendientes ${counts.pendientes}` },
+                      { value: 'prueba', label: `En prueba ${counts.prueba}` },
                       { value: 'bloqueadas', label: `Bloqueadas ${counts.bloqueadas}` },
                     ]}
                   />
@@ -152,7 +159,8 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
                   <ul className="m-0 p-0 list-none flex flex-col">
                     {visible.map((r) => {
                       const current = r.id === openId;
-                      const seen = r.days === null ? (daysSinceLogin ? 'nunca ingresó' : null) : r.days >= 30 ? `${r.days} d sin entrar` : daysLabel(r.days);
+                      const trial = r.status === 'trial';
+                      const seen = trial ? null : r.days === null ? (daysSinceLogin ? 'nunca ingresó' : null) : r.days >= 30 ? `${r.days} d sin entrar` : daysLabel(r.days);
                       return (
                         <li key={r.id} className="border-t border-gray-100 first:border-t-0">
                           <a
@@ -167,6 +175,14 @@ export default function EmpresasShell({ children, initial, renderedAt }: { child
                               <span className="text-xs text-gray-600 truncate">
                                 {r.company.projectCount} / {r.company.maxProjects} proyectos{seen ? ` · ${seen}` : ''}
                               </span>
+                              {trial && (
+                                <span className="text-xs text-gray-600 truncate">
+                                  {trialLabel(r.company.trialEndsAt, data.now)}{r.company.verifiedPhone ? ` · ${r.company.verifiedPhone}` : ''}
+                                </span>
+                              )}
+                              {trial && r.company.posibleRepetida.length > 0 && (
+                                <span className="text-xs font-medium text-amber-800 truncate">Posible repetida · {motivosText(r.company.posibleRepetida)}</span>
+                              )}
                             </span>
                           </a>
                         </li>

@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getSessionUser, type SessionUser } from '@/lib/supabase/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isCompanyRole, quotaReachedMessage, type CompanyRole, type CompanyStatus } from '@/lib/company-roles';
+import { companyCanEdit } from '@/lib/trial';
 import { isPlatformAdminEmail } from '@/lib/platform-admin';
 
 export interface MyCompany {
@@ -13,6 +14,7 @@ export interface MyCompany {
   status: CompanyStatus;
   maxProjects: number;
   role: CompanyRole;
+  trialEndsAt: string | null;
 }
 
 interface CompanyRow {
@@ -20,6 +22,7 @@ interface CompanyRow {
   name: string;
   status: CompanyStatus;
   max_projects: number;
+  trial_ends_at: string | null;
 }
 
 // Empresa de la sesión actual. Una sola consulta con el cliente de sesión:
@@ -32,7 +35,7 @@ export const getMyCompany = cache(async (): Promise<{ user: SessionUser; company
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('company_members')
-    .select('role, company:companies(id, name, status, max_projects)')
+    .select('role, company:companies(id, name, status, max_projects, trial_ends_at)')
     .eq('user_id', user.id)
     .maybeSingle();
   if (error) console.error('[getMyCompany] no se pudo leer la empresa:', error);
@@ -50,6 +53,7 @@ export const getMyCompany = cache(async (): Promise<{ user: SessionUser; company
       status: company.status,
       maxProjects: company.max_projects,
       role: row.role,
+      trialEndsAt: company.trial_ends_at ?? null,
     },
   };
 });
@@ -58,7 +62,7 @@ export const getMyCompany = cache(async (): Promise<{ user: SessionUser; company
 export async function requireCompanyAdmin(): Promise<{ user: SessionUser; company: MyCompany } | null> {
   const mine = await getMyCompany();
   if (!mine?.company) return null;
-  if (mine.company.status !== 'approved' || mine.company.role !== 'administrador') return null;
+  if (!companyCanEdit(mine.company.status) || mine.company.role !== 'administrador') return null;
   return { user: mine.user, company: mine.company };
 }
 
@@ -79,10 +83,11 @@ export interface SupportSession {
   companyName: string;
   companyStatus: CompanyStatus;
   maxProjects: number;
+  trialEndsAt: string | null;
   expiresAt: string;
 }
 
-type CompanyEmbed = { name: string; status: CompanyStatus; max_projects: number };
+type CompanyEmbed = { name: string; status: CompanyStatus; max_projects: number; trial_ends_at?: string | null };
 
 // Sesión de soporte abierta y sin vencer del admin global, o null. Cualquier
 // error (p. ej. la tabla todavía no existe en la base) cuenta como "sin
@@ -92,7 +97,7 @@ const supportSessionFor = cache(async (userId: string, email: string | undefined
   if (!isPlatformAdminEmail(email)) return null;
   const { data, error } = await createAdminClient()
     .from('platform_support_sessions')
-    .select('id, company_id, expires_at, company:companies(name, status, max_projects)')
+    .select('id, company_id, expires_at, company:companies(name, status, max_projects, trial_ends_at)')
     .eq('user_id', userId)
     .is('ended_at', null)
     .gt('expires_at', new Date().toISOString())
@@ -112,6 +117,7 @@ const supportSessionFor = cache(async (userId: string, email: string | undefined
     companyName: company.name,
     companyStatus: company.status,
     maxProjects: company.max_projects,
+    trialEndsAt: company.trial_ends_at ?? null,
     expiresAt: row.expires_at,
   };
 });
@@ -138,6 +144,7 @@ export const getWorkingCompany = cache(async (): Promise<{ user: SessionUser; co
       status: support.companyStatus,
       maxProjects: support.maxProjects,
       role: 'administrador',
+      trialEndsAt: support.trialEndsAt,
     },
     support,
   };
@@ -152,7 +159,7 @@ export async function requireSalesCompany(): Promise<
   const mine = await getWorkingCompany();
   if (!mine) return { response: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) };
   const company = mine.company;
-  if (!company || (company.status !== 'approved' && !mine.support) || (company.role !== 'administrador' && company.role !== 'gestor')) {
+  if (!company || (!companyCanEdit(company.status) && !mine.support) || (company.role !== 'administrador' && company.role !== 'gestor')) {
     return { response: NextResponse.json({ error: 'Esto es para administradores y gestores de la empresa.' }, { status: 403 }) };
   }
   return { working: { user: mine.user, company, support: mine.support } };
@@ -204,6 +211,9 @@ export function mapQuotaError(error: { message?: string } | null, maxProjects?: 
   }
   if (message.includes('EMPRESA_NO_APROBADA')) {
     return NextResponse.json({ error: 'Tu empresa todavía no está aprobada.' }, { status: 403 });
+  }
+  if (message.includes('PRUEBA_VENCIDA')) {
+    return NextResponse.json({ error: 'Tu prueba venció. Escribinos para seguir.' }, { status: 403 });
   }
   return null;
 }

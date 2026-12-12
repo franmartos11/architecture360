@@ -8,6 +8,7 @@ import { HORAS_MODO_HUMANO, normalizarTelefono } from '../reglas';
 import type { Agrupador } from './agrupador';
 import type { MensajeEntrante } from './mensaje';
 import type { EnSerie } from './serie';
+import { extraerCodigoPrueba } from './verificacion';
 
 const MS_HORA = 60 * 60 * 1000;
 
@@ -30,6 +31,11 @@ export type DepsRecepcion = {
    * consulta al crear la conversación (spec §6, teléfono en uso).
    */
   historialPrevio?(wid: string, antesDe: Date): Promise<boolean>;
+  /**
+   * Solo el bot de Atrium que verifica pruebas (wa_bots.verifica_pruebas): recibe
+   * el mensaje de texto entrante que trae un código. 'atendido' = no lo ve la IA.
+   */
+  verificarPrueba?(m: MensajeEntrante, convId: string): Promise<'atendido' | 'seguir'>;
   ahora(): Date;
   /** Serializa las escrituras de una misma conversación. Sin esto, corre directo. */
   enSerie?: EnSerie;
@@ -124,6 +130,9 @@ export async function procesarMensaje(deps: DepsRecepcion, m: MensajeEntrante): 
         new Date(deps.ahora().getTime() + HORAS_MODO_HUMANO * MS_HORA),
       );
       return;
+    }
+    if (deps.verificarPrueba && m.tipo === 'texto' && extraerCodigoPrueba(m.cuerpo)) {
+      if ((await deps.verificarPrueba(m, conv.id)) === 'atendido') return;
     }
     deps.agrupador.avisar(conv.id);
   });

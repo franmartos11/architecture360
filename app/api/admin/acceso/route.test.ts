@@ -38,6 +38,7 @@ describe('GET /api/admin/acceso', () => {
       results: [
         { data: [{ id: 'i1', company_id: 'c1', role: 'gestor' }], error: null }, // company_invitations (sesión)
         { data: [{ id: 'c1', name: 'Constructora Sur' }], error: null }, // companies (service role)
+        { data: null, error: null }, // trial_codes (service role)
       ],
     });
     const { session, admin } = splitClients(shared);
@@ -50,6 +51,7 @@ describe('GET /api/admin/acceso', () => {
       state: 'none',
       company: null,
       invitations: [{ id: 'i1', companyName: 'Constructora Sur', role: 'gestor' }],
+      trial: null,
     });
     const invChain = shared.from.mock.results[0].value;
     expect(invChain.eq).toHaveBeenCalledWith('email', 'juan@gmail.com');
@@ -69,7 +71,7 @@ describe('GET /api/admin/acceso', () => {
     );
     vi.mocked(createClient).mockResolvedValue(session as never);
     vi.mocked(createAdminClient).mockReturnValue(admin as never);
-    expect(await (await call()).json()).toEqual({ state: 'pending', company: { name: 'Mi Empresa' }, invitations: [] });
+    expect(await (await call()).json()).toEqual({ state: 'pending', company: { name: 'Mi Empresa' }, invitations: [], trial: null });
   });
 
   it('estado desconocido devuelto por la RPC: 500 (no "none")', async () => {
@@ -84,12 +86,50 @@ describe('GET /api/admin/acceso', () => {
 
   it('mail sin confirmar: no devuelve invitaciones ni las busca', async () => {
     vi.mocked(getRequestUser).mockResolvedValue({ id: 'u1', email: 'juan@gmail.com', email_confirmed_at: null } as never);
-    const { session, admin } = splitClients(mockSupabase({ rpc: [{ data: { state: 'none', company_id: null, role: null } }] }));
+    const { session, admin } = splitClients(
+      mockSupabase({ rpc: [{ data: { state: 'none', company_id: null, role: null } }], results: [{ data: null, error: null }] })
+    );
     vi.mocked(createClient).mockResolvedValue(session as never);
     vi.mocked(createAdminClient).mockReturnValue(admin as never);
     const res = await call();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ state: 'none', company: null, invitations: [] });
+    expect(await res.json()).toEqual({ state: 'none', company: null, invitations: [], trial: null });
     expect(session.from).not.toHaveBeenCalledWith('company_invitations');
+  });
+
+  const soon = () => new Date(Date.now() + 10 * 60_000).toISOString();
+  const noneWith = (results: { data: unknown; error?: unknown }[]) => {
+    const { session, admin } = splitClients(
+      mockSupabase({ rpc: [{ data: { state: 'none', company_id: null, role: null } }], results: [{ data: [], error: null }, ...results] })
+    );
+    vi.mocked(createClient).mockResolvedValue(session as never);
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    return admin;
+  };
+
+  it('con un código usado con resultado: devuelve trial.result', async () => {
+    const expires_at = soon();
+    const admin = noneWith([
+      { data: { code: '123456', expires_at, used_at: '2026-12-12T10:00:00Z', result: 'numero_usado' } },
+      { data: { numero: '549111' } },
+    ]);
+    const json = await (await call()).json();
+    expect(json.trial).toEqual({
+      code: '123456',
+      expiresAt: expires_at,
+      waLink: 'https://wa.me/549111?text=Mi%20c%C3%B3digo%20de%20Atrium%20es%20123456',
+      result: 'numero_usado',
+    });
+    expect(admin.from).toHaveBeenCalledWith('trial_codes');
+  });
+
+  it('con un código vigente sin usar: result null', async () => {
+    noneWith([{ data: { code: '123456', expires_at: soon(), used_at: null, result: null } }, { data: { numero: '549111' } }]);
+    expect((await (await call()).json()).trial.result).toBeNull();
+  });
+
+  it('código vencido sin usar: trial null', async () => {
+    noneWith([{ data: { code: '123456', expires_at: '2020-01-01T00:00:00Z', used_at: null, result: null } }]);
+    expect((await (await call()).json()).trial).toBeNull();
   });
 });

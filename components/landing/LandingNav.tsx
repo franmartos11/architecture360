@@ -40,7 +40,7 @@ export default function LandingNav() {
               Ingresar
             </Link>
             <Link href="/admin/signup" className="px-4 py-2 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors">
-              Pedir acceso
+              Probar gratis
             </Link>
           </div>
 
@@ -75,7 +75,7 @@ export default function LandingNav() {
               Ingresar
             </Link>
             <Link href="/admin/signup" className="flex-1 text-center text-sm font-medium bg-brand-700 text-white rounded-lg py-2.5">
-              Pedir acceso
+              Probar gratis
             </Link>
           </div>
         </div>

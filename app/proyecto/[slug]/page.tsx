@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import type { Project } from '@/types';
 import ProjectHero from '@/components/project-landing/ProjectHero';
 import { Container } from '@/components/project-landing/ui';
+import HechoConAtrium from '@/components/project-landing/HechoConAtrium';
 import { getSiteProjectBySlug } from '@/data/project-repository';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { resolveSectionOrder } from '@/lib/project-sections';
@@ -159,6 +160,7 @@ export default async function ProjectLandingPage({ params }: PageProps) {
             {sectionOrder.includes('calculator') && <a href="#cotizador" className={FOOTER_LINK}>{t('sitio.portada.cotizador')}</a>}
             {typeConfig.showLeads && sectionOrder.includes('contact') && <a href="#contacto" className={FOOTER_LINK}>{t('sitio.contacto.contacto')}</a>}
           </nav>
+          <HechoConAtrium isTrial={project.isTrial} label={t('sitio.portada.hechoConAtrium')} />
         </Container>
       </footer>
     </div>

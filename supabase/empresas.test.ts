@@ -129,7 +129,8 @@ describe('schema.sql: empresas y cupo', () => {
 
   it('members read projects ve la fila nueva de un insert … returning (compara columnas, no solo el rango)', () => {
     const p = finalPolicies().find(x => x.table === 'projects' && x.name === 'members read projects');
-    expect(p?.body).toMatch(/company_id = \(select my_company_id\(\)\) and company_is_active\(company_id\)/);
+    // Desde la prueba de 30 días (2026-12-12): puede editar = aprobada o en prueba, vencida o no.
+    expect(p?.body).toMatch(/company_id = \(select my_company_id\(\)\) and company_can_edit\(company_id\)/);
     expect(p?.body).toMatch(/project_role_rank\(projects\.id\)\)? >= 1/);
   });
 
@@ -145,7 +146,7 @@ describe('schema.sql: empresas y cupo', () => {
     expect(fn).not.toBe('');
     expect(fn).not.toMatch(/project_members/);
     expect(fn).toMatch(/company_members/);
-    expect(fn).toMatch(/company_is_active/);
+    expect(fn).toMatch(/company_can_edit/);
   });
 
   it('public_project_chat se apaga con la empresa inactiva', () => {

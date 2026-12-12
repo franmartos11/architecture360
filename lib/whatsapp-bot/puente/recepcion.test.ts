@@ -204,3 +204,53 @@ describe('rutaMedio / extensionDeMime', () => {
     expect(historialPrevio).toHaveBeenCalledWith('5491155551234@c.us', vinculo);
   });
 });
+
+describe('verificarPrueba', () => {
+  const CON_CODIGO = 'Mi código de Atrium es 482193';
+  it('un mensaje con código llama una vez y no avisa al agrupador', async () => {
+    const verificarPrueba = vi.fn(async () => 'atendido' as const);
+    const d = deps({ verificarPrueba });
+    await procesarMensaje(d, entrantePrueba({ cuerpo: CON_CODIGO }));
+    expect(verificarPrueba).toHaveBeenCalledTimes(1);
+    expect(d.agrupador.avisar).not.toHaveBeenCalled();
+  });
+
+  it('con "seguir" el mensaje llega al agrupador', async () => {
+    const verificarPrueba = vi.fn(async () => 'seguir' as const);
+    const d = deps({ verificarPrueba });
+    await procesarMensaje(d, entrantePrueba({ cuerpo: CON_CODIGO }));
+    expect(d.agrupador.avisar).toHaveBeenCalledTimes(1);
+  });
+
+  it('un mensaje sin código avisa al agrupador y no llama a verificarPrueba', async () => {
+    const verificarPrueba = vi.fn(async () => 'atendido' as const);
+    const d = deps({ verificarPrueba });
+    await procesarMensaje(d, entrantePrueba());
+    expect(verificarPrueba).not.toHaveBeenCalled();
+    expect(d.agrupador.avisar).toHaveBeenCalledTimes(1);
+  });
+
+  it('el mismo waId dos veces (duplicado) llama una sola vez', async () => {
+    const verificarPrueba = vi.fn(async () => 'atendido' as const);
+    const d = deps({ verificarPrueba });
+    d.repo.guardarMensaje.mockResolvedValueOnce('nuevo').mockResolvedValueOnce('duplicado');
+    const m = entrantePrueba({ cuerpo: CON_CODIGO });
+    await procesarMensaje(d, m);
+    await procesarMensaje(d, m);
+    expect(verificarPrueba).toHaveBeenCalledTimes(1);
+  });
+
+  it('con numero null y wid @lid, recibe el mensaje con ese wid', async () => {
+    const verificarPrueba = vi.fn(async () => 'atendido' as const);
+    const d = deps({ verificarPrueba });
+    await procesarMensaje(d, entrantePrueba({ cuerpo: CON_CODIGO, numero: null, wid: 'x@lid' }));
+    expect(verificarPrueba).toHaveBeenCalledWith(expect.objectContaining({ wid: 'x@lid' }), 'conv1');
+  });
+
+  it('un saliente con código no se verifica', async () => {
+    const verificarPrueba = vi.fn(async () => 'atendido' as const);
+    const d = deps({ verificarPrueba });
+    await procesarMensaje(d, entrantePrueba({ cuerpo: CON_CODIGO, deMi: true }));
+    expect(verificarPrueba).not.toHaveBeenCalled();
+  });
+});

@@ -70,6 +70,37 @@ function CupoCell({ company }: { company: CompanyRow }) {
 }
 
 /** `renderedAt`: cuándo armó el servidor la página (Date.now()). */
+// Un pedido de la plataforma: de cupo, o de una prueba que quiere pasar a
+// cliente (ahí el cupo con el que queda lo elige quien aprueba; por defecto 1).
+function QuotaRequestRow({ c, busy, resolve }: { c: CompanyRow; busy: boolean; resolve: (id: string, action: 'approve' | 'dismiss', maxProjects?: number) => void }) {
+  const req = c.quotaRequest!;
+  const pasar = req.tipo === 'pasar_a_cliente';
+  const [cupo, setCupo] = useState(1);
+  return (
+    <li className="px-5 sm:px-6 py-3 border-t border-gray-100 flex flex-col gap-2">
+      <div className="text-sm text-gray-900">
+        <Link href={`/admin/plataforma/empresas/${c.id}`} className="font-medium text-gray-900 hover:underline underline-offset-2">{c.name}</Link>
+        {pasar ? (
+          <> <Badge tone="warn">Pasar a cliente</Badge> <span className="text-gray-600">quiere seguir después de la prueba</span></>
+        ) : (
+          <span className="text-gray-600"> pide cupo para {plural(req.requestedMax, 'proyecto', 'proyectos')} (hoy {c.maxProjects})</span>
+        )}
+      </div>
+      {req.note && <p className="m-0 text-[13px] text-gray-600">«{req.note}»</p>}
+      <div className="flex gap-2 flex-wrap items-center">
+        {pasar && (
+          <label className="flex items-center gap-2 text-[13px] text-gray-600">
+            Cupo
+            <input type="number" min={1} step={1} value={cupo} onChange={(e) => setCupo(Math.max(1, Math.floor(Number(e.target.value)) || 1))} className={`${fieldClass} !w-20`} />
+          </label>
+        )}
+        <button type="button" disabled={busy} onClick={() => resolve(req.id, 'approve', pasar ? cupo : undefined)} className={rowBtnPrimary}>{pasar ? 'Pasar a cliente' : 'Aprobar'}</button>
+        <button type="button" disabled={busy} onClick={() => resolve(req.id, 'dismiss')} className={rowBtn}>Descartar</button>
+      </div>
+    </li>
+  );
+}
+
 export default function Resumen({ initial, renderedAt }: { initial?: PlatformInitial; renderedAt?: number }) {
   const { companies, summary, people, conflicts, aiMonthly, loadError, ready, reload, now } = usePlatformData({ empresas: true, personas: true, conflictos: true, ia: true }, initial, renderedAt);
   const { busy, send, resolveQuotaRequest, enterSupport } = usePlatformActions(reload);
@@ -77,6 +108,7 @@ export default function Resumen({ initial, renderedAt }: { initial?: PlatformIni
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newQuota, setNewQuota] = useState('1');
+  const [newTrial, setNewTrial] = useState(false);
   const today = (() => {
     // Con la hora del servidor y en hora Argentina: igual en el servidor (UTC) y al hidratar.
     const d = now.toLocaleDateString('es-AR', { timeZone: AR_TZ, weekday: 'long', day: 'numeric', month: 'long' });
@@ -125,11 +157,12 @@ export default function Resumen({ initial, renderedAt }: { initial?: PlatformIni
   const createCompany = async () => {
     const quota = Number(newQuota);
     if (!newName.trim() || newQuota.trim() === '' || !Number.isInteger(quota) || quota < 0) return;
-    const created = await send('/api/admin/plataforma/empresas', 'POST', { name: newName, maxProjects: quota }, 'Empresa creada. Ahora sumale gente.', 'No se pudo crear la empresa.');
+    const created = await send('/api/admin/plataforma/empresas', 'POST', { name: newName, maxProjects: quota, ...(newTrial ? { trial: true } : {}) }, 'Empresa creada. Ahora sumale gente.', 'No se pudo crear la empresa.');
     if (created) {
       setCreating(false);
       setNewName('');
       setNewQuota('1');
+      setNewTrial(false);
     }
   };
 
@@ -167,6 +200,12 @@ export default function Resumen({ initial, renderedAt }: { initial?: PlatformIni
             <KpiTile label={`Consultas ${summary.days} d`} value={summary.totals.leads} />
             <KpiTile label="Sin contactar" value={summary.totals.uncontacted} warn={summary.totals.uncontacted > 0} />
             <KpiTile label="Visitas próximas" value={summary.totals.upcomingVisits} />
+            <KpiTile
+              label="Pruebas activas"
+              value={summary.totals.pruebasActivas}
+              hint={summary.totals.vencenEstaSemana ? `${plural(summary.totals.vencenEstaSemana, 'vence', 'vencen')} esta semana` : undefined}
+              warn={summary.totals.vencenEstaSemana > 0}
+            />
             {aiMonthly && <KpiTile label="IA del mes" value={fmtUsd(aiMonthly.totalUsd)} hint={plural(aiMonthly.responses, 'respuesta', 'respuestas')} />}
           </section>
 
@@ -187,17 +226,7 @@ export default function Resumen({ initial, renderedAt }: { initial?: PlatformIni
                     </li>
                   )}
                   {quotaRequests.map((c) => (
-                    <li key={c.id} className="px-5 sm:px-6 py-3 border-t border-gray-100 flex flex-col gap-2">
-                      <div className="text-sm text-gray-900">
-                        <Link href={companyHref(c.id)} className={linkClass}>{c.name}</Link>
-                        <span className="text-gray-600"> pide cupo para {plural(c.quotaRequest!.requestedMax, 'proyecto', 'proyectos')} (hoy {c.maxProjects})</span>
-                      </div>
-                      {c.quotaRequest!.note && <p className="m-0 text-[13px] text-gray-600">«{c.quotaRequest!.note}»</p>}
-                      <div className="flex gap-2 flex-wrap">
-                        <button type="button" disabled={busy} onClick={() => resolveQuotaRequest(c.quotaRequest!.id, 'approve')} className={rowBtnPrimary}>Aprobar</button>
-                        <button type="button" disabled={busy} onClick={() => resolveQuotaRequest(c.quotaRequest!.id, 'dismiss')} className={rowBtn}>Descartar</button>
-                      </div>
-                    </li>
+                    <QuotaRequestRow key={c.id} c={c} busy={busy} resolve={resolveQuotaRequest} />
                   ))}
                   {noCompany > 0 && (
                     <li className="px-5 sm:px-6 py-3 border-t border-gray-100 flex items-center justify-between gap-3 flex-wrap">
@@ -334,14 +363,18 @@ export default function Resumen({ initial, renderedAt }: { initial?: PlatformIni
         }
       >
         <form id="nueva-empresa" aria-label="Nueva empresa" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void createCompany(); }}>
-          <p className="m-0 text-sm text-gray-600">Queda aprobada al instante. Después le sumás la gente por mail.</p>
+          <p className="m-0 text-sm text-gray-600">{newTrial ? 'Queda en prueba 30 días con un proyecto.' : 'Queda aprobada al instante.'} Después le sumás la gente por mail.</p>
           <label className="flex flex-col gap-1.5 text-sm text-gray-900">
             Nombre
             <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} required className={fieldClass} />
           </label>
           <label className="flex flex-col gap-1.5 text-sm text-gray-900">
             Cupo de proyectos
-            <input type="number" min={0} step={1} inputMode="numeric" value={newQuota} onChange={(e) => setNewQuota(e.target.value)} required className={fieldClass} />
+            <input type="number" min={0} step={1} inputMode="numeric" value={newQuota} onChange={(e) => setNewQuota(e.target.value)} required disabled={newTrial} className={fieldClass} />
+          </label>
+          <label className="flex items-center gap-2 text-sm text-gray-900">
+            <input type="checkbox" checked={newTrial} onChange={(e) => setNewTrial(e.target.checked)} />
+            En prueba (30 días, un proyecto)
           </label>
         </form>
       </Sheet>

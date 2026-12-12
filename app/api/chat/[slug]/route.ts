@@ -7,7 +7,8 @@ import { projectCanonical } from '@/lib/project-canonical';
 import { normalizeRef } from '@/lib/analytics/ref';
 import { crearClienteClaude } from '@/lib/whatsapp-bot/ia/cliente';
 import { responderTurno } from '@/lib/whatsapp-bot/ia/turno';
-import { charlaWeb, turnoChatWeb } from '@/lib/whatsapp-bot/web/chat';
+import { charlaWeb, LIMITES_CHAT_WEB, turnoChatWeb } from '@/lib/whatsapp-bot/web/chat';
+import { TRIAL_CHAT_TURNS_PER_DAY } from '@/lib/trial';
 import type { WaBot } from '@/types/whatsapp-bot';
 
 // Chat del sitio público: el cerebro del bot de WhatsApp atendiendo en la web.
@@ -49,15 +50,19 @@ async function chatDelProyecto(slug: string) {
   const { data: proyecto } = await sb.from('projects').select('id, slug, published, company_id').eq('slug', slug).maybeSingle();
   const p = proyecto as { id: string; slug: string; published: boolean; company_id?: string | null } | null;
   if (!p?.published) return null;
+  let esPrueba = false;
   if (p.company_id) {
     // Empresa sin aprobar: chat apagado. Si no se puede saber, también (es IA paga).
     const { data: activa, error } = await sb.rpc('company_is_active', { p_company_id: p.company_id });
     if (error || activa !== true) return null;
+    // Las pruebas tienen un tope diario más bajo. Si no se puede saber, rige el normal.
+    const { data: prueba, error: errPrueba } = await sb.rpc('public_project_trial', { p_project_id: p.id });
+    esPrueba = !errPrueba && prueba === true;
   }
   const { data: bot } = await sb.from('wa_bots').select('*').eq('project_id', p.id).maybeSingle();
   const b = bot as WaBot | null;
   if (!b?.chat_web) return null;
-  return { sb, proyecto: p, bot: b };
+  return { sb, proyecto: p, bot: b, esPrueba };
 }
 
 async function limitarIp(request: Request, prefijo: string, max: number, windowSeconds = 600) {
@@ -104,6 +109,7 @@ export async function POST(request: Request, { params }: Ctx) {
       sitio: await projectCanonical(slug),
       urlAdmin: urlPanel(request),
       ahora: new Date(),
+      turnosPorDia: chat.esPrueba ? TRIAL_CHAT_TURNS_PER_DAY : LIMITES_CHAT_WEB.turnosPorDia,
       responder: (x) => responderTurno({ cliente, ...x, signal: limiteTurno }),
       // Los emails de "nuevo lead" no demoran la respuesta, pero terminan aunque la función responda.
       enSegundoPlano: (tarea) => after(tarea),

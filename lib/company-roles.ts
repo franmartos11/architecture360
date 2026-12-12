@@ -3,7 +3,7 @@
 import type { ProjectRole } from './project-roles';
 
 export type CompanyRole = 'administrador' | 'gestor' | 'editor';
-export type CompanyStatus = 'pending' | 'approved' | 'blocked';
+export type CompanyStatus = 'pending' | 'approved' | 'blocked' | 'trial';
 
 export const COMPANY_ROLES: readonly CompanyRole[] = ['administrador', 'gestor', 'editor'];
 
@@ -82,17 +82,20 @@ export function quotaReachedMessage(maxProjects?: number): string {
 
 /**
  * Por qué la pantalla de proyectos no deja crear uno: 'role' (solo un
- * administrador crea), 'quota' (cupo lleno) o null. Sin datos de empresa no
- * frena: decide el servidor.
+ * administrador crea), 'quota' (cupo lleno), 'trial_expired' (prueba vencida,
+ * antes que el cupo), 'trial_quota' (prueba con el cupo lleno: se sigue
+ * pasando a cliente, no pidiendo cupo) o null. Sin datos de empresa no frena:
+ * decide el servidor.
  */
 export function newProjectBlocker(
-  company: { role: CompanyRole; projectCount: number; maxProjects: number; support?: boolean } | null,
-): 'support' | 'role' | 'quota' | null {
+  company: { role: CompanyRole; projectCount: number; maxProjects: number; support?: boolean; trial?: { expired: boolean } } | null,
+): 'support' | 'role' | 'trial_expired' | 'trial_quota' | 'quota' | null {
   if (!company) return null;
   // Modo soporte: en otra empresa no se crean proyectos (la base tampoco deja).
   if (company.support) return 'support';
   if (company.role !== 'administrador') return 'role';
-  if (company.projectCount >= company.maxProjects) return 'quota';
+  if (company.trial?.expired) return 'trial_expired';
+  if (company.projectCount >= company.maxProjects) return company.trial ? 'trial_quota' : 'quota';
   return null;
 }
 

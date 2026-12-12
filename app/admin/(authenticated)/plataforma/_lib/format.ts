@@ -1,5 +1,7 @@
 import { COMPANY_ROLE_LABELS, isCompanyRole } from '@/lib/company-roles';
 import type { CompanySignal } from '@/lib/platform-overview';
+import type { MotivoRepetida } from '@/lib/platform-duplicates';
+import { trialDaysLeft } from '@/lib/trial';
 import type { Status, SupportLogRow } from './types';
 
 export const roleLabel = (role: string | undefined) => (isCompanyRole(role) ? COMPANY_ROLE_LABELS[role] : role ?? '—');
@@ -27,8 +29,19 @@ export function supportOutcome(r: SupportLogRow, activeId: string | null): strin
   return `venció ${fmtDateTime(r.expiresAt)}`;
 }
 
-export const STATUS_TONE: Record<Status, 'warn' | 'ok' | 'danger'> = { pending: 'warn', approved: 'ok', blocked: 'danger' };
-export const STATUS_TEXT: Record<Status, string> = { pending: 'Pendiente', approved: 'Aprobada', blocked: 'Bloqueada' };
+export const STATUS_TONE: Record<Status, 'warn' | 'ok' | 'danger' | 'new'> = { pending: 'warn', approved: 'ok', blocked: 'danger', trial: 'new' };
+export const STATUS_TEXT: Record<Status, string> = { pending: 'Pendiente', approved: 'Aprobada', blocked: 'Bloqueada', trial: 'En prueba' };
+
+/** "12 días", "1 día" o "Vencida" para una prueba. */
+export function trialLabel(trialEndsAt: string | null, now: Date): string {
+  if (!trialEndsAt) return 'En prueba';
+  const d = trialDaysLeft(trialEndsAt, now);
+  return d === 0 ? 'Vencida' : `${d} ${d === 1 ? 'día' : 'días'}`;
+}
+
+export const MOTIVO_TEXT: Record<MotivoRepetida, string> = { dominio: 'mismo dominio de mail', direccion: 'misma ubicación', nombre: 'mismo nombre' };
+/** "mismo dominio de mail, mismo nombre" (sin repetir motivos). */
+export const motivosText = (r: { motivo: MotivoRepetida }[]) => [...new Set(r.map((x) => MOTIVO_TEXT[x.motivo]))].join(', ');
 export const SIGNAL_TONE: Record<CompanySignal, 'danger' | 'neutral' | 'warn' | 'new'> = { inactive: 'danger', quiet: 'neutral', full: 'warn', uncontacted: 'new' };
 export const signalLabel = (s: CompanySignal, uncontacted: number) =>
   s === 'inactive' ? 'Sin ingresar +30 d' : s === 'quiet' ? 'Sin consultas' : s === 'full' ? 'Cupo lleno' : `${uncontacted} sin contactar`;

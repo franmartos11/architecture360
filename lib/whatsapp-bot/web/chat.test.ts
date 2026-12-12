@@ -46,7 +46,7 @@ const msg = (autor: 'cliente' | 'bot', cuerpo: string, tipo: 'texto' | 'imagen' 
 function base(over: Partial<Parameters<typeof turnoChatWeb>[0]> = {}) {
   return {
     sb, bot, projectId: 'proj1', token: null, mensaje: 'Hola', visitorId: 'v1', ref: 'perez',
-    sitio: 'https://atrium.app/proyecto/torre-sol', urlAdmin: 'https://atrium.app', ahora: AHORA,
+    sitio: 'https://atrium.app/proyecto/torre-sol', urlAdmin: 'https://atrium.app', ahora: AHORA, turnosPorDia: LIMITES_CHAT_WEB.turnosPorDia,
     cargarDatos: async () => datos,
     responder: vi.fn(async (): Promise<ResultadoTurno> => ({ texto: 'Hola, ¿qué buscás?', uso: { modelo: 'claude-opus-5-5', llamadas: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } })),
     ...over,
@@ -151,6 +151,16 @@ describe('turnoChatWeb', () => {
     expect(i.responder).not.toHaveBeenCalled();
     expect(repoWeb.crearConversacionWeb).not.toHaveBeenCalled();
     expect(repoWeb.guardarMensajeWeb).not.toHaveBeenCalled();
+  });
+
+  it('tope diario propio (prueba): con 50 turnos hoy responde limite_dia; con el normal, responde', async () => {
+    repoWeb.turnosWebHoy.mockResolvedValue(50);
+    const i = base({ turnosPorDia: 50 });
+    expect(await turnoChatWeb(i)).toMatchObject({ error: 'limite_dia' });
+    expect(i.responder).not.toHaveBeenCalled();
+    const j = base();
+    expect((await turnoChatWeb(j))?.error).toBeUndefined();
+    expect(j.responder).toHaveBeenCalled();
   });
 
   it('turno sin respuesta: error claro, queda el mensaje del cliente y ninguna respuesta vacía', async () => {
