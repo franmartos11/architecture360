@@ -17,7 +17,7 @@ import { slugify } from '@/lib/slug';
 import { hardNavigate } from '@/lib/hard-navigate';
 import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_SALE_MODE } from '@/lib/project-types';
 import { pluralize } from '@/lib/units';
-import { screenLeadClass } from '@/components/admin/panel-ui';
+import { Badge, screenLeadClass } from '@/components/admin/panel-ui';
 import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import Dialog from '@/components/ui/Dialog';
 import { FEATURES } from '@/lib/features';
@@ -38,8 +38,11 @@ export interface ProjectRow {
   published: boolean;
   /** Dominio propio activo (www.torre.com), si tiene — ver GET /api/admin/projects. */
   customDomain?: string | null;
+  /** La última edición del proyecto o de algo que cuelga de él (unidades, amenities…). */
   updated_at: string;
   pendingLeadsCount: number;
+  /** Consultas con el próximo paso vencido (como el filtro "Paso vencido" de Consultas). */
+  overdueLeadsCount?: number;
   /** Rol de quien mira en este proyecto. */
   role: ProjectRole;
   /** Id de la fila de project_members de quien mira; no existe en los proyectos propios. */
@@ -418,6 +421,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
             const destino = missing.length > 0 ? DESTINO_CARGA : DESTINO_TABLERO;
             const verConsultas = hasRole(p.role, 'gestor') && p.sale_mode === 'venta';
             const nuevas = verConsultas ? p.pendingLeadsCount : 0;
+            const vencidas = verConsultas ? (p.overdueLeadsCount ?? 0) : 0;
+            const consultasHref = `/admin/consultas?project=${encodeURIComponent(p.id)}`;
             const editado = `Editado ${formatRelativeTime(p.updated_at, 'es', now.getTime())}`;
             // Borrador: si ya tiene lo mínimo, se publica desde acá (administradores); si no, qué le falta.
             const paraPublicar = p.publishMissing ?? [];
@@ -445,16 +450,6 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                       {p.published ? 'Publicado' : 'Borrador'}
                     </span>
                     {isActive && <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-brand-700">Abierto ahora</span>}
-                    {nuevas > 0 && (
-                      <Link
-                        // Sin precarga: una por tarjeta, cada una pasa por el proxy (sesión + acceso) aunque nadie la toque.
-                        prefetch={false}
-                        href={`/admin/consultas?project=${encodeURIComponent(p.id)}`}
-                        className="relative z-10 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-700 text-white hover:bg-brand-800"
-                      >
-                        {nuevas} consulta{nuevas === 1 ? '' : 's'} nueva{nuevas === 1 ? '' : 's'}
-                      </Link>
-                    )}
                   </div>
                   <button
                     type="button" id={`menu-btn-${p.id}`} data-project-menu={p.id}
@@ -479,7 +474,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                     <button type="button" onClick={() => enterProject(p.id, DESTINO_TABLERO)} className={item}>Abrir tablero</button>
                     {missing.length > 0 && <button type="button" onClick={() => enterProject(p.id, DESTINO_CARGA)} className={item}>Seguir cargando</button>}
                     {puedePublicar && <button type="button" onClick={() => handlePublish(p)} className={item}>Publicar</button>}
-                    {verConsultas && <Link prefetch={false} href={`/admin/consultas?project=${encodeURIComponent(p.id)}`} onClick={() => setMenuOpenId(null)} className={item}>Ver consultas</Link>}
+                    {verConsultas && <Link prefetch={false} href={consultasHref} onClick={() => setMenuOpenId(null)} className={item}>Ver consultas</Link>}
                     <a href={p.published ? getProjectHref(p.slug, p.customDomain) : getProjectPreviewHref(p.slug)} target="_blank" rel="noreferrer" onClick={() => setMenuOpenId(null)} className={item}>{p.published ? 'Ver sitio público' : 'Vista previa (borrador)'}</a>
                     {p.role === 'dueño' ? (
                       <>
@@ -509,7 +504,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                   <div className="flex items-start gap-3">
                     <div className="flex-1 min-w-0">
                       {/* El nombre es el botón de la tarjeta: su ::after la cubre entera, así se puede tocar en cualquier lado
-                          sin anidar botones (el ⋯ y "consultas nuevas" quedan por encima). */}
+                          sin anidar botones (el ⋯ y las consultas quedan por encima). */}
                       <button
                         type="button" disabled={isBusy} onClick={() => enterProject(p.id, destino)}
                         className="block max-w-full text-left m-0 font-display text-[19px] leading-snug font-semibold tracking-[-0.02em] text-gray-900 line-clamp-2 break-words outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-700 cursor-pointer"
@@ -524,6 +519,27 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                     </div>
                     {p.progress.total > 0 && <ProgressRing pct={pct} label={`${p.progress.done} de ${p.progress.total} listas (portada y secciones)`} />}
                   </div>
+                  {/* Las consultas que esperan algo, en el cuerpo (sobre la portada tapaban la foto). Llevan a Consultas
+                      con el mismo filtro con que se cuentan: el número coincide al entrar. Quedan por encima del botón-tarjeta. */}
+                  {(nuevas > 0 || vencidas > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 -mt-1">
+                      {nuevas > 0 && (
+                        // Sin precarga: una por tarjeta, cada una pasa por el proxy (sesión + acceso) aunque nadie la toque.
+                        <Link prefetch={false} href={`${consultasHref}&status=nuevo`} className="relative z-10 inline-flex rounded-md hover:ring-1 hover:ring-amber-300">
+                          <Badge tone="new">{nuevas} consulta{nuevas === 1 ? '' : 's'} nueva{nuevas === 1 ? '' : 's'}</Badge>
+                        </Link>
+                      )}
+                      {vencidas > 0 && (
+                        <Link
+                          prefetch={false} href={`${consultasHref}&paso=vencido`}
+                          aria-label={`${vencidas} consulta${vencidas === 1 ? '' : 's'} con el próximo paso vencido en ${p.name}`}
+                          className="relative z-10 inline-flex rounded-md hover:ring-1 hover:ring-red-300"
+                        >
+                          <Badge tone="danger">{vencidas} con paso vencido</Badge>
+                        </Link>
+                      )}
+                    </div>
+                  )}
                   {missing.length > 0 && (
                     <p className="m-0 text-xs text-gray-700 line-clamp-2" title={`Falta: ${enLista(missing)}`}>
                       <span className="font-semibold text-gray-900">Falta:</span> {enLista(missing)}

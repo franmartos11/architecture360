@@ -4081,22 +4081,97 @@ $$;
 revoke all on function company_member_accounts(uuid) from public, anon, authenticated;
 grant execute on function company_member_accounts(uuid) to service_role;
 
+-- ─── Última edición de cada proyecto ─────────────────────────────────
+-- projects.updated_at solo cambia cuando cambia la fila del proyecto: cargar
+-- unidades, amenities, imágenes aéreas o puntos de interés no lo movía, y la
+-- tarjeta decía "Editado hace 3 meses" de un proyecto que se trabajó ayer.
+-- Cada alta, cambio o baja en lo que cuelga del proyecto anota acá la hora
+-- (una tabla aparte: tocar projects dispararía sus triggers y trabaría la fila).
+-- Sin clave foránea a projects a propósito: al borrar un proyecto, el borrado
+-- en cascada de sus edificios dispara esto y no tiene que fallar.
+create table if not exists project_activity (
+  project_id uuid primary key,
+  edited_at timestamptz not null default now()
+);
+
+alter table project_activity enable row level security;
+revoke all on table project_activity from anon, authenticated;
+
+create or replace function touch_project_activity() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  fila record;
+  pid uuid;
+begin
+  if tg_op = 'DELETE' then fila := old; else fila := new; end if;
+  if tg_table_name = 'units' then
+    select b.project_id into pid from floors f join buildings b on b.id = f.building_id where f.id = fila.floor_id;
+  elsif tg_table_name in ('floors', 'aerial_hotspots') then
+    select b.project_id into pid from buildings b where b.id = fila.building_id;
+  else
+    pid := fila.project_id;
+  end if;
+  -- now() es la hora de la transacción: en una carga masiva escribe la primera
+  -- fila y las demás no tocan nada (el where da falso).
+  if pid is not null and exists (select 1 from projects p where p.id = pid) then
+    insert into project_activity as a (project_id, edited_at) values (pid, now())
+    on conflict (project_id) do update set edited_at = excluded.edited_at
+      where a.edited_at < excluded.edited_at;
+  end if;
+  return null;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['buildings', 'floors', 'units', 'aerial_slides', 'aerial_hotspots', 'amenities',
+                           'points_of_interest', 'project_collaborators', 'calculator_settings', 'bim_models'] loop
+    execute format('drop trigger if exists %I on %I', t || '_touch_project', t);
+    execute format('create trigger %I after insert or update or delete on %I for each row execute function touch_project_activity()',
+                   t || '_touch_project', t);
+  end loop;
+end $$;
+
+-- Lo que ya estaba cargado: la última fecha que se conoce de cada proyecto
+-- (las unidades guardan su último cambio; el resto, cuándo se creó).
+insert into project_activity (project_id, edited_at)
+select project_id, max(t) from (
+  select b.project_id, u.updated_at as t from units u join floors f on f.id = u.floor_id join buildings b on b.id = f.building_id
+  union all select b.project_id, f.created_at from floors f join buildings b on b.id = f.building_id
+  union all select project_id, created_at from buildings
+  union all select project_id, created_at from amenities
+  union all select project_id, created_at from points_of_interest
+  union all select project_id, updated_at from project_collaborators
+  union all select project_id, updated_at from bim_models
+) x
+where exists (select 1 from projects p where p.id = x.project_id)
+group by project_id
+on conflict (project_id) do update set edited_at = excluded.edited_at
+  where project_activity.edited_at < excluded.edited_at;
+
 -- ─── Conteos de las tarjetas de "Mis proyectos" ───────────────────────
 -- Unidades, consultas nuevas y si cada proyecto tiene amenities, imágenes
 -- aéreas, puntos de interés con foto y colaboradores, contados en la base: la
 -- página bajaba todas esas filas (las unidades de a 1000) solo para contarlas.
--- Las consultas se cuentan solo en p_lead_project_ids (gestor en adelante).
+-- Las consultas se cuentan solo en p_lead_project_ids (gestor en adelante):
+-- las nuevas y las que tienen el próximo paso vencido (antes de p_today, la
+-- fecha de hoy en Argentina; como el filtro "Paso vencido" de Consultas:
+-- cualquier etapa sin descartar). edited_at: la última edición de lo que
+-- cuelga del proyecto (project_activity; el código la compara con updated_at).
 -- Solo el service role la puede ejecutar; el código le pasa los proyectos que
--- la sesión ya leyó de su empresa.
-create or replace function company_project_stats(p_project_ids uuid[], p_lead_project_ids uuid[])
+-- la sesión ya leyó de su empresa. Cambió la firma (p_today): se borra la de antes.
+drop function if exists company_project_stats(uuid[], uuid[]);
+create or replace function company_project_stats(p_project_ids uuid[], p_lead_project_ids uuid[], p_today date)
 returns table (
   project_id uuid,
   units bigint,
   new_leads bigint,
+  overdue_leads bigint,
   has_amenities boolean,
   has_aerial boolean,
   has_poi_image boolean,
-  has_collaborators boolean
+  has_collaborators boolean,
+  edited_at timestamptz
 )
 language sql stable security definer set search_path = public, pg_temp as $$
   select
@@ -4105,15 +4180,19 @@ language sql stable security definer set search_path = public, pg_temp as $$
     case when p.id = any(p_lead_project_ids)
       then (select count(*) from leads l where l.project_id = p.id and l.status = 'nuevo' and l.discarded_at is null)
       else 0 end,
+    case when p.id = any(p_lead_project_ids)
+      then (select count(*) from leads l where l.project_id = p.id and l.next_step_at < p_today and l.discarded_at is null)
+      else 0 end,
     exists (select 1 from amenities a where a.project_id = p.id),
     exists (select 1 from aerial_slides s where s.project_id = p.id),
     exists (select 1 from points_of_interest poi where poi.project_id = p.id and poi.image is not null and poi.image <> ''),
-    exists (select 1 from project_collaborators c where c.project_id = p.id and c.status = 'accepted')
+    exists (select 1 from project_collaborators c where c.project_id = p.id and c.status = 'accepted'),
+    (select a.edited_at from project_activity a where a.project_id = p.id)
   from unnest(p_project_ids) as p(id)
 $$;
 
-revoke all on function company_project_stats(uuid[], uuid[]) from public, anon, authenticated;
-grant execute on function company_project_stats(uuid[], uuid[]) to service_role;
+revoke all on function company_project_stats(uuid[], uuid[], date) from public, anon, authenticated;
+grant execute on function company_project_stats(uuid[], uuid[], date) to service_role;
 
 -- ─── Conteos de la bandeja de Consultas ──────────────────────────────
 -- Las pestañas (todas, cada etapa y descartadas), los accesos rápidos (próximo

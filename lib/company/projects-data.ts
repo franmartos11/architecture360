@@ -104,6 +104,9 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
       typeConfig,
     ).missing;
 
+    // "Editado hace…": lo último que se tocó, el proyecto o algo que cuelga de él.
+    const editado = st.editedAt && Date.parse(st.editedAt) > (Date.parse(p.updated_at ?? '') || 0) ? st.editedAt : p.updated_at;
+
     // Solo lo que usan la tarjeta y Portfolio (show_in_portfolio, owner_id): la
     // descripción y las galerías se leen para saber si están vacías, no viajan.
     return {
@@ -117,10 +120,11 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
       published: p.published,
       show_in_portfolio: p.show_in_portfolio,
       owner_id: p.owner_id,
-      updated_at: p.updated_at,
+      updated_at: editado,
       role: p.role,
       customDomain: activeDomains.get(p.id) ?? null,
       pendingLeadsCount: st.newLeads,
+      overdueLeadsCount: st.overdueLeads,
       unitsCount: st.units,
       progress: { done: total - missing.length, total },
       missing,

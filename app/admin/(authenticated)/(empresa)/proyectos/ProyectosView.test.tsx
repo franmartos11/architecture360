@@ -173,19 +173,28 @@ describe('ProyectosView', () => {
       expect(hardNavigate).not.toHaveBeenCalled();
     });
 
-    it('marca el abierto y las consultas nuevas llevan a Consultas de ese proyecto', () => {
+    it('marca el abierto y las consultas nuevas llevan a las nuevas de ese proyecto en Consultas', () => {
       render(<ProyectosView initial={con([proyecto({ id: 'p1', pendingLeadsCount: 3 })], { activeProjectId: 'p1' })} />);
       expect(screen.getByText('Abierto ahora')).toBeTruthy();
       const link = screen.getByRole('link', { name: '3 consultas nuevas' });
-      expect(link.getAttribute('href')).toBe('/admin/consultas?project=p1');
+      expect(link.getAttribute('href')).toBe('/admin/consultas?project=p1&status=nuevo');
+      expect(screen.queryByText(/con paso vencido/)).toBeNull();
+    });
+
+    it('las consultas con el paso vencido llevan al filtro "Paso vencido" de ese proyecto', () => {
+      render(<ProyectosView initial={con([proyecto({ id: 'p1', name: 'Torre', overdueLeadsCount: 2 })])} />);
+      const link = screen.getByRole('link', { name: '2 consultas con el próximo paso vencido en Torre' });
+      expect(link.textContent).toBe('2 con paso vencido');
+      expect(link.getAttribute('href')).toBe('/admin/consultas?project=p1&paso=vencido');
     });
 
     it('editor o proyecto solo para mostrar: sin consultas', () => {
       render(<ProyectosView initial={con([
-        proyecto({ id: 'a', name: 'A', role: 'editor', pendingLeadsCount: 3 }),
-        proyecto({ id: 'b', name: 'B', sale_mode: 'showcase', pendingLeadsCount: 2 }),
+        proyecto({ id: 'a', name: 'A', role: 'editor', pendingLeadsCount: 3, overdueLeadsCount: 1 }),
+        proyecto({ id: 'b', name: 'B', sale_mode: 'showcase', pendingLeadsCount: 2, overdueLeadsCount: 1 }),
       ])} />);
       expect(screen.queryByRole('link', { name: /consultas nuevas/ })).toBeNull();
+      expect(screen.queryByText(/con paso vencido/)).toBeNull();
     });
   });
 
