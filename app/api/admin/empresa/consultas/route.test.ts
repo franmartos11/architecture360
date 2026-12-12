@@ -17,8 +17,10 @@ const PROJECTS = [
 const get = (qs = '') => GET(new Request(`http://localhost/api/admin/empresa/consultas${qs}`));
 
 // Orden de .from(): la lista, el total y un conteo por etapa (nuevo, contactado, negociacion, cerrado).
-function setup(results: MockResult[]) {
-  const admin = mockSupabase({ results });
+// Por defecto la base no tiene company_lead_counts (PGRST202): los conteos van por head counts.
+const SIN_FUNCION: MockResult = { data: null, error: { code: 'PGRST202', message: 'no existe' } };
+function setup(results: MockResult[], rpc: MockResult[] = Array(5).fill(SIN_FUNCION)) {
+  const admin = mockSupabase({ results, rpc });
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
   return admin;
 }
@@ -64,7 +66,7 @@ describe('GET /api/admin/empresa/consultas', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      leads: [], nextCursor: null, projects: [], sinResponder: 0, at: expect.any(String),
+      leads: [], nextCursor: null, projects: [], sinResponder: 0, pasos: { vencido: 0, hoy: 0 }, at: expect.any(String),
       counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
     });
     expect(admin.from).not.toHaveBeenCalled();
@@ -331,6 +333,72 @@ describe('GET /api/admin/empresa/consultas', () => {
       else if (i === 6) expect(c.eq).not.toHaveBeenCalled();
       else expect(c.eq).toHaveBeenCalledWith('status', stages[i - 2]);
     }
+  });
+
+  describe('company_lead_counts (conteos en una sola lectura)', () => {
+    const row = { total: 30, nuevo: 7, contactado: 10, negociacion: 5, cerrado: 8, descartadas: 2, vencidos: 3, para_hoy: 1, sin_responder: 12 };
+
+    it('con la función: pestañas, título y pasos de una vez, sin head counts', async () => {
+      const admin = setup([{ data: [lead(1)] }], [{ data: [row] }]);
+      const body = await (await get(`?project=p2&q=${encodeURIComponent('0351 15 555-0101')}&responsable=sin&paso=hoy`)).json();
+      expect(body.counts).toEqual({ all: 30, nuevo: 7, contactado: 10, negociacion: 5, cerrado: 8, descartadas: 2 });
+      expect(body.sinResponder).toBe(12);
+      expect(body.pasos).toEqual({ vencido: 3, hoy: 1 });
+      expect(admin.from).toHaveBeenCalledTimes(1); // solo la lista
+      expect(admin.rpc).toHaveBeenCalledWith('company_lead_counts', {
+        p_project_ids: ['p2'], p_company_project_ids: ['p1', 'p2'], p_q: '0351 15 555-0101', p_phone_tail: '550101',
+        p_responsable: 'sin', p_paso: 'hoy', p_today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      });
+    });
+
+    it('sin búsqueda ni filtros: nulls a la función', async () => {
+      const admin = setup([{ data: [] }], [{ data: [row] }]);
+      await get();
+      expect(admin.rpc).toHaveBeenCalledWith('company_lead_counts', expect.objectContaining({ p_project_ids: ['p1', 'p2'], p_q: null, p_phone_tail: null, p_responsable: null, p_paso: null }));
+    });
+
+    it('si la función falla (no por faltar), lo registra y cuenta con head counts, sin pasos', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const admin = setup([{ data: [] }, ...counts(4, 4)], [{ data: null, error: { code: '57014', message: 'timeout' } }]);
+      const body = await (await get()).json();
+      expect(body.counts.all).toBe(4);
+      expect(body.pasos).toBeNull();
+      expect(admin.from).toHaveBeenCalledTimes(7);
+      expect(spy).toHaveBeenCalledWith('[consultas] company_lead_counts', expect.anything());
+      spy.mockRestore();
+    });
+
+    it('si falta la función, no lo registra', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      setup([{ data: [] }, ...counts()]);
+      await get();
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
+  describe('?paso=', () => {
+    it('vencido: próximo paso antes de hoy, en la lista y en los head counts; hoy: igual a hoy', async () => {
+      const admin = setup([{ data: [] }, ...countsFiltered()]);
+      await get('?paso=vencido');
+      const today = admin.from.mock.results[0].value.lt.mock.calls[0];
+      expect(today[0]).toBe('next_step_at');
+      expect(today[1]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      for (let i = 1; i <= 6; i++) expect(admin.from.mock.results[i].value.lt).toHaveBeenCalledWith('next_step_at', today[1]);
+      // El título no.
+      expect(admin.from.mock.results[7].value.lt).not.toHaveBeenCalled();
+
+      vi.mocked(createAdminClient).mockReset();
+      const hoy = setup([{ data: [] }, ...countsFiltered()]);
+      await get('?paso=hoy');
+      expect(hoy.from.mock.results[0].value.eq).toHaveBeenCalledWith('next_step_at', today[1]);
+    });
+
+    it('un paso desconocido: 400 sin tocar la base', async () => {
+      const admin = setup([]);
+      expect((await get('?paso=manana')).status).toBe(400);
+      expect(admin.from).not.toHaveBeenCalled();
+    });
   });
 
   it('error de la base: 500', async () => {

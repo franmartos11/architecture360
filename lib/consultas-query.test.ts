@@ -11,6 +11,7 @@ describe('consultasQuery', () => {
   it('cada filtro con su parámetro, siempre en el mismo orden', () => {
     const q = consultasQuery({ stage: 'descartadas', project: 'p1', responsable: 'sin', orden: 'recientes', q: 'ana' });
     expect(q.toString()).toBe('project=p1&responsable=sin&status=descartadas&q=ana&orden=recientes');
+    expect(consultasQuery({ ...DEFAULTS, paso: 'vencido' }).toString()).toBe('paso=vencido');
   });
 
   it('una etapa va como status; sin orden elegido no se manda (el de la pestaña), elegido sí', () => {

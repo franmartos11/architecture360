@@ -4114,3 +4114,79 @@ $$;
 
 revoke all on function company_project_stats(uuid[], uuid[]) from public, anon, authenticated;
 grant execute on function company_project_stats(uuid[], uuid[]) to service_role;
+
+-- ─── Conteos de la bandeja de Consultas ──────────────────────────────
+-- Las pestañas (todas, cada etapa y descartadas), los accesos rápidos (próximo
+-- paso vencido / para hoy) y el título (sin responder de toda la empresa), en
+-- una sola lectura: antes eran 6 a 7 head counts por cada filtro o búsqueda.
+-- p_project_ids: los proyectos de la bandeja (uno, si se filtró por proyecto);
+-- p_company_project_ids: todos los de la empresa (para el título). p_q ya viene
+-- escapado para ILIKE (\ % _), como lo usa la lista; p_phone_tail, los últimos
+-- 6 dígitos si lo buscado es un teléfono. p_responsable: null, 'sin' o el id.
+-- p_paso: null, 'vencido' o 'hoy' (con p_today, la fecha de hoy en Argentina).
+-- Los pasos se cuentan sin etapa ni paso; el resto, con todo menos la etapa.
+-- Solo el service role la puede ejecutar; el código le pasa los proyectos que
+-- ya leyó de la empresa de quien pide.
+create or replace function company_lead_counts(
+  p_project_ids uuid[],
+  p_company_project_ids uuid[],
+  p_q text,
+  p_phone_tail text,
+  p_responsable text,
+  p_paso text,
+  p_today date
+)
+returns table (
+  total bigint,
+  nuevo bigint,
+  contactado bigint,
+  negociacion bigint,
+  cerrado bigint,
+  descartadas bigint,
+  vencidos bigint,
+  para_hoy bigint,
+  sin_responder bigint
+)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with f as (
+    select
+      l.status,
+      l.discarded_at is not null as descartada,
+      l.next_step_at,
+      coalesce(
+        p_paso is null
+        or (p_paso = 'vencido' and l.next_step_at < p_today)
+        or (p_paso = 'hoy' and l.next_step_at = p_today),
+        false
+      ) as en_paso
+    from leads l
+    where l.project_id = any(p_project_ids)
+      and (
+        p_q is null
+        or l.name ilike '%' || p_q || '%'
+        or l.email ilike '%' || p_q || '%'
+        or l.phone ilike '%' || p_q || '%'
+        or (p_phone_tail is not null and l.phone_tail = p_phone_tail)
+      )
+      and (
+        p_responsable is null
+        or (p_responsable = 'sin' and l.assigned_to is null)
+        or l.assigned_to::text = p_responsable
+      )
+  )
+  select
+    count(*) filter (where not descartada and en_paso),
+    count(*) filter (where not descartada and en_paso and status = 'nuevo'),
+    count(*) filter (where not descartada and en_paso and status = 'contactado'),
+    count(*) filter (where not descartada and en_paso and status = 'negociacion'),
+    count(*) filter (where not descartada and en_paso and status = 'cerrado'),
+    count(*) filter (where descartada and en_paso),
+    count(*) filter (where not descartada and next_step_at < p_today),
+    count(*) filter (where not descartada and next_step_at = p_today),
+    (select count(*) from leads s
+      where s.project_id = any(p_company_project_ids) and s.discarded_at is null and s.status = 'nuevo')
+  from f
+$$;
+
+revoke all on function company_lead_counts(uuid[], uuid[], text, text, text, text, date) from public, anon, authenticated;
+grant execute on function company_lead_counts(uuid[], uuid[], text, text, text, text, date) to service_role;

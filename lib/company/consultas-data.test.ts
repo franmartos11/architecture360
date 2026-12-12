@@ -22,8 +22,9 @@ const row = (id: string) => ({
   created_at: '2026-12-09T10:00:00Z', assigned_to: null, next_step: null, next_step_at: null, discarded_at: null,
 });
 
+// Sin company_lead_counts en la base (PGRST202): los conteos van por head counts.
 function setup(results: MockResult[]) {
-  const admin = mockSupabase({ results });
+  const admin = mockSupabase({ results, rpc: Array(5).fill({ data: null, error: { code: 'PGRST202', message: 'no existe' } }) });
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
   return admin;
 }

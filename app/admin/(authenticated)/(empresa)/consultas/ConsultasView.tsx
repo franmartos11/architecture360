@@ -20,7 +20,7 @@ import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { consultasQuery } from '@/lib/consultas-query';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
 import { useLeadArrivals, useTitleCount } from '@/lib/use-lead-arrivals';
-import type { CompanyLead, ConsultasData, ConsultasPage } from '@/lib/company/consultas-data';
+import type { CompanyLead, ConsultasData, ConsultasPage, Paso } from '@/lib/company/consultas-data';
 
 // Consultas de todos los proyectos de la empresa (administradores y gestores):
 // bandeja a la izquierda y detalle a la derecha; debajo de `xl` el detalle ocupa
@@ -39,8 +39,13 @@ import type { CompanyLead, ConsultasData, ConsultasPage } from '@/lib/company/co
 type StageFilter = 'all' | 'descartadas' | LeadStage;
 // '' = el de la pestaña: sin responder, la más vieja primero; el resto, la más reciente.
 type Orden = '' | 'viejas' | 'recientes';
-export interface ConsultasFilters { stage: StageFilter; project: string; responsable: string; orden: Orden; q: string }
-const DEFAULT_FILTERS: ConsultasFilters = { stage: 'all', project: '', responsable: '', orden: '', q: '' };
+// paso: acceso rápido por el próximo paso ('' ninguno, vencido o para hoy).
+export interface ConsultasFilters { stage: StageFilter; project: string; responsable: string; orden: Orden; q: string; paso: '' | Paso }
+const DEFAULT_FILTERS: ConsultasFilters = { stage: 'all', project: '', responsable: '', orden: '', q: '', paso: '' };
+const PASO_LABEL: Record<Paso, string> = { vencido: 'Paso vencido', hoy: 'Para hoy' };
+// Los accesos que se muestran: el elegido, los que tienen alguna, o los dos si no se pudieron contar.
+const PASOS_VISIBLES = (pasos: Record<Paso, number> | null, elegido: '' | Paso): Paso[] =>
+  (['vencido', 'hoy'] as const).filter((p) => p === elegido || !pasos || pasos[p] > 0);
 const ordenDe = (orden: Orden, stage: StageFilter): 'viejas' | 'recientes' => orden || (stage === 'nuevo' ? 'viejas' : 'recientes');
 
 const FORBIDDEN = 'Esto es para administradores y gestores de la empresa.';
@@ -66,7 +71,7 @@ const tabLabel = (name: string, n: number) => (
 );
 
 // Lo que se le pide a la API para unos filtros: el mismo armado que usa la página.
-const queryKey = (f: { project: string; responsable: string; stage: StageFilter; q: string; orden: Orden }): string => consultasQuery(f).toString();
+const queryKey = (f: { project: string; responsable: string; stage: StageFilter; q: string; orden: Orden; paso: '' | Paso }): string => consultasQuery(f).toString();
 
 export default function ConsultasView({ initialData, initialTeam, initialLead = null, initialError = null, initialFilters = DEFAULT_FILTERS, renderedAt, meId = null }: {
   initialData: ConsultasData | null;
@@ -94,6 +99,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   const [project, setProject] = useState(initialFilters.project);
   const [responsable, setResponsable] = useState(initialFilters.responsable); // '' todos, 'sin' sin asignar, o el userId
   const [orden, setOrden] = useState<Orden>(initialFilters.orden);
+  const [paso, setPaso] = useState<'' | Paso>(initialFilters.paso);
   const [text, setText] = useState(initialFilters.q);
   const [q, setQ] = useState(initialFilters.q); // el buscador, ya con la espera de 300 ms
   const [data, setData] = useState<ConsultasData | null>(initialData);
@@ -132,7 +138,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
     return () => clearTimeout(t);
   }, [text]);
 
-  const key = queryKey({ project, responsable, stage, q, orden });
+  const key = queryKey({ project, responsable, stage, q, orden, paso });
   const loading = loadedKey !== `${key}#${reloadTick}`;
 
   useEffect(() => {
@@ -222,14 +228,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
   const changeStatus = async (lead: CompanyLead, status: string): Promise<boolean> => {
     if (status === lead.status || saving === lead.id) return false;
     const previous = lead.status;
-    const apply = (from: string, to: string) => setData((d) => {
-      if (!d) return d;
-      const counts = { ...d.counts };
-      if (from in counts) counts[from as LeadStage] = Math.max(0, counts[from as LeadStage] - 1);
-      if (to in counts) counts[to as LeadStage] += 1;
-      const sinResponder = Math.max(0, d.sinResponder + (to === 'nuevo' ? 1 : 0) - (from === 'nuevo' ? 1 : 0));
-      return { ...d, counts, sinResponder, leads: d.leads.map((l) => (l.id === lead.id ? { ...l, status: to } : l)) };
-    });
+    const apply = (from: string, to: string) => moveStages([{ id: lead.id, from, to }]);
     apply(previous, status);
     patchExtra(lead.id, { status });
     setSaving(lead.id);
@@ -251,6 +250,21 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
       setSaving(null);
     }
   };
+
+  // Cambios de etapa en la lista: la etapa de cada una, los conteos de las pestañas y el título.
+  const moveStages = (moves: { id: string; from: string; to: string }[]) => setData((d) => {
+    if (!d) return d;
+    const counts = { ...d.counts };
+    let sinResponder = d.sinResponder;
+    for (const { from, to } of moves) {
+      if (from === to) continue;
+      if ((LEAD_STAGES as readonly string[]).includes(from)) counts[from as LeadStage] = Math.max(0, counts[from as LeadStage] - 1);
+      if ((LEAD_STAGES as readonly string[]).includes(to)) counts[to as LeadStage] += 1;
+      sinResponder = Math.max(0, sinResponder + (to === 'nuevo' ? 1 : 0) - (from === 'nuevo' ? 1 : 0));
+    }
+    const toOf = new Map(moves.map((m) => [m.id, m.to]));
+    return { ...d, counts, sinResponder, leads: d.leads.map((l) => (toOf.has(l.id) ? { ...l, status: toOf.get(l.id) as string } : l)) };
+  });
 
   const patchExtra = (id: string, patch: Partial<CompanyLead>) =>
     setExtra((e) => (e && e.id === id && e.lead ? { ...e, lead: { ...e.lead, ...patch } } : e));
@@ -353,6 +367,19 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
     for (const l of ok) updateLead(l.id, { assignedTo });
     setBulkBusy(false);
     finishBulk(list, ok, assignedTo ? `asignada${ok.length === 1 ? '' : 's'} a ${memberLabel(assignedTo)}` : `sin responsable`);
+  };
+  // Cambiar la etapa de varias (las que ya están en esa etapa no se tocan). A "Venta cerrada"
+  // no pregunta por la unidad vendida, como el detalle: eso queda para hacerlo de a una.
+  const bulkStage = async (to: string) => {
+    const list = chosen.filter((l) => l.status !== to);
+    if (!to || chosen.length === 0 || bulkBusy) return;
+    if (list.length === 0) { toast(`Ya ${chosen.length === 1 ? 'está' : 'están'} en ${consultaStageLabel(to)}.`); return; }
+    setBulkBusy(true);
+    const ok = await patchMany(list, { status: to });
+    moveStages(ok.map((l) => ({ id: l.id, from: l.status, to })));
+    for (const l of ok) patchExtra(l.id, { status: to });
+    setBulkBusy(false);
+    finishBulk(list, ok, `en ${consultaStageLabel(to)}`);
   };
   const bulkDiscard = async () => {
     const list = chosen;
@@ -478,6 +505,27 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                       )}
                     </button>
                   </div>
+                  {/* Accesos rápidos por el próximo paso: solo si hay alguna (o si no se pudo contar). */}
+                  {PASOS_VISIBLES(data.pasos, paso).length > 0 && (
+                    <div className="flex gap-2 flex-wrap" role="group" aria-label="Próximo paso">
+                      {PASOS_VISIBLES(data.pasos, paso).map((p) => {
+                        const on = paso === p;
+                        const n = data.pasos?.[p];
+                        return (
+                          <button
+                            key={p} type="button" aria-pressed={on} onClick={() => setPaso(on ? '' : p)}
+                            className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-8 px-3 rounded-full border text-[13px] font-medium transition-colors ${
+                              on ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-300 text-gray-800 hover:border-gray-400'
+                            }`}
+                          >
+                            {PASO_LABEL[p]}
+                            {n !== undefined && ' '}
+                            {n !== undefined && <span className={`tabular-nums ${on ? '' : p === 'vencido' ? 'text-red-700' : 'text-gray-600'}`}>{n.toLocaleString('es-AR')}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {filtersOpen && (
                     <div id="consultas-filtros" className="flex flex-col gap-2.5">
                       <select aria-label="Proyecto" value={project} onChange={(e) => setProject(e.target.value)} className={fieldClass}>
@@ -525,9 +573,24 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                         />
                         <span className="tabular-nums">{chosen.length === 0 ? 'Elegí consultas' : `${chosen.length} ${chosen.length === 1 ? 'elegida' : 'elegidas'}`}</span>
                       </label>
-                      <button type="button" onClick={stopSelecting} className={`${linkBtn} !text-xs !text-gray-700`}>Cancelar</button>
+                      {/* Descartar arriba: abajo quedan los dos selectores, a lo ancho (en el celular no entraban tres). */}
+                      <span className="flex items-center gap-1">
+                        <button type="button" disabled={chosen.length === 0 || bulkBusy} onClick={bulkDiscard} className={`${btnSecondary} !min-h-9 !px-3 !text-[13px]`}>
+                          {stage === 'descartadas' ? 'Recuperar' : 'Descartar'}
+                        </button>
+                        <button type="button" onClick={stopSelecting} className={`${linkBtn} !text-xs !text-gray-700`}>Cancelar</button>
+                      </span>
                     </div>
                     <div className="flex gap-2">
+                      {stage !== 'descartadas' && (
+                        <select
+                          aria-label="Pasar a" value="" disabled={chosen.length === 0 || bulkBusy}
+                          onChange={(e) => bulkStage(e.target.value)} className={`${fieldClass} flex-1 min-w-0 !min-h-10 disabled:opacity-50`}
+                        >
+                          <option value="">{bulkBusy ? 'Guardando…' : 'Pasar a…'}</option>
+                          {LEAD_STAGES.map((s) => <option key={s} value={s}>{consultaStageLabel(s)}</option>)}
+                        </select>
+                      )}
                       <select
                         aria-label="Asignar a" value="" disabled={chosen.length === 0 || bulkBusy}
                         onChange={(e) => bulkAssign(e.target.value)} className={`${fieldClass} flex-1 min-w-0 !min-h-10 disabled:opacity-50`}
@@ -536,9 +599,6 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                         <option value="sin">Sin asignar</option>
                         {members.map((m) => <option key={m.userId} value={m.userId}>{m.label}</option>)}
                       </select>
-                      <button type="button" disabled={chosen.length === 0 || bulkBusy} onClick={bulkDiscard} className={`${btnSecondary} !min-h-10 !px-3.5 shrink-0`}>
-                        {stage === 'descartadas' ? 'Recuperar' : 'Descartar'}
-                      </button>
                     </div>
                   </div>
                 )}
@@ -566,7 +626,9 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                         const who = memberLabel(l.assignedTo);
                         // Saldrá de la lista al actualizar: cambió de etapa, o de responsable con ese filtro puesto.
                         const stale = (stage !== 'all' && stage !== 'descartadas' && l.status !== stage)
-                          || (responsable === 'sin' ? l.assignedTo !== null : !!responsable && l.assignedTo !== responsable);
+                          || (responsable === 'sin' ? l.assignedTo !== null : !!responsable && l.assignedTo !== responsable)
+                          || (paso === 'vencido' && !(l.nextStepAt && l.nextStepAt < today))
+                          || (paso === 'hoy' && l.nextStepAt !== today);
                         const picked = selIds.has(l.id);
                         const body = (
                           <span className="min-w-0 flex-1 flex flex-col gap-0.5">

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { requireSalesCompany, companyProjects, type MyCompany } from '@/lib/company/server';
-import { isUuid, loadConsulta, loadConsultas, type CompanyLead, type ConsultasData } from '@/lib/company/consultas-data';
+import { PASOS, isUuid, loadConsulta, loadConsultas, type CompanyLead, type ConsultasData, type Paso } from '@/lib/company/consultas-data';
 import { loadEquipo } from '@/lib/company/equipo-data';
 import { CompanyDataError } from '@/lib/company/data-error';
 import { LEAD_STAGES } from '@/lib/company-dashboard';
@@ -23,6 +23,7 @@ function filtersFromUrl(sp: SearchParams): ConsultasFilters {
     responsable: responsable === 'sin' || isUuid(responsable) ? responsable : '',
     orden: first(sp.orden) === 'recientes' || first(sp.orden) === 'viejas' ? (first(sp.orden) as ConsultasFilters['orden']) : '',
     q: (first(sp.q) ?? '').trim(),
+    paso: PASOS.includes(first(sp.paso) as Paso) ? (first(sp.paso) as Paso) : '',
   };
 }
 

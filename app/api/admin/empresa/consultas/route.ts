@@ -6,7 +6,8 @@ import { serverError } from '@/lib/api-errors';
 
 // Bandeja de consultas de todos los proyectos de la empresa (administradores y
 // gestores). Las descartadas no se listan ni se cuentan, salvo con ?status=descartadas. ?project=<id>&status=<etapa>&q=<texto>
-// &responsable=<userId>|sin (sin = sin asignar; el userId tiene que ser administrador o gestor de la empresa).
+// &responsable=<userId>|sin (sin = sin asignar; el userId tiene que ser administrador o gestor de la empresa)
+// &paso=vencido|hoy (próximo paso antes de hoy, o de hoy). Los conteos salen de company_lead_counts (schema.sql).
 // De a 50: ?orden=viejas|recientes; sin orden, las sin responder más viejas primero y el resto más recientes.
 // ?cursor=<nextCursor> trae la página siguiente, solo { leads, nextCursor } (sin volver a contar).
 // ?id=<uuid>: solo esa consulta ({ lead }), aunque esté descartada (el link directo ?consulta=<id> del panel).

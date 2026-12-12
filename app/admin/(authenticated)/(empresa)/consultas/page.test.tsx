@@ -8,6 +8,7 @@ vi.mock('@/lib/company/server', () => ({ requireSalesCompany: vi.fn(), companyPr
 vi.mock('@/lib/company/consultas-data', () => ({
   loadConsultas: vi.fn(),
   loadConsulta: vi.fn(),
+  PASOS: ['vencido', 'hoy'],
   isUuid: (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
 }));
 vi.mock('@/lib/company/equipo-data', () => ({ loadEquipo: vi.fn() }));
@@ -28,7 +29,7 @@ const company = { id: 'c1', name: 'Acme' };
 const ANA = '11111111-1111-4111-8111-111111111111';
 const ID = '22222222-2222-4222-8222-222222222222';
 const data = (ids: string[] = []) => ({ leads: ids.map((id) => ({ id })), counts: {}, nextCursor: null, projects: [] });
-const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: '', q: '' };
+const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: '', q: '', paso: '' };
 
 const render_ = async (sp: Record<string, string | string[] | undefined> = {}) =>
   render(await ConsultasPage({ searchParams: Promise.resolve(sp) }));
@@ -110,13 +111,13 @@ describe('ConsultasPage', () => {
   });
 
   it('filtros válidos de la URL: se cargan y se pasan a la vista', async () => {
-    await render_({ status: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: ' ana ' });
-    expect(loadConsultas).toHaveBeenCalledWith(company, { status: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: 'ana' });
-    expect(props().initialFilters).toEqual({ stage: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: 'ana' });
+    await render_({ status: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: ' ana ', paso: 'vencido' });
+    expect(loadConsultas).toHaveBeenCalledWith(company, { status: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: 'ana', paso: 'vencido' });
+    expect(props().initialFilters).toEqual({ stage: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: 'ana', paso: 'vencido' });
   });
 
   it('filtros inválidos: cada uno vuelve a su valor por defecto en vez de un 400', async () => {
-    await render_({ status: 'otra', project: 'ajeno', responsable: 'cualquiera', orden: 'x' });
+    await render_({ status: 'otra', project: 'ajeno', responsable: 'cualquiera', orden: 'x', paso: 'manana' });
     expect(loadConsultas).toHaveBeenCalledTimes(1);
     expect(loadConsultas).toHaveBeenCalledWith(company, {});
     expect(props()).toMatchObject({ initialFilters: DEFAULTS, initialError: null });

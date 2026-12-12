@@ -46,8 +46,9 @@ const data = (leads: CompanyLead[], nextCursor: string | null = null, all = lead
   nextCursor,
   projects: [{ id: 'p1', name: 'Torre I' }],
   sinResponder: all,
+  pasos: { vencido: 0, hoy: 0 },
 });
-const DEFAULT_FILTERS_FOR_TEST = { stage: 'all', project: '', responsable: '', orden: '', q: '' } as const;
+const DEFAULT_FILTERS_FOR_TEST = { stage: 'all', project: '', responsable: '', orden: '', q: '', paso: '' } as const;
 const TEAM = [{ userId: '11111111-1111-4111-8111-111111111111', label: 'Ana' }];
 
 class RO { observe() {} unobserve() {} disconnect() {} }
@@ -84,7 +85,7 @@ describe('ConsultasView', () => {
   });
 
   it('los filtros de la URL ya vienen puestos y no se vuelven a pedir', async () => {
-    render(<ConsultasView initialData={data([])} initialTeam={TEAM} initialFilters={{ stage: 'nuevo', project: 'p1', responsable: 'sin', orden: 'recientes', q: 'ana' }} />);
+    render(<ConsultasView initialData={data([])} initialTeam={TEAM} initialFilters={{ stage: 'nuevo', project: 'p1', responsable: 'sin', orden: 'recientes', q: 'ana', paso: '' }} />);
     expect((screen.getByLabelText('Responsable') as HTMLSelectElement).value).toBe('sin');
     expect((screen.getByLabelText('Proyecto') as HTMLSelectElement).value).toBe('p1');
     expect((screen.getByLabelText('Orden') as HTMLSelectElement).value).toBe('recientes');
@@ -145,7 +146,7 @@ describe('ConsultasView', () => {
   });
 
   it('página vieja (atrás/adelante): vuelve a pedir la bandeja con los mismos filtros, una vez', async () => {
-    render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: '', q: '' }} renderedAt={Date.now() - 60_000} />);
+    render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: '', q: '', paso: '' }} renderedAt={Date.now() - 60_000} />);
     await waitFor(() => expect(apiCalls()).toEqual(['/api/admin/empresa/consultas?project=p1']));
     expect(await screen.findByText('Nueva')).toBeTruthy();
     expect(apiCalls()).toHaveLength(1);
@@ -177,7 +178,7 @@ describe('ConsultasView', () => {
 
   it('"Cargar más" pide la página siguiente con el cursor y la agrega abajo', async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify(data([lead('l2', 'Beto'), lead('l1', 'Ana repetida')], null, 2))));
-    render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')], 'c1|x', 3)} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: '', q: '' }} />);
+    render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')], 'c1|x', 3)} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: '', q: '', paso: '' }} />);
     expect(screen.getByText('1 de 3')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Cargar más \(2 restantes\)/ }));
     await waitFor(() => expect(screen.getByText('Beto')).toBeTruthy());
@@ -236,6 +237,36 @@ describe('ConsultasView', () => {
     render(<ConsultasView initialData={data([lead('l1', 'Ana', { assignedTo: TEAM[0].userId }), lead('l2', 'Beto')])} initialTeam={TEAM} initialFilters={{ ...DEFAULT_FILTERS_FOR_TEST, responsable: 'sin' }} />);
     expect(screen.getByText('Ana', { selector: 'span.font-semibold' }).closest('li')?.className).toContain('opacity-60');
     expect(screen.getByText('Beto').closest('li')?.className).not.toContain('opacity-60');
+  });
+
+  it('accesos por el próximo paso: con su número, solo si hay alguna, y piden la bandeja con ?paso=', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ...data([]), pasos: { vencido: 3, hoy: 0 } })));
+    render(<ConsultasView initialData={{ ...data([lead('l1', 'Ana')]), pasos: { vencido: 3, hoy: 0 } }} initialTeam={TEAM} />);
+    const vencido = screen.getByRole('button', { name: 'Paso vencido 3' });
+    expect(screen.queryByRole('button', { name: /Para hoy/ })).toBeNull(); // ninguna para hoy
+    fireEvent.click(vencido);
+    expect(vencido.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(apiCalls()).toEqual(['/api/admin/empresa/consultas?paso=vencido']));
+    fireEvent.click(vencido);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Paso vencido 3' }).getAttribute('aria-pressed')).toBe('false'));
+  });
+
+  it('sin los números (la base no tiene la función): los dos accesos, sin número; ninguna con pasos: no aparecen', () => {
+    const { unmount } = render(<ConsultasView initialData={{ ...data([lead('l1', 'Ana')]), pasos: null }} initialTeam={TEAM} />);
+    expect(screen.getByRole('button', { name: 'Paso vencido' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Para hoy' })).toBeTruthy();
+    unmount();
+    render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} />);
+    expect(screen.queryByRole('group', { name: 'Próximo paso' })).toBeNull();
+  });
+
+  it('con "Paso vencido" puesto, la que ya no tiene el paso vencido queda atenuada', () => {
+    render(<ConsultasView
+      initialData={{ ...data([lead('l1', 'Ana', { nextStepAt: '2020-01-01' }), lead('l2', 'Beto', { nextStepAt: '2999-01-01' })]), pasos: { vencido: 1, hoy: 0 } }}
+      initialTeam={TEAM} initialFilters={{ ...DEFAULT_FILTERS_FOR_TEST, paso: 'vencido' }}
+    />);
+    expect(screen.getByText('Ana', { selector: 'span.font-semibold' }).closest('li')?.className).not.toContain('opacity-60');
+    expect(screen.getByText('Beto').closest('li')?.className).toContain('opacity-60');
   });
 
   it('orden: sin elegir, el de la pestaña (Sin responder, más viejas primero; el resto, más recientes); elegido, se respeta', async () => {
@@ -317,6 +348,28 @@ describe('ConsultasView', () => {
       expect(screen.getAllByText('Sin asignar')).toHaveLength(1);
     });
 
+    it('pasar varias a otra etapa: un PATCH por las que cambian, y se corrigen tarjetas, pestañas y título', async () => {
+      fetchMock.mockImplementation(async () => new Response('{}'));
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez'), lead('l2', 'Beto', { status: 'contactado' }), lead('l3', 'Caro')], null, 3)} initialTeam={TEAM} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
+      fireEvent.click(screen.getByLabelText('Elegir todas'));
+      fireEvent.change(screen.getByLabelText('Pasar a'), { target: { value: 'contactado' } });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Seleccionar' })).toBeTruthy());
+      // Beto ya estaba en Contactado: no se toca.
+      expect(patches()).toEqual(expect.arrayContaining([['/api/admin/leads/l1', { status: 'contactado' }], ['/api/admin/leads/l3', { status: 'contactado' }]]));
+      expect(patches()).toHaveLength(2);
+      expect(screen.getByRole('radio', { name: /^Contactados 2/ })).toBeTruthy(); // 0 + 2 (el fixture cuenta todas como nuevas)
+      expect(screen.getByRole('radio', { name: /^Sin responder 1/ })).toBeTruthy();
+      expect(screen.getByText('1 sin responder')).toBeTruthy();
+      expect(screen.getAllByText('Contactado').length).toBe(3);
+    });
+
+    it('en Descartadas no se cambia la etapa de varias', () => {
+      render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez', { discardedAt: '2026-12-10T00:00:00Z' })])} initialTeam={TEAM} initialFilters={{ ...DEFAULT_FILTERS_FOR_TEST, stage: 'descartadas' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
+      expect(screen.queryByLabelText('Pasar a')).toBeNull();
+    });
+
     it('descartar varias pregunta, las saca de la lista y corrige los conteos; las que fallan quedan elegidas', async () => {
       confirmMock.mockResolvedValue(true);
       fetchMock.mockImplementation(async (url: string) => new Response('{}', { status: String(url).endsWith('/l2') ? 500 : 200 }));
@@ -345,7 +398,7 @@ describe('ConsultasView', () => {
     it('en Descartadas la acción es Recuperar, sin preguntar', async () => {
       fetchMock.mockImplementation(async () => new Response('{}'));
       const d = { ...data([lead('l1', 'Ana Pérez', { discardedAt: '2026-12-10T00:00:00Z' })]), counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 1 } };
-      render(<ConsultasView initialData={d} initialTeam={TEAM} initialFilters={{ stage: 'descartadas', project: '', responsable: '', orden: '', q: '' }} />);
+      render(<ConsultasView initialData={d} initialTeam={TEAM} initialFilters={{ stage: 'descartadas', project: '', responsable: '', orden: '', q: '', paso: '' }} />);
       fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
       fireEvent.click(screen.getByLabelText('Elegir Ana Pérez'));
       fireEvent.click(screen.getByRole('button', { name: 'Recuperar' }));
