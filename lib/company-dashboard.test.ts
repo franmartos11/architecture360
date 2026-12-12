@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCompanyDashboard, buildFunnel, summarizeInventory, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
+import { buildCompanyDashboard, buildFunnel, countOrigins, summarizeInventory, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
 
 const projects = [
   { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true },
@@ -172,4 +172,23 @@ describe('mergeAttention', () => {
 
 describe('UNANSWERED_ALERT_DAYS', () => {
   it('la alerta de días sin respuesta es a los 7', () => expect(UNANSWERED_ALERT_DAYS).toBe(7));
+});
+
+describe('countOrigins', () => {
+  it('agrupa por nombre del origen, de más a menos, con "Sin origen" al final', () => {
+    expect(countOrigins([
+      { source: null }, { source: null }, { source: null },
+      { source: 'whatsapp_bot' }, { source: 'sitio' }, { source: 'web' }, { source: 'form_modal' }, { source: 'home_contact_form' }, { source: 'instagram' },
+    ])).toEqual([
+      { label: 'Formulario del sitio', count: 2 },
+      { label: 'Sitio', count: 2 },
+      { label: 'instagram', count: 1 },
+      { label: 'WhatsApp', count: 1 },
+      { label: 'Sin origen', count: 3 },
+    ]);
+  });
+
+  it('sin consultas: lista vacía', () => {
+    expect(countOrigins([])).toEqual([]);
+  });
 });

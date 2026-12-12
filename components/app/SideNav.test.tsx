@@ -33,6 +33,14 @@ describe('SideNav', () => {
     expect(screen.getByText('Empresa')).toBeTruthy();
   });
 
+  it('Equipo va al final, tras una línea (como Configuración en el proyecto)', () => {
+    render(<SideNav variant="company" items={items} title="Acme" />);
+    const links = screen.getAllByRole('link');
+    expect(links.at(-1)?.textContent).toBe('Equipo');
+    expect(links.at(-1)?.parentElement?.className).toContain('border-t');
+    expect(screen.getByRole('link', { name: /Proyectos/ }).parentElement?.className).not.toContain('border-t');
+  });
+
   it('marca la activa con aria-current="page"', () => {
     path = '/admin/consultas';
     render(<SideNav variant="company" items={items} title="Acme" />);

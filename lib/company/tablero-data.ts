@@ -4,8 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rangeSince } from '@/lib/analytics/metrics';
 import {
-  buildCompanyDashboard, leadAgeDays, mergeAttention, summarizeInventory, weekBounds,
-  type CompanyDashboardNumbers, type InventorySummary,
+  buildCompanyDashboard, countOrigins, leadAgeDays, mergeAttention, weekBounds,
+  type CompanyDashboardNumbers, type OrigenCount,
 } from '@/lib/company-dashboard';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { leadUnitName } from '@/lib/lead-display';
@@ -21,7 +21,8 @@ export interface TableroData extends CompanyDashboardNumbers {
   range: TableroRange;
   company: { name: string; maxProjects: number; projectCount: number };
   week: { days: string[]; today: string };
-  inventory: InventorySummary;
+  /** Consultas del período por origen (WhatsApp, chat, formulario…). */
+  origenes: OrigenCount[];
   attention: {
     id: string; projectId: string; projectName: string; name: string | null; unitName: string | null; source: string | null;
     phone: string | null; email: string | null; createdAt: string; ageDays: number; assignedTo: string | null;
@@ -48,20 +49,18 @@ const unitProject = (u: UnitRow): string | null => one(one(u.floors)?.buildings)
  * Tablero de la empresa: lo usan la ruta /api/admin/empresa/tablero y la página
  * (servidor). Service role, siempre acotado a los proyectos de la empresa; los
  * visitantes salen con la sesión (la función de métricas exige gestor en adelante).
- * Devuelve null si `project` no es de la empresa.
  */
 export async function loadTablero(
   company: MyCompany,
-  opts: { range: TableroRange; project: string | null; now?: Date },
-): Promise<TableroData | null> {
-  const { range, project: projectFilter } = opts;
+  opts: { range: TableroRange; now?: Date },
+): Promise<TableroData> {
+  const { range } = opts;
   const now = opts.now ?? new Date();
   const week = weekBounds(now);
   const since = rangeSince(range, now.getTime());
   const admin = createAdminClient();
 
   const projects = await companyProjects(company.id);
-  if (projectFilter && !projects.some((p) => p.id === projectFilter)) return null;
   const ids = projects.map((p) => p.id);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
 
@@ -74,7 +73,7 @@ export async function loadTablero(
     return {
       ...base,
       ...buildCompanyDashboard({ projects, visitorsByProject: new Map(), leadsInRange: [], uncontacted: [], upcomingVisits: [], visitsDone: 0, units: [] }),
-      inventory: summarizeInventory([]),
+      origenes: [],
       attention: [],
       attentionTotal: 0,
       upcoming: [],
@@ -109,8 +108,8 @@ export async function loadTablero(
     equipo,
   ] = await Promise.all([
     visitorsPromise,
-    fetchAll<{ id: string; project_id: string; status: string | null; created_at: string }>((from, to) =>
-      admin.from('leads').select('id, project_id, status, created_at').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
+    fetchAll<{ id: string; project_id: string; status: string | null; source: string | null; created_at: string }>((from, to) =>
+      admin.from('leads').select('id, project_id, status, source, created_at').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
     ),
     fetchAll<{ project_id: string; assigned_to: string | null }>((from, to) =>
       admin.from('leads').select('project_id, assigned_to').in('project_id', ids).is('discarded_at', null).eq('status', 'nuevo').order('created_at').range(from, to),
@@ -218,7 +217,7 @@ export async function loadTablero(
   return {
     ...base,
     ...numbers,
-    inventory: summarizeInventory(projectFilter ? units.filter((u) => u.projectId === projectFilter) : units),
+    origenes: countOrigins(leadsInRange),
     attention: mergeAttention(overdueRes.data ?? [], oldestRes.data ?? [], LIST).map((l) => ({
       id: l.id as string,
       projectId: l.project_id as string,

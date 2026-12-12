@@ -1,7 +1,11 @@
 import type { CompanyRole } from './company-roles';
 
 // `icon`: atributo `d` de un <path> en una grilla de 24x24 (trazo), como NavIcon del panel de proyecto.
-export interface NavItem { href: string; label: string; key: string; icon: string }
+export interface NavItem {
+  href: string; label: string; key: string; icon: string;
+  /** Va abajo, tras una línea (como Configuración en el menú del proyecto). */
+  separated?: boolean;
+}
 
 const ICONS: Record<string, string> = {
   tablero: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
@@ -31,7 +35,7 @@ export function companyNavItems({ role, inSupport }: { role: CompanyRole | null;
   const sales = role === 'administrador' || role === 'gestor';
   return COMPANY_ITEMS
     .filter((i) => (!i.sales || sales) && !(inSupport && i.key === 'equipo'))
-    .map(({ href, label, key }) => ({ href, label, key, icon: ICONS[key] }));
+    .map(({ href, label, key }) => ({ href, label, key, icon: ICONS[key], ...(key === 'equipo' ? { separated: true } : {}) }));
 }
 
 export const PLATFORM_NAV: NavItem[] = [

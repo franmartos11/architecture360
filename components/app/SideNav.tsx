@@ -20,7 +20,7 @@ export default function SideNav({
   uncontacted?: Promise<number> | number;
   /** Nombre de la empresa, o "Plataforma". */
   title: string;
-  /** "Soporte" en modo soporte. */
+  /** Debajo del nombre: el email de quien entra, o "Soporte" en modo soporte. */
   subtitle?: string | null;
 }) {
   const pathname = usePathname() ?? '';
@@ -64,6 +64,19 @@ export default function SideNav({
   const activeLabel = activeItem?.label ?? null;
   const { ref: navRef, box: navBox } = useSlidingIndicator<HTMLElement>(activeKey, mobileNavOpen);
 
+  const main = items.filter((i) => !i.separated);
+  const separated = items.filter((i) => i.separated);
+  const renderItem = (item: NavItem) => {
+    const active = item.key === activeKey;
+    return (
+      <Link key={item.key} href={item.href} data-indicator={item.key} aria-current={active ? 'page' : undefined} className={itemClass(active)}>
+        <NavIcon d={item.icon} />
+        <span className="flex-1">{item.label}</span>
+        {item.key === 'consultas' && count != null && <UncontactedBadge count={count} />}
+      </Link>
+    );
+  };
+
   const itemClass = (active: boolean) =>
     `flex items-center gap-2.5 min-h-[40px] px-2.5 rounded-lg text-sm transition-[color,background-color,transform] duration-150 active:scale-[0.98] ${
       active ? `text-gray-900 font-semibold ${navBox ? '' : 'bg-[#EAE7E0]'}` : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
@@ -91,16 +104,12 @@ export default function SideNav({
         <p className="px-2.5 pt-2 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-500">
           {variant === 'platform' ? 'Plataforma' : 'Empresa'}
         </p>
-        {items.map((item) => {
-          const active = item.key === activeKey;
-          return (
-            <Link key={item.key} href={item.href} data-indicator={item.key} aria-current={active ? 'page' : undefined} className={itemClass(active)}>
-              <NavIcon d={item.icon} />
-              <span className="flex-1">{item.label}</span>
-              {item.key === 'consultas' && count != null && <UncontactedBadge count={count} />}
-            </Link>
-          );
-        })}
+        {main.map(renderItem)}
+        {separated.length > 0 && (
+          <div className="pt-3 mt-2 border-t border-gray-200/80 flex flex-col gap-1">
+            {separated.map(renderItem)}
+          </div>
+        )}
       </nav>
     </aside>
   );

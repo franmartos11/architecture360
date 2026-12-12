@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import ScheduleVisitSheet from '@/components/admin/ScheduleVisitSheet';
-import { Avatar, Badge, Card, CardHeader, IconButton, PageHeader, ProgressBar, SegmentedTabs, btnPrimary, fieldClass } from '@/components/admin/panel-ui';
+import { Avatar, Badge, Card, CardHeader, IconButton, PageHeader, ProgressBar, SegmentedTabs, btnPrimary } from '@/components/admin/panel-ui';
 import { openProject as openProjectAndGo } from '@/lib/open-project';
 import { sourceLabel } from '@/lib/lead-sources';
 import type { TableroData, TableroRange, TableroVisit } from '@/lib/company/tablero-data';
@@ -14,7 +14,7 @@ import { UNANSWERED_ALERT_DAYS, waLink } from '@/lib/company-dashboard';
 import { fmtDuracion } from '@/lib/response-times';
 
 // Tablero de la empresa (administradores y gestores): lo urgente primero, la
-// semana, el inventario, el embudo del visitante a la venta y cada proyecto.
+// semana, de dónde llegan las consultas, el embudo del visitante a la venta y cada proyecto.
 // Cada fila lleva al proyecto, que se sigue manejando desde /admin/proyectos.
 
 type Range = TableroRange;
@@ -30,13 +30,7 @@ const RANGE_TEXT: Record<Range, string> = { '7': 'Últimos 7 días', '30': 'Últ
 const AR_TZ = 'America/Argentina/Buenos_Aires';
 
 const fmtInt = (n: number) => n.toLocaleString('es-AR');
-const fmtMoney = (currency: string, amount: number) => {
-  try {
-    return new Intl.NumberFormat('es-AR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
-  } catch {
-    return `${currency} ${fmtInt(Math.round(amount))}`;
-  }
-};
+const pctOf = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
 const fmtStepDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: AR_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 const fmtVisit = (iso: string) =>
@@ -58,35 +52,31 @@ const openBtn = 'inline-flex items-center justify-center min-h-[44px] sm:min-h-9
 const linkBtn = 'inline-flex items-center min-h-[44px] sm:min-h-0 text-left font-semibold text-gray-900 hover:underline disabled:opacity-60';
 
 // El servidor entrega el tablero ya armado (initialData); acá solo se vuelve a pedir
-// al cambiar el período o el proyecto, después de agendar una visita, o al volver
+// al cambiar el período, después de agendar una visita, o al volver
 // con atrás/adelante a una página vieja (renderedAt). Un initialData nuevo no pisa
 // lo que el usuario eligió.
-export default function TableroView({ initialData, initialError = null, initialProject = '', renderedAt }: {
+export default function TableroView({ initialData, initialError = null, renderedAt }: {
   initialData: TableroData | null;
   initialError?: string | null;
-  initialProject?: string;
   /** Cuándo armó el servidor la página (Date.now()). */
   renderedAt?: number;
 }) {
   const toast = useToast();
   const [range, setRange] = useState<Range>(initialData?.range ?? '30');
-  const [projectFilter, setProjectFilter] = useState(initialProject);
   const [data, setData] = useState<TableroData | null>(initialData);
   const [loadError, setLoadError] = useState(initialError ?? '');
   const [opening, setOpening] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const [reload, setReload] = useState(0);
-  // Qué filtro ya está pintado: el que vino del servidor, y después el último pedido.
-  const loadedKey = useRef(`${initialData?.range ?? '30'}|${initialProject}`);
+  // Qué período ya está pintado: el que vino del servidor, y después el último pedido.
+  const loadedKey = useRef<string>(initialData?.range ?? '30');
   useStaleReload(renderedAt, () => setReload((n) => n + 1));
 
   useEffect(() => {
-    const key = `${range}|${projectFilter}`;
-    if (reload === 0 && key === loadedKey.current) return;
-    loadedKey.current = key;
+    if (reload === 0 && range === loadedKey.current) return;
+    loadedKey.current = range;
     let cancelled = false;
     const qs = new URLSearchParams({ range });
-    if (projectFilter) qs.set('project', projectFilter);
     fetch(`/api/admin/empresa/tablero?${qs}`)
       .then(async (res) => {
         if (res.status === 401) { window.location.href = '/admin/login'; return; }
@@ -98,7 +88,7 @@ export default function TableroView({ initialData, initialError = null, initialP
       })
       .catch(() => { if (!cancelled) setLoadError('No se pudo cargar el tablero. Probá de nuevo en un rato.'); });
     return () => { cancelled = true; };
-  }, [range, projectFilter, reload]);
+  }, [range, reload]);
 
   // Entra al proyecto y va a la pantalla pedida.
   const openProject = async (projectId: string, href: string, key: string) => {
@@ -112,7 +102,6 @@ export default function TableroView({ initialData, initialError = null, initialP
   };
 
   const t = data?.totals;
-  const inv = data?.inventory;
   const todayVisits = data ? data.weekVisits.filter((v) => dayKey(v.start) === data.week.today) : [];
 
   const weekIds = new Set(data?.weekVisits.map((v) => v.id));
@@ -150,7 +139,7 @@ export default function TableroView({ initialData, initialError = null, initialP
         {loadError && <p role="alert" className="m-0 text-sm text-red-700">{loadError}</p>}
         {!data && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
 
-        {data && t && inv && (
+        {data && t && (
           <>
             <div className="flex flex-wrap gap-5 items-start">
               {/* Lo urgente primero */}
@@ -250,36 +239,28 @@ export default function TableroView({ initialData, initialError = null, initialP
                 </Card>
 
                 <Card padded={false}>
-                  <div className="px-4 sm:px-5 py-4 flex items-start justify-between gap-3 flex-wrap">
-                    <div className="flex flex-col gap-0.5 min-w-0">
-                      <h2 className="m-0 text-[15px] font-semibold text-gray-900">Inventario</h2>
-                      <p className="m-0 text-[13px] text-gray-600">{projectFilter ? 'Un proyecto' : 'Todos los proyectos'}</p>
-                    </div>
-                    <select
-                      aria-label="Proyecto del inventario" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}
-                      className={`${fieldClass} !w-auto max-w-full !min-h-[44px] sm:!min-h-9`}
-                    >
-                      <option value="">Todos los proyectos</option>
-                      {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
+                  <div className="px-4 sm:px-5 py-4 flex flex-col gap-0.5">
+                    <h2 className="m-0 text-[15px] font-semibold text-gray-900">De dónde llegan las consultas</h2>
+                    <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · {fmtInt(t.leads)} {t.leads === 1 ? 'consulta' : 'consultas'}</p>
                   </div>
-                  <div className="px-4 sm:px-5 pb-5 flex flex-col gap-3">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-[22px] font-semibold text-gray-900 tabular-nums">{fmtInt(inv.available)}</span>
-                      <span className="text-[13px] text-gray-600">de {fmtInt(inv.total)} unidades disponibles</span>
-                    </div>
-                    <ProgressBar value={inv.sold + inv.reserved} max={inv.total} />
-                    <div className="flex gap-x-4 gap-y-1 flex-wrap text-[13px] text-gray-600">
-                      <span>{fmtInt(inv.sold)} {inv.sold === 1 ? 'vendida' : 'vendidas'}</span>
-                      <span>{fmtInt(inv.reserved)} {inv.reserved === 1 ? 'reservada' : 'reservadas'}</span>
-                      <span>{fmtInt(inv.available)} {inv.available === 1 ? 'disponible' : 'disponibles'}</span>
-                    </div>
-                    <div className="border-t border-gray-100 pt-3 flex justify-between items-baseline gap-3">
-                      <span className="text-[13px] text-gray-600">Monto vendido</span>
-                      <span className="text-base font-semibold text-gray-900 tabular-nums text-right">
-                        {inv.soldValue.length ? inv.soldValue.map((v) => fmtMoney(v.currency, v.amount)).join(' + ') : '—'}
-                      </span>
-                    </div>
+                  <div className="px-4 sm:px-5 pb-5">
+                    {data.origenes.length === 0
+                      ? <p className="m-0 text-[13px] text-gray-600">Todavía no llegaron consultas en este período.</p>
+                      : (
+                        <ul aria-label="Consultas por origen" className="m-0 p-0 list-none flex flex-col gap-3">
+                          {data.origenes.map((o) => (
+                            <li key={o.label} className="flex flex-col gap-1.5">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-sm text-gray-900">{o.label}</span>
+                                <span className="text-[13px] text-gray-600 tabular-nums">
+                                  <span className="font-semibold text-gray-900">{fmtInt(o.count)}</span> · {pctOf(o.count, t.leads)} %
+                                </span>
+                              </div>
+                              <ProgressBar value={o.count} max={t.leads} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                   </div>
                 </Card>
               </div>
@@ -410,7 +391,7 @@ export default function TableroView({ initialData, initialError = null, initialP
       </main>
       {data && (
         <ScheduleVisitSheet
-          open={scheduling} projects={data.projects} defaultProjectId={projectFilter}
+          open={scheduling} projects={data.projects}
           onClose={() => setScheduling(false)}
           onScheduled={() => { setScheduling(false); setReload((n) => n + 1); }}
         />

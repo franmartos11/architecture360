@@ -1,4 +1,5 @@
 import { normalizarTelefono } from '@/lib/whatsapp-bot/reglas';
+import { sourceLabel } from '@/lib/lead-sources';
 
 // Tablero de la empresa: suma lo de todos sus proyectos (consultas, visitas,
 // visitantes y unidades). Puro: la ruta /api/admin/empresa/tablero junta las
@@ -117,6 +118,21 @@ export function summarizeInventory(units: CompanyDashboardInput['units']): Inven
     sold: n('sold'),
     soldValue: [...soldValue.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, amount })),
   };
+}
+
+export const SIN_ORIGEN = 'Sin origen';
+export interface OrigenCount { label: string; count: number }
+
+/**
+ * Consultas por origen (leads.source en palabras, lib/lead-sources). Dos códigos
+ * con el mismo nombre (sitio / web) suman juntos. De más a menos; "Sin origen"
+ * siempre al final.
+ */
+export function countOrigins(leads: { source: string | null }[]): OrigenCount[] {
+  const by = countBy(leads, (l) => sourceLabel(l.source) ?? SIN_ORIGEN);
+  return [...by.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => Number(a.label === SIN_ORIGEN) - Number(b.label === SIN_ORIGEN) || b.count - a.count || a.label.localeCompare(b.label, 'es'));
 }
 
 const AR_TZ = 'America/Argentina/Buenos_Aires';

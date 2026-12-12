@@ -39,21 +39,21 @@ describe('loadTablero', () => {
 
   it('devuelve la forma del tablero con los números de la empresa', async () => {
     const { session } = setup(queue({ data: [unit('p1', 'sold', 100), unit('p1', 'available', 90)] }));
-    const data = await loadTablero(company, { range: '7', project: null });
+    const data = await loadTablero(company, { range: '7' });
     expect(data).toMatchObject({
       range: '7',
       company: { name: 'Acme', maxProjects: 8, projectCount: 1 },
       attention: [], attentionTotal: 0, upcoming: [], weekVisits: [],
-      inventory: { total: 2, sold: 1, available: 1 },
+      origenes: [{ label: 'Sin origen', count: 1 }],
     });
-    expect(data!.totals).toMatchObject({ leads: 1, uncontacted: 1, visitors: 10, units: { total: 2, sold: 1 } });
-    expect(data!.week.days).toHaveLength(7);
+    expect(data.totals).toMatchObject({ leads: 1, uncontacted: 1, visitors: 10, units: { total: 2, sold: 1 } });
+    expect(data.week.days).toHaveLength(7);
     expect(session.rpc).toHaveBeenCalledWith('site_metrics_summary', expect.objectContaining({ p_project_id: 'p1' }));
   });
 
   it('las unidades salen en una sola consulta con join interno, sin pasar antes por floors ni buildings', async () => {
     const { admin } = setup(queue({ data: [unit('p1', 'sold', 1)] }));
-    await loadTablero(company, { range: '30', project: null });
+    await loadTablero(company, { range: '30' });
     const tables = admin.from.mock.calls.map((c) => c[0]);
     expect(tables).not.toContain('floors');
     expect(tables).not.toContain('buildings');
@@ -66,8 +66,8 @@ describe('loadTablero', () => {
   it('acepta floors y buildings como arreglos (forma alternativa de PostgREST)', async () => {
     const arr = (project: string, status: string) => ({ floors: [{ buildings: [{ project_id: project }] }], status, price: 1, currency: 'USD' });
     setup(queue({ data: [arr('p1', 'sold'), arr('p1', 'available')] }));
-    const data = await loadTablero(company, { range: '30', project: null });
-    expect(data!.totals.units).toMatchObject({ total: 2, sold: 1, available: 1 });
+    const data = await loadTablero(company, { range: '30' });
+    expect(data.totals.units).toMatchObject({ total: 2, sold: 1, available: 1 });
   });
 
   it('tiempo de respuesta: el primer cambio de etapa de cada consulta del período, con el nombre de quien lo hizo', async () => {
@@ -83,8 +83,8 @@ describe('loadTablero', () => {
     q[0] = leads;
     q[1] = { data: [{ project_id: 'p1', assigned_to: 'u9' }] };
     const { admin } = setup(q);
-    const data = await loadTablero(company, { range: '30', project: null });
-    expect(data!.respuesta).toEqual({
+    const data = await loadTablero(company, { range: '30' });
+    expect(data.respuesta).toEqual({
       respondidas: 1,
       medianaMs: 2 * 3_600_000,
       filas: [
@@ -97,30 +97,30 @@ describe('loadTablero', () => {
     expect(ev.in).toHaveBeenCalledWith('project_id', ['p1']);
   });
 
-  it('project de otra empresa: null sin consultar nada más', async () => {
-    const { admin } = setup([]);
-    expect(await loadTablero(company, { range: '30', project: 'ajeno' })).toBeNull();
-    expect(admin.from).not.toHaveBeenCalled();
-  });
-
-  it('project propio filtra el inventario pero no los totales', async () => {
-    vi.mocked(companyProjects).mockResolvedValue([P1, { ...P1, id: 'p2', name: 'B' }]);
-    setup(queue({ data: [unit('p1', 'sold', 10), unit('p2', 'available', 5), unit('p2', 'available', 5)] }), [{ data: { visitors: 1 } }, { data: { visitors: 1 } }]);
-    const data = await loadTablero(company, { range: '30', project: 'p2' });
-    expect(data!.inventory).toMatchObject({ total: 2, sold: 0, available: 2 });
-    expect(data!.totals.units.total).toBe(3);
+  it('origenes: las consultas del período por origen, de más a menos', async () => {
+    const q = queue({ data: [] });
+    q[0] = { data: [
+      { id: 'l1', project_id: 'p1', status: 'nuevo', source: 'whatsapp_bot', created_at: '2026-12-10T10:00:00Z' },
+      { id: 'l2', project_id: 'p1', status: 'nuevo', source: 'sitio', created_at: '2026-12-10T10:00:00Z' },
+      { id: 'l3', project_id: 'p1', status: 'nuevo', source: 'web', created_at: '2026-12-10T10:00:00Z' },
+      { id: 'l4', project_id: 'p1', status: 'nuevo', source: null, created_at: '2026-12-10T10:00:00Z' },
+    ] };
+    const { admin } = setup(q);
+    const data = await loadTablero(company, { range: '30' });
+    expect(data.origenes).toEqual([{ label: 'Sitio', count: 2 }, { label: 'WhatsApp', count: 1 }, { label: 'Sin origen', count: 1 }]);
+    expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith(expect.stringContaining('source'));
   });
 
   it('empresa sin proyectos: todo en cero', async () => {
     vi.mocked(companyProjects).mockResolvedValue([]);
     setup([]);
-    const data = await loadTablero(company, { range: '30', project: null });
-    expect(data!.projects).toEqual([]);
-    expect(data!.attentionTotal).toBe(0);
+    const data = await loadTablero(company, { range: '30' });
+    expect(data.projects).toEqual([]);
+    expect(data.attentionTotal).toBe(0);
   });
 
   it('error de la base: lo tira', async () => {
     setup([{ data: null, error: { message: 'boom' } }, ...queue({ data: [] }).slice(1)]);
-    await expect(loadTablero(company, { range: '30', project: null })).rejects.toBeTruthy();
+    await expect(loadTablero(company, { range: '30' })).rejects.toBeTruthy();
   });
 });

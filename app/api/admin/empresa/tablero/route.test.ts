@@ -95,7 +95,8 @@ describe('GET /api/admin/empresa/tablero', () => {
     ]);
     expect(body.weekVisits).toEqual([{ id: 'v2', projectId: 'p1', projectName: 'Torre I', name: 'Beto', start: '2026-12-11T14:00:00Z', status: 'agendada' }]);
     expect(body.week.days).toHaveLength(7);
-    expect(body.inventory).toMatchObject({ total: 2, sold: 1, available: 1 });
+    expect(body.inventory).toBeUndefined();
+    expect(body.origenes).toEqual(expect.any(Array));
     expect(body.upcoming).toEqual([{ id: 'v1', projectId: 'p1', projectName: 'Torre I', name: 'Ana', start: '2026-12-10T14:00:00Z', status: 'confirmada' }]);
     expect(body.projects[0]).toMatchObject({ id: 'p1', visitors: 40, leads: 2, uncontacted: 1, upcomingVisits: 1, unitsSold: 1, unitsTotal: 2 });
 
@@ -152,32 +153,9 @@ describe('GET /api/admin/empresa/tablero', () => {
     expect((await (await get()).json()).attentionTotal).toBe(0);
   });
 
-  it('?project= de otra empresa: 404 sin consultar nada más', async () => {
-    const { admin } = setup([{ data: [{ id: 'p1', name: 'Torre I', slug: 't', published: true }] }]);
-    const res = await get('30', '&project=ajeno');
-    expect(res.status).toBe(404);
-    expect(admin.from).toHaveBeenCalledTimes(1);
-  });
-
-  it('?project= vacío devuelve todos los proyectos', async () => {
+  it('?project= ya no filtra nada: se ignora', async () => {
     setup([{ data: [] }]);
-    expect((await get('30', '&project=')).status).toBe(200);
-  });
-
-  it('?project= propio filtra el inventario y deja la tabla de proyectos completa', async () => {
-    setup(
-      [
-        { data: [{ id: 'p1', name: 'A', slug: 'a', published: true }, { id: 'p2', name: 'B', slug: 'b', published: true }] },
-        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { count: 0 }, { data: [] }, { data: [] }, { data: [] }, { count: 0 },
-        { data: [{ floors: { buildings: { project_id: 'p1' } }, status: 'sold', price: 10, currency: 'USD' }, { floors: { buildings: { project_id: 'p2' } }, status: 'available', price: 5, currency: 'USD' }, { floors: { buildings: { project_id: 'p2' } }, status: 'available', price: 5, currency: 'USD' }] }, // units
-        { data: [] }, // cambios de etapa (tiempo de respuesta)
-      ],
-      [{ data: { visitors: 1 } }, { data: { visitors: 1 } }],
-    );
-    const body = await (await get('30', '&project=p2')).json();
-    expect(body.inventory).toMatchObject({ total: 2, sold: 0, available: 2 });
-    expect(body.totals.units.total).toBe(3);
-    expect(body.projects).toHaveLength(2);
+    expect((await get('30', '&project=ajeno')).status).toBe(200);
   });
 
   it('error de la base: 500', async () => {

@@ -16,7 +16,7 @@ const data = (name: string, range: '7' | '30' | 'all' = '30'): TableroData => ({
   totals: { leads: 3, conversion: null, uncontacted: 1, upcomingVisits: 0, visitsDone: 0, visitors: 5, units: { total: 2, available: 1, reserved: 0, sold: 1 }, soldValue: [] },
   funnel: [],
   projects: [{ id: 'p1', name: 'Torre I', slug: 't', published: true, visitors: 5, leads: 3, uncontacted: 1, upcomingVisits: 0, unitsTotal: 2, unitsSold: 1 }],
-  inventory: { total: 2, available: 1, reserved: 0, sold: 1, soldValue: [], availableValue: [] },
+  origenes: [{ label: 'WhatsApp', count: 2 }, { label: 'Sin origen', count: 1 }],
   attention: [], attentionTotal: 0, upcoming: [], weekVisits: [],
 } as unknown as TableroData);
 
@@ -50,11 +50,14 @@ describe('TableroView', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('range=7');
   });
 
-  it('al cambiar el proyecto del inventario pide con ?project=', async () => {
+  it('muestra de dónde llegan las consultas, con su porcentaje; sin inventario', () => {
     render(<TableroView initialData={data('Acme')} />);
-    fireEvent.change(screen.getByLabelText('Proyecto del inventario'), { target: { value: 'p1' } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(String(fetchMock.mock.calls[0][0])).toContain('project=p1');
+    const list = screen.getByRole('list', { name: 'Consultas por origen' });
+    expect(list.textContent).toContain('WhatsApp');
+    expect(list.textContent).toContain('67 %');
+    expect(list.textContent).toContain('Sin origen');
+    expect(screen.queryByText('Inventario')).toBeNull();
+    expect(screen.queryByLabelText('Proyecto del inventario')).toBeNull();
   });
 
   it('un initialData nuevo (router.refresh) no pisa el filtro elegido ni vuelve a pedir', async () => {

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { requireSalesCompany, companyProjects } from '@/lib/company/server';
+import { requireSalesCompany } from '@/lib/company/server';
 import { loadTablero, type TableroData } from '@/lib/company/tablero-data';
 import { parseRange } from '@/lib/analytics/metrics';
 import { PageHeader } from '@/components/admin/panel-ui';
@@ -7,11 +7,10 @@ import TableroView from './TableroView';
 import { requestTime } from '@/lib/request-time';
 
 // Tablero de la empresa, armado en el servidor: llega con sus datos, sin pedirlos
-// de nuevo al hidratar. ?range=7|30|all y ?project=<id> eligen lo que se ve.
-export default async function TableroPage({ searchParams }: { searchParams: Promise<{ range?: string; project?: string }> }) {
+// de nuevo al hidratar. ?range=7|30|all elige el período.
+export default async function TableroPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const sp = await searchParams;
   const range = parseRange(sp.range ?? null);
-  const project = sp.project?.trim() || null;
 
   const access = await requireSalesCompany();
   if ('response' in access) {
@@ -26,18 +25,14 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  // Un ?project= que no es de la empresa se ignora: se muestra el tablero completo.
-  const company = access.working.company;
-  const validProject = project && (await companyProjects(company.id)).some((p) => p.id === project) ? project : null;
-
   let data: TableroData | null = null;
   let error: string | null = null;
   try {
-    data = await loadTablero(company, { range, project: validProject });
+    data = await loadTablero(access.working.company, { range });
   } catch (e) {
     console.error('[tablero]', e);
     error = 'No se pudo cargar el tablero.';
   }
 
-  return <TableroView initialData={data} initialError={error} initialProject={validProject ?? ''} renderedAt={requestTime()} />;
+  return <TableroView initialData={data} initialError={error} renderedAt={requestTime()} />;
 }

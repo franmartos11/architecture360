@@ -25,7 +25,7 @@ export default async function CompanyLayout({ children }: { children: React.Reac
   return (
     <div className="atrium-ui min-h-[calc(100dvh-var(--app-bar-h))] bg-[#F5F3EE] flex flex-col md:flex-row">
       {items.length > 0 && (
-        <SideNav variant="company" items={items} uncontacted={uncontacted} title={title} subtitle={support ? 'Soporte' : null} />
+        <SideNav variant="company" items={items} uncontacted={uncontacted} title={title} subtitle={support ? 'Soporte' : mine?.user.email ?? null} />
       )}
       <div className="flex-1 min-w-0">{children}</div>
     </div>
