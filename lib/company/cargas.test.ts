@@ -20,15 +20,38 @@ beforeEach(() => {
 });
 
 describe('loadCargas', () => {
-  it('cuenta por responsable las abiertas (ni descartadas ni cerradas) y cuántas siguen en Nuevo', async () => {
-    const admin = setup([{ data: [
-      { assigned_to: 'u1', status: 'nuevo' }, { assigned_to: 'u1', status: 'contactado' }, { assigned_to: 'u2', status: 'negociacion' },
-    ] }]);
-    expect(await loadCargas('c1')).toEqual({ u1: { abiertas: 2, sinResponder: 1 }, u2: { abiertas: 1, sinResponder: 0 } });
+  it('cuenta en la base (company_member_loads) con los proyectos de la empresa y la fecha de hoy', async () => {
+    const admin = mockSupabase({ rpc: [{ data: [
+      { assigned_to: 'u1', abiertas: 2, sin_responder: 1, vencidas: '3' }, { assigned_to: 'u2', abiertas: '0', sin_responder: 0, vencidas: 1 },
+    ] }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await loadCargas('c1')).toEqual({ u1: { abiertas: 2, sinResponder: 1, vencidas: 3 }, u2: { abiertas: 0, sinResponder: 0, vencidas: 1 } });
+    expect(admin.rpc).toHaveBeenCalledWith('company_member_loads', { p_project_ids: ['p1', 'p2'], p_today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it('sin la función en la base: baja las filas; abiertas (ni descartadas ni cerradas), en Nuevo y con el paso vencido (cualquier etapa)', async () => {
+    const admin = mockSupabase({ rpc: [{ error: { code: 'PGRST202' } }], results: [{ data: [
+      { assigned_to: 'u1', status: 'nuevo', next_step_at: null },
+      { assigned_to: 'u1', status: 'contactado', next_step_at: '2000-01-01' },
+      { assigned_to: 'u2', status: 'cerrado', next_step_at: '2000-01-01' },
+      { assigned_to: 'u2', status: 'negociacion', next_step_at: '2999-01-01' },
+    ] }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await loadCargas('c1')).toEqual({ u1: { abiertas: 2, sinResponder: 1, vencidas: 1 }, u2: { abiertas: 1, sinResponder: 0, vencidas: 1 } });
     const q = admin.from.mock.results[0].value;
     expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
     expect(q.is).toHaveBeenCalledWith('discarded_at', null);
-    expect(q.neq).toHaveBeenCalledWith('status', 'cerrado');
+    expect(q.or).toHaveBeenCalledWith(expect.stringMatching(/^status\.neq\.cerrado,next_step_at\.lt\.\d{4}-\d{2}-\d{2}$/));
+  });
+
+  it('si la función falla por otra cosa: al log y baja las filas', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const admin = mockSupabase({ rpc: [{ error: { code: '57014', message: 'timeout' } }], results: [{ data: [] }] });
+    vi.mocked(createAdminClient).mockReturnValue(admin as never);
+    expect(await loadCargas('c1')).toEqual({});
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 
   it('sin proyectos: nada, sin consultar', async () => {
@@ -36,6 +59,7 @@ describe('loadCargas', () => {
     const admin = setup([]);
     expect(await loadCargas('c1')).toEqual({});
     expect(admin.from).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
   });
 });
 

@@ -82,14 +82,15 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   useStaleReload(renderedAt, load);
 
   // Una sola función para todos los gestos: manda, avisa con el error del servidor y, si
-  // salió bien, aplica el cambio (`done`; por defecto, vuelve a pedir la ficha).
-  const act = async (url: string, init: RequestInit, okMessage: string, failMessage: string, done: () => void = load) => {
+  // salió bien, aplica el cambio (`done`, con lo que respondió; por defecto, vuelve a pedir la ficha).
+  const act = async (url: string, init: RequestInit, okMessage: string, failMessage: string,
+    done: (body: Record<string, unknown>) => void = load) => {
     setBusy(true);
     try {
       const res = await fetch(url, init);
       if (res.ok) {
         toast(okMessage);
-        done();
+        done(await res.json().catch(() => ({})));
         return true;
       }
       const body = await res.json().catch(() => ({}));
@@ -170,9 +171,22 @@ export default function EmpresaView({ initialData, initialError = null, rendered
     act(`/api/admin/empresa/invitaciones/${id}`, { method: 'DELETE' }, 'Invitación revocada.', 'No se pudo revocar la invitación.',
       () => setData((d) => (d ? { ...d, invitations: d.invitations.filter((i) => i.id !== id) } : d)));
 
-  // Reenviar solo manda el mail: no cambia nada de la ficha.
+  type Invitation = EmpresaData['invitations'][number];
+  const patchInvitation = (id: string, cambios: Partial<Invitation>) =>
+    setData((d) => (d ? { ...d, invitations: d.invitations.map((i) => (i.id === id ? { ...i, ...cambios } : i)) } : d));
+
+  // Reenviar manda el mail y anota cuándo ("Reenviada hace X"); nada más cambia en la ficha.
   const resend = (id: string) =>
-    act(`/api/admin/empresa/invitaciones/${id}`, { method: 'POST' }, 'Invitación reenviada.', 'No se pudo reenviar la invitación.', () => {});
+    act(`/api/admin/empresa/invitaciones/${id}`, { method: 'POST' }, 'Invitación reenviada.', 'No se pudo reenviar la invitación.',
+      (body) => { if (typeof body.lastSentAt === 'string') patchInvitation(id, { lastSentAt: body.lastSentAt }); });
+
+  // Al aceptar vale el rol de la invitación; el mail que ya le llegó nombra el anterior.
+  const changeInvitationRole = (inv: Invitation, role: CompanyRole) => {
+    if (role === inv.role) return;
+    return act(`/api/admin/empresa/invitaciones/${inv.id}`, json('PATCH', { role }),
+      `Entra como ${COMPANY_ROLE_LABELS[role].toLowerCase()}. El mail que ya recibió dice ${COMPANY_ROLE_LABELS[inv.role].toLowerCase()}: reenviala si querés que diga el nuevo.`,
+      'No se pudo cambiar el rol de la invitación.', () => patchInvitation(inv.id, { role }));
+  };
 
   const isAdmin = data?.role === 'administrador';
   // El único administrador no puede sacarse ni bajarse el rol (la empresa se quedaría sin nadie que la maneje).
@@ -248,17 +262,32 @@ export default function EmpresaView({ initialData, initialError = null, rendered
   const cargaResumen = (m: Member, largo = false) => {
     if (m.role === 'editor') return <span className="text-[13px] text-gray-500">{largo ? 'No atiende consultas' : 'No atiende'}</span>;
     const c = data?.cargas?.[m.userId];
-    if (!c) return <span className="text-[13px] text-gray-500">{largo ? 'Ninguna consulta abierta' : 'Ninguna abierta'}</span>;
+    const ninguna = <span className="text-[13px] text-gray-500">{largo ? 'Ninguna consulta abierta' : 'Ninguna abierta'}</span>;
+    if (!c) return ninguna;
     const base = `/admin/consultas?responsable=${encodeURIComponent(m.userId)}`;
     return (
       <span className="flex items-center gap-2 flex-wrap">
-        <Link href={base} prefetch={false} className="text-sm font-medium text-gray-900 underline underline-offset-2 hover:text-brand-700">
-          {c.abiertas === 1 ? `1 ${largo ? 'consulta abierta' : 'abierta'}` : `${c.abiertas} ${largo ? 'consultas abiertas' : 'abiertas'}`}
-        </Link>
-        {c.sinResponder > 0 && (
-          <Link href={`${base}&status=nuevo`} prefetch={false} aria-label={`${c.sinResponder} sin responder de ${memberName(m)}`} className="rounded-full hover:ring-1 hover:ring-amber-300">
-            <Badge tone="new">{c.sinResponder} sin responder</Badge>
+        {c.abiertas > 0 ? (
+          <Link href={base} prefetch={false} className="text-sm font-medium text-gray-900 underline underline-offset-2 hover:text-brand-700">
+            {c.abiertas === 1 ? `1 ${largo ? 'consulta abierta' : 'abierta'}` : `${c.abiertas} ${largo ? 'consultas abiertas' : 'abiertas'}`}
           </Link>
+        ) : ninguna}
+        {/* Los dos avisos juntos: si no entran al lado del número, bajan juntos. */}
+        {(c.sinResponder > 0 || c.vencidas > 0) && (
+          <span className="flex items-center gap-2 flex-wrap">
+            {c.sinResponder > 0 && (
+              <Link href={`${base}&status=nuevo`} prefetch={false} aria-label={`${c.sinResponder} sin responder de ${memberName(m)}`} className="rounded-full hover:ring-1 hover:ring-amber-300">
+                <Badge tone="new">{c.sinResponder} sin responder</Badge>
+              </Link>
+            )}
+            {/* Mismo criterio que el filtro "Paso vencido" de Consultas (cualquier etapa): el número coincide al entrar. */}
+            {c.vencidas > 0 && (
+              <Link href={`${base}&paso=vencido`} prefetch={false} aria-label={`${c.vencidas} con el próximo paso vencido de ${memberName(m)}`}
+                title="Con el próximo paso vencido" className="rounded-full hover:ring-1 hover:ring-red-300">
+                <Badge tone="danger">{c.vencidas === 1 ? '1 vencida' : `${c.vencidas} vencidas`}</Badge>
+              </Link>
+            )}
+          </span>
         )}
       </span>
     );
@@ -377,9 +406,15 @@ export default function EmpresaView({ initialData, initialError = null, rendered
                       <li key={inv.id} className="px-5 py-3 border-t border-gray-100 first:border-t-0 flex items-center gap-x-3 gap-y-1 flex-wrap">
                         <span className="flex-1 min-w-[200px] flex flex-col gap-1">
                           <span className="text-sm text-gray-900 break-all">{inv.email}</span>
-                          <span className="flex items-center gap-2 text-[13px] text-gray-600">
-                            <Badge tone="warn">{COMPANY_ROLE_LABELS[inv.role]}</Badge>
-                            Enviada {lastSeen(inv.createdAt)}
+                          <span className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[13px] text-gray-600">
+                            <select
+                              value={inv.role} disabled={busy} aria-label={`Rol de la invitación a ${inv.email}`}
+                              onChange={(e) => isCompanyRole(e.target.value) && void changeInvitationRole(inv, e.target.value)}
+                              className={`${selectClass} !w-auto !pl-3 !pr-1 disabled:opacity-70`}
+                            >
+                              {COMPANY_ROLES.map((r) => <option key={r} value={r}>{COMPANY_ROLE_LABELS[r]}</option>)}
+                            </select>
+                            {inv.lastSentAt ? `Reenviada ${lastSeen(inv.lastSentAt)}` : `Enviada ${lastSeen(inv.createdAt)}`}
                           </span>
                         </span>
                         <span className="flex items-center -mx-2">
@@ -460,7 +495,7 @@ export default function EmpresaView({ initialData, initialError = null, rendered
         <DejaConsultasDialog
           key={dejaConsultas.member.userId + dejaConsultas.mode}
           member={dejaConsultas.member} mode={dejaConsultas.mode} yo={dejaConsultas.member.userId === meId}
-          carga={data.cargas?.[dejaConsultas.member.userId] ?? { abiertas: 0, sinResponder: 0 }}
+          carga={data.cargas?.[dejaConsultas.member.userId] ?? { abiertas: 0, sinResponder: 0, vencidas: 0 }}
           otros={ventas.filter((v) => v.userId !== dejaConsultas.member.userId)}
           companyName={data.company.name} busy={busy}
           onCancel={() => setDejaConsultas(null)} onConfirm={(t) => void confirmarDejaConsultas(t)}

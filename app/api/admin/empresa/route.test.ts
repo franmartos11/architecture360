@@ -71,7 +71,7 @@ describe('GET /api/admin/empresa', () => {
         { userId: 'u1', email: 'a@b.c', displayName: 'Ana', handle: 'ana', avatarImage: 'a.png', role: 'administrador', lastSignInAt: null },
         { userId: 'u2', email: 'x@y.z', displayName: null, handle: null, avatarImage: null, role: 'editor', lastSignInAt: null },
       ],
-      invitations: [{ id: 'i1', email: 'n@m.c', role: 'gestor', createdAt: '2026-12-01' }],
+      invitations: [{ id: 'i1', email: 'n@m.c', role: 'gestor', createdAt: '2026-12-01', lastSentAt: null }],
       reparto: null,
       cargas: {},
       quotaRequest: null,

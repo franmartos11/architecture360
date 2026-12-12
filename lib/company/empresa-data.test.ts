@@ -118,6 +118,19 @@ describe('loadEmpresa', () => {
     expect(loadPendingQuotaRequest).not.toHaveBeenCalled();
   });
 
+  it('invitaciones con el último reenvío; sin esa columna en la base, vuelve a leer sin ella', async () => {
+    let admin = setup([{ data: [{ user_id: 'u1', role: 'administrador' }] }, { data: [] }, { count: 0 },
+      { data: [{ id: 'i1', email: 'n@m.c', role: 'gestor', created_at: '2026-12-01', last_sent_at: '2026-12-05' }] }]);
+    expect((await loadEmpresa(company)).invitations).toEqual([{ id: 'i1', email: 'n@m.c', role: 'gestor', createdAt: '2026-12-01', lastSentAt: '2026-12-05' }]);
+    expect(admin.from.mock.results[3].value.select).toHaveBeenCalledWith('id, email, role, created_at, last_sent_at');
+
+    admin = setup([{ data: [{ user_id: 'u1', role: 'administrador' }] }, { data: [] }, { count: 0 },
+      { data: null, error: { code: '42703', message: 'no existe' } }, { data: [{ id: 'i1', email: 'n@m.c', role: 'gestor', created_at: '2026-12-01' }] }]);
+    expect((await loadEmpresa(company)).invitations).toEqual([{ id: 'i1', email: 'n@m.c', role: 'gestor', createdAt: '2026-12-01', lastSentAt: null }]);
+    expect(admin.from.mock.results[4].value.select).toHaveBeenCalledWith('id, email, role, created_at');
+    expect(admin.from.mock.results[4].value.eq).toHaveBeenCalledWith('company_id', 'c1');
+  });
+
   it('todo se acota a la empresa: miembros, proyectos e invitaciones por company_id', async () => {
     const admin = setup([{ data: [{ user_id: 'u1', role: 'administrador' }] }, { data: [] }, { count: 0 }, { data: [] }]);
     await loadEmpresa(company);

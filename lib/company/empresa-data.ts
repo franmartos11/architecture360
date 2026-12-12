@@ -1,7 +1,7 @@
 import 'server-only';
 import type { MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { isCompanyRole, type CompanyRole } from '@/lib/company-roles';
+import { isCompanyRole, type CompanyRole, type CompanyStatus } from '@/lib/company-roles';
 import { faltaColumna, loadReparto, type MiembroTurno, type Reparto } from '@/lib/company/reparto';
 import { loadPendingQuotaRequest, type QuotaRequest } from '@/lib/company/quota-request';
 import { loadCargas, type Carga } from '@/lib/company/cargas';
@@ -18,10 +18,11 @@ export interface EmpresaMember {
 }
 
 export interface EmpresaData {
-  company: { id: string; name: string; status: 'pending' | 'approved' | 'blocked'; maxProjects: number; projectCount: number };
+  company: { id: string; name: string; status: CompanyStatus; maxProjects: number; projectCount: number };
   role: CompanyRole;
   members: EmpresaMember[];
-  invitations: { id: string; email: string; role: CompanyRole; createdAt: string }[];
+  /** lastSentAt: el último reenvío (null si nunca se reenvió, o si la base todavía no tiene la columna). */
+  invitations: { id: string; email: string; role: CompanyRole; createdAt: string; lastSentAt: string | null }[];
   /** Reparto automático de consultas; null si la base todavía no lo tiene (falta correr schema.sql). */
   reparto: Reparto | null;
   /** Consultas abiertas por responsable (solo quien tiene alguna); null si quien mira es editor (no ve consultas). */
@@ -53,18 +54,20 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
   const userIds = members.map((m) => m.user_id);
   const ventas = members.filter((m) => m.role !== 'editor') as MiembroTurno[];
 
+  // Las invitaciones pendientes (solo las ve un administrador), con el último reenvío; si la
+  // base todavía no tiene esa columna, sin él.
+  const leerInvitaciones = async () => {
+    const leer = (columns: string) => admin.from('company_invitations').select(columns)
+      .eq('company_id', company.id).eq('status', 'pending').order('created_at', { ascending: true });
+    const r = await leer('id, email, role, created_at, last_sent_at');
+    return r.error && faltaColumna(r.error) ? leer('id, email, role, created_at') : r;
+  };
+
   // Todo lo que sigue depende solo de la lista de miembros: en paralelo.
   const [profilesRes, countRes, invitationsRes, accounts, reparto, cargas, quotaRequest] = await Promise.all([
     admin.from('profiles').select('id, handle, display_name, avatar_image').in('id', userIds),
     admin.from('projects').select('id', { count: 'exact', head: true }).eq('company_id', company.id),
-    isAdmin
-      ? admin
-          .from('company_invitations')
-          .select('id, email, role, created_at')
-          .eq('company_id', company.id)
-          .eq('status', 'pending')
-          .order('created_at', { ascending: true })
-      : Promise.resolve({ data: null, error: null }),
+    isAdmin ? leerInvitaciones() : Promise.resolve({ data: null, error: null }),
     // Mail y último ingreso: solo están en Auth.
     loadMemberAccounts(company.id, userIds),
     conReparto ? loadReparto(company.id, ventas) : Promise.resolve(null),
@@ -76,9 +79,10 @@ export async function loadEmpresa(company: MyCompany): Promise<EmpresaData> {
   if (invitationsRes.error) throw invitationsRes.error;
 
   const profileById = new Map((profilesRes.data ?? []).map((p) => [p.id as string, p]));
-  const invitations = (invitationsRes.data ?? [])
+  type FilaInvitacion = { id: string; email: string; role: string; created_at: string; last_sent_at?: string | null };
+  const invitations = ((invitationsRes.data ?? []) as unknown as FilaInvitacion[])
     .filter((i) => isCompanyRole(i.role))
-    .map((i) => ({ id: i.id as string, email: i.email as string, role: i.role as CompanyRole, createdAt: i.created_at as string }));
+    .map((i) => ({ id: i.id, email: i.email, role: i.role as CompanyRole, createdAt: i.created_at, lastSentAt: i.last_sent_at ?? null }));
 
   return {
     company: { id: company.id, name: company.name, status: company.status, maxProjects: company.maxProjects, projectCount: countRes.count ?? 0 },

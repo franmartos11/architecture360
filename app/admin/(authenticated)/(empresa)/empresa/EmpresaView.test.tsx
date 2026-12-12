@@ -2,7 +2,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => toastMock }));
 const confirmMock = vi.hoisted(() => vi.fn<(o: { title: string; message: string }) => Promise<boolean>>(async () => true));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => confirmMock }));
 vi.mock('@/components/admin/QuotaRequestForm', () => ({ default: () => <div data-testid="quota" /> }));
@@ -223,7 +224,7 @@ describe('EmpresaView', () => {
 
     it('revocar saca la invitación ahí mismo', async () => {
       fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true })));
-      render(<EmpresaView renderedAt={Date.now()} initialData={equipo({ invitations: [{ id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date().toISOString() }] as EmpresaData['invitations'] })} />);
+      render(<EmpresaView renderedAt={Date.now()} initialData={equipo({ invitations: [{ id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date().toISOString(), lastSentAt: null }]  })} />);
       fireEvent.click(screen.getByRole('button', { name: 'Revocar la invitación a nuevo@b.c' }));
       await waitFor(() => expect(screen.queryByText('nuevo@b.c')).toBeNull());
       expect(llamadas()).toEqual([['/api/admin/empresa/invitaciones/i1', 'DELETE', null]]);
@@ -238,7 +239,7 @@ describe('EmpresaView', () => {
     });
 
     it('columna Consultas: abiertas con link a Consultas filtrado y cuántas sin responder', () => {
-      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 4, sinResponder: 2 } } })} />);
+      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 4, sinResponder: 2, vencidas: 0 } } })} />);
       const link = screen.getAllByRole('link', { name: '4 abiertas' })[0];
       expect(link.getAttribute('href')).toBe('/admin/consultas?responsable=u2');
       expect(screen.getAllByText('2 sin responder').length).toBeGreaterThan(0);
@@ -247,6 +248,16 @@ describe('EmpresaView', () => {
       expect(screen.getAllByRole('link', { name: '4 consultas abiertas' }).length).toBeGreaterThan(0);
       expect(screen.getAllByText('Ninguna abierta').length).toBeGreaterThan(0); // Ana
       expect(screen.getAllByText('No atiende').length).toBeGreaterThan(0); // Ceci, editora
+    });
+
+    it('columna Consultas: las del paso vencido llevan a Consultas filtrado por esa persona y "Paso vencido"', () => {
+      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 4, sinResponder: 0, vencidas: 2 }, u1: { abiertas: 0, sinResponder: 0, vencidas: 1 } } })} />);
+      expect(screen.getAllByRole('link', { name: '2 con el próximo paso vencido de Beto' })[0].getAttribute('href')).toBe('/admin/consultas?responsable=u2&paso=vencido');
+      expect(screen.getAllByText('2 vencidas').length).toBeGreaterThan(0);
+      expect(screen.queryByText('0 sin responder')).toBeNull();
+      // Ana: ninguna abierta (sin link a "0 abiertas"), pero una cerrada con el paso vencido.
+      expect(screen.queryByRole('link', { name: '0 abiertas' })).toBeNull();
+      expect(screen.getAllByText('1 vencida').length).toBeGreaterThan(0);
     });
 
     it('sin cargas (quien mira es editor) no hay columna Consultas', () => {
@@ -258,7 +269,7 @@ describe('EmpresaView', () => {
     it('sacar a alguien con consultas abiertas: elegís a quién pasárselas', async () => {
       fetchMock.mockImplementation(async (_u: string, init?: RequestInit) =>
         new Response(JSON.stringify(init?.method === 'DELETE' ? { ok: true, reasignadas: 3 } : equipo())));
-      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 3, sinResponder: 1 } } })} meId="u1" />);
+      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 3, sinResponder: 1, vencidas: 0 } } })} meId="u1" />);
       fireEvent.click(screen.getAllByRole('button', { name: 'Sacar a Beto de la empresa' })[0]);
       const dialog = await screen.findByRole('alertdialog');
       expect(dialog.textContent).toContain('3 consultas abiertas');
@@ -275,7 +286,7 @@ describe('EmpresaView', () => {
     it('pasar a editor con consultas abiertas: se pueden dejar sin asignar', async () => {
       fetchMock.mockImplementation(async (_u: string, init?: RequestInit) =>
         new Response(JSON.stringify(init?.method === 'PATCH' ? { ok: true, reasignadas: 1 } : equipo())));
-      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 1, sinResponder: 0 } } })} meId="u1" />);
+      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 1, sinResponder: 0, vencidas: 0 } } })} meId="u1" />);
       fireEvent.change(screen.getAllByRole('combobox', { name: 'Rol de u2@b.c' })[0], { target: { value: 'editor' } });
       await screen.findByRole('alertdialog');
       fireEvent.click(screen.getByRole('radio', { name: /Dejarlas sin asignar/ }));
@@ -285,7 +296,7 @@ describe('EmpresaView', () => {
     });
 
     it('cancelar el diálogo no cambia nada', async () => {
-      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 2, sinResponder: 0 } } })} />);
+      render(<EmpresaView initialData={equipo({ cargas: { u2: { abiertas: 2, sinResponder: 0, vencidas: 0 } } })} />);
       fireEvent.click(screen.getAllByRole('button', { name: 'Sacar a Beto de la empresa' })[0]);
       await screen.findByRole('alertdialog');
       fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
@@ -296,18 +307,39 @@ describe('EmpresaView', () => {
     it('invitaciones: cuándo se mandó y reenviar', async () => {
       const renderedAt = Date.now(); // reciente: no recarga la ficha al montar
       fetchMock.mockImplementation(async (_u: string, init?: RequestInit) =>
-        new Response(JSON.stringify(init?.method === 'POST' ? { ok: true } : equipo())));
+        new Response(JSON.stringify(init?.method === 'POST' ? { ok: true, lastSentAt: new Date(renderedAt).toISOString() } : equipo())));
       render(<EmpresaView
         renderedAt={renderedAt}
-        initialData={equipo({ invitations: [{ id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date(renderedAt - 2 * 86_400_000).toISOString() }] as EmpresaData['invitations'] })}
+        initialData={equipo({ invitations: [{ id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date(renderedAt - 2 * 86_400_000).toISOString(), lastSentAt: null }]  })}
       />);
       expect(screen.getByText(/Enviada hace 2 días/)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Reenviar la invitación a nuevo@b.c' }));
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(llamadas()[0]).toEqual(['/api/admin/empresa/invitaciones/i1', 'POST', null]);
-      // Reenviar no cambia la ficha: no se vuelve a pedir.
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Reenviar la invitación a nuevo@b.c' }).hasAttribute('disabled')).toBe(false));
+      // Queda anotado cuándo, sin volver a pedir la ficha.
+      expect(await screen.findByText(/Reenviada (ahora|hace \d+ segundos?)/)).toBeTruthy();
+      expect(screen.queryByText(/Enviada hace 2 días/)).toBeNull();
       expect(llamadas()).toHaveLength(1);
+    });
+
+    it('invitaciones: con un reenvío anterior dice cuándo fue', () => {
+      const renderedAt = Date.now();
+      render(<EmpresaView renderedAt={renderedAt} initialData={equipo({ invitations: [
+        { id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date(renderedAt - 5 * 86_400_000).toISOString(), lastSentAt: new Date(renderedAt - 86_400_000).toISOString() },
+      ] })} />);
+      expect(screen.getByText(/Reenviada hace 1 día/)).toBeTruthy();
+    });
+
+    it('invitaciones: cambiar el rol se aplica ahí mismo y avisa que el mail dice el anterior', async () => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true })));
+      render(<EmpresaView renderedAt={Date.now()} initialData={equipo({ invitations: [
+        { id: 'i1', email: 'nuevo@b.c', role: 'gestor', createdAt: new Date().toISOString(), lastSentAt: null },
+      ] })} />);
+      const sel = screen.getByRole('combobox', { name: 'Rol de la invitación a nuevo@b.c' }) as HTMLSelectElement;
+      fireEvent.change(sel, { target: { value: 'editor' } });
+      await waitFor(() => expect(sel.value).toBe('editor'));
+      expect(llamadas()).toEqual([['/api/admin/empresa/invitaciones/i1', 'PATCH', JSON.stringify({ role: 'editor' })]]);
+      expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('reenviala'));
     });
   });
 

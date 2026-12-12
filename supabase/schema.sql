@@ -4190,3 +4190,34 @@ $$;
 
 revoke all on function company_lead_counts(uuid[], uuid[], text, text, text, text, date) from public, anon, authenticated;
 grant execute on function company_lead_counts(uuid[], uuid[], text, text, text, text, date) to service_role;
+
+-- ─── Consultas de cada persona del equipo ────────────────────────────
+-- La columna Consultas de Equipo: por responsable, las abiertas (ni cerradas
+-- ni descartadas), cuántas de ellas siguen en Nuevo y cuántas tienen el
+-- próximo paso vencido (antes de p_today, la fecha de hoy en Argentina; como
+-- el filtro "Paso vencido" de Consultas: cualquier etapa sin descartar). Antes
+-- se bajaban todas las filas abiertas para contarlas. Solo quien tiene alguna.
+-- Solo el service role la puede ejecutar; el código le pasa los proyectos de
+-- la empresa de quien pide.
+create or replace function company_member_loads(p_project_ids uuid[], p_today date)
+returns table (assigned_to uuid, abiertas bigint, sin_responder bigint, vencidas bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select
+    l.assigned_to,
+    count(*) filter (where l.status <> 'cerrado'),
+    count(*) filter (where l.status = 'nuevo'),
+    count(*) filter (where l.next_step_at < p_today)
+  from leads l
+  where l.project_id = any(p_project_ids)
+    and l.discarded_at is null
+    and l.assigned_to is not null
+    and (l.status <> 'cerrado' or l.next_step_at < p_today)
+  group by l.assigned_to
+$$;
+
+revoke all on function company_member_loads(uuid[], date) from public, anon, authenticated;
+grant execute on function company_member_loads(uuid[], date) to service_role;
+
+-- ─── Último reenvío de una invitación ────────────────────────────────
+-- Equipo muestra "Reenviada hace X" en vez de "Enviada hace X".
+alter table company_invitations add column if not exists last_sent_at timestamptz;
