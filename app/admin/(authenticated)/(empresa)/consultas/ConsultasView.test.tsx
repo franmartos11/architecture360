@@ -45,8 +45,9 @@ const data = (leads: CompanyLead[], nextCursor: string | null = null, all = lead
   counts: { all, nuevo: all, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
   nextCursor,
   projects: [{ id: 'p1', name: 'Torre I' }],
+  sinResponder: all,
 });
-const DEFAULT_FILTERS_FOR_TEST = { stage: 'all', project: '', responsable: '', orden: 'viejas', q: '' } as const;
+const DEFAULT_FILTERS_FOR_TEST = { stage: 'all', project: '', responsable: '', orden: '', q: '' } as const;
 const TEAM = [{ userId: '11111111-1111-4111-8111-111111111111', label: 'Ana' }];
 
 class RO { observe() {} unobserve() {} disconnect() {} }
@@ -88,7 +89,7 @@ describe('ConsultasView', () => {
     expect((screen.getByLabelText('Proyecto') as HTMLSelectElement).value).toBe('p1');
     expect((screen.getByLabelText('Orden') as HTMLSelectElement).value).toBe('recientes');
     expect((screen.getByLabelText('Buscar') as HTMLInputElement).value).toBe('ana');
-    expect(screen.getByRole('radio', { name: /^Nuevos/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Sin responder/ }).getAttribute('aria-checked')).toBe('true');
     await new Promise((r) => setTimeout(r, 350)); // pasa la espera del buscador
     expect(apiCalls()).toEqual([]);
   });
@@ -144,7 +145,7 @@ describe('ConsultasView', () => {
   });
 
   it('página vieja (atrás/adelante): vuelve a pedir la bandeja con los mismos filtros, una vez', async () => {
-    render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: 'viejas', q: '' }} renderedAt={Date.now() - 60_000} />);
+    render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: '', q: '' }} renderedAt={Date.now() - 60_000} />);
     await waitFor(() => expect(apiCalls()).toEqual(['/api/admin/empresa/consultas?project=p1']));
     expect(await screen.findByText('Nueva')).toBeTruthy();
     expect(apiCalls()).toHaveLength(1);
@@ -176,7 +177,7 @@ describe('ConsultasView', () => {
 
   it('"Cargar más" pide la página siguiente con el cursor y la agrega abajo', async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify(data([lead('l2', 'Beto'), lead('l1', 'Ana repetida')], null, 2))));
-    render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')], 'c1|x', 3)} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: 'viejas', q: '' }} />);
+    render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')], 'c1|x', 3)} initialTeam={TEAM} initialFilters={{ stage: 'all', project: 'p1', responsable: '', orden: '', q: '' }} />);
     expect(screen.getByText('1 de 3')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Cargar más \(2 restantes\)/ }));
     await waitFor(() => expect(screen.getByText('Beto')).toBeTruthy());
@@ -202,7 +203,7 @@ describe('ConsultasView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Descartar de mentira' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: /^Descartadas 1/ })).toBeTruthy());
     expect(screen.getByRole('radio', { name: /^Todas 1/ })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: /^Nuevos 1/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /^Sin responder 1/ })).toBeTruthy();
     expect(screen.queryAllByText('Ana Pérez')).toHaveLength(0);
     // La bandeja no se vuelve a pedir (el mock no saca ?consulta= de la URL: a lo sumo la busca sola).
     expect(apiCalls().filter((u) => !u.includes('id='))).toEqual([]);
@@ -217,11 +218,38 @@ describe('ConsultasView', () => {
     render(<ConsultasView initialData={data([l])} initialTeam={TEAM} />);
     expect(screen.getByRole('heading', { name: 'ana@mail.com' })).toBeTruthy();
     expect(screen.getByText('“Quiere visitar el sábado.”')).toBeTruthy(); // primer renglón en la tarjeta
-    expect(screen.getAllByText('Nuevo').length).toBeGreaterThan(0);
+    // La etapa nuevo se llama "Sin responder" (tarjeta y pestaña); el detalle no repite la etapa arriba.
+    expect(screen.getAllByText('Sin responder').length).toBeGreaterThan(0);
     expect(screen.getByText('Consultó por la unidad D2-A de Torre I desde el chat del sitio · 9 de dic de 2026')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Resumen del chat' })).toBeTruthy();
     expect(screen.getByText('RE/MAX Centro')).toBeTruthy();
     expect(screen.getByText('USD 120.000')).toBeTruthy();
+  });
+
+  it('el título cuenta las sin responder de toda la empresa, no las de la búsqueda', () => {
+    const d = { ...data([lead('l1', 'Ana')]), sinResponder: 9 };
+    render(<ConsultasView initialData={d} initialTeam={TEAM} initialFilters={{ ...DEFAULT_FILTERS_FOR_TEST, q: 'ana' }} />);
+    expect(screen.getByText('9 sin responder')).toBeTruthy();
+  });
+
+  it('con filtro de responsable, la que ya es de otra persona queda atenuada (sale al actualizar)', () => {
+    render(<ConsultasView initialData={data([lead('l1', 'Ana', { assignedTo: TEAM[0].userId }), lead('l2', 'Beto')])} initialTeam={TEAM} initialFilters={{ ...DEFAULT_FILTERS_FOR_TEST, responsable: 'sin' }} />);
+    expect(screen.getByText('Ana', { selector: 'span.font-semibold' }).closest('li')?.className).toContain('opacity-60');
+    expect(screen.getByText('Beto').closest('li')?.className).not.toContain('opacity-60');
+  });
+
+  it('orden: sin elegir, el de la pestaña (Sin responder, más viejas primero; el resto, más recientes); elegido, se respeta', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(data([]))));
+    render(<ConsultasView initialData={data([lead('l1', 'Ana')])} initialTeam={TEAM} />);
+    const orden = () => (screen.getByRole('combobox', { name: 'Orden' }) as HTMLSelectElement).value;
+    expect(orden()).toBe('recientes');
+    fireEvent.click(screen.getByRole('radio', { name: /^Sin responder/ }));
+    expect(orden()).toBe('viejas');
+    await waitFor(() => expect(apiCalls()).toEqual(['/api/admin/empresa/consultas?status=nuevo']));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Orden' }), { target: { value: 'recientes' } });
+    await waitFor(() => expect(apiCalls().at(-1)).toBe('/api/admin/empresa/consultas?status=nuevo&orden=recientes'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Todas/ }));
+    expect(orden()).toBe('recientes');
   });
 
   describe('etapa 3', () => {
@@ -234,7 +262,8 @@ describe('ConsultasView', () => {
         lead('l1', 'Vieja', { createdAt: '2026-12-01T12:00:00Z' }),
         lead('l2', 'Contactada', { status: 'contactado', assignedTo: ANA, message: 'Hola' }),
       ])} initialTeam={TEAM} renderedAt={renderedAt} />);
-      expect(screen.getByText('Sin responder')).toBeTruthy();
+      const card = screen.getByText('Vieja').closest('li') as HTMLElement;
+      expect(within(card).getByText('Sin responder')).toBeTruthy();
       expect(screen.getByText('hace 19 d').className).toContain('text-red-700');
       expect(screen.getByText('Sin asignar')).toBeTruthy();
       expect(screen.getAllByText('Ana').length).toBeGreaterThan(0);
@@ -316,13 +345,13 @@ describe('ConsultasView', () => {
     it('en Descartadas la acción es Recuperar, sin preguntar', async () => {
       fetchMock.mockImplementation(async () => new Response('{}'));
       const d = { ...data([lead('l1', 'Ana Pérez', { discardedAt: '2026-12-10T00:00:00Z' })]), counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 1 } };
-      render(<ConsultasView initialData={d} initialTeam={TEAM} initialFilters={{ stage: 'descartadas', project: '', responsable: '', orden: 'viejas', q: '' }} />);
+      render(<ConsultasView initialData={d} initialTeam={TEAM} initialFilters={{ stage: 'descartadas', project: '', responsable: '', orden: '', q: '' }} />);
       fireEvent.click(screen.getByRole('button', { name: 'Seleccionar' }));
       fireEvent.click(screen.getByLabelText('Elegir Ana Pérez'));
       fireEvent.click(screen.getByRole('button', { name: 'Recuperar' }));
       await waitFor(() => expect(patches()).toEqual([['/api/admin/leads/l1', { discarded: false }]]));
       expect(confirmMock).not.toHaveBeenCalled();
-      await waitFor(() => expect(screen.getByRole('radio', { name: /^Nuevos 1/ })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole('radio', { name: /^Sin responder 1/ })).toBeTruthy());
     });
 
     it('detalle: WhatsApp a la vista y el resto en "Más"', async () => {

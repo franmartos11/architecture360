@@ -68,6 +68,32 @@ beforeEach(() => { unitStatus = 'available'; confirm.mockReset(); notify.mockCle
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); toast.mockClear(); });
 
 describe('LeadFollowUp', () => {
+  it('etapa nuevo como "Sin responder", teléfono legible y actividad antes que unidad y contacto', async () => {
+    setup({ lead: { ...lead, status: 'nuevo', phone: '5491122334455' } });
+    expect(screen.getByRole('button', { name: /Sin responder/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('+54 9 11 2233-4455')).toBeTruthy();
+    await screen.findByText('Nota vieja');
+    const order = ['Seguimiento', 'Actividad', 'Unidad', 'Datos de contacto'].map((n) => screen.getByRole('region', { name: n }));
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // Lo que pasó, antes de la caja de nota.
+    expect(screen.getByText('Nota vieja').compareDocumentPosition(screen.getByPlaceholderText(/Escribí una nota/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('actividad larga: las 5 últimas y "Ver las N anteriores"', async () => {
+    stubFetch((url, method) => (url.includes('/eventos') && method === 'GET'
+      ? new Response(JSON.stringify({ events: Array.from({ length: 7 }, (_, i) => ({ id: `e${i}`, kind: 'nota', body: `Nota ${i}`, created_at: '2026-12-02T10:00:00Z', user_id: null })) }))
+      : undefined));
+    setup();
+    await screen.findByText('Nota 4');
+    expect(screen.queryByText('Nota 5')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver las 2 anteriores' }));
+    expect(screen.getByText('Nota 6')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver menos' }));
+    expect(screen.queryByText('Nota 6')).toBeNull();
+  });
+
   it('guarda próximo paso y fecha con PATCH y muestra lo que devuelve el servidor', async () => {
     const { onUpdated } = setup();
     fireEvent.change(screen.getByLabelText('Próximo paso'), { target: { value: 'Mandar planos' } });

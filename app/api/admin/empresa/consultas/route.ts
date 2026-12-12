@@ -7,7 +7,8 @@ import { serverError } from '@/lib/api-errors';
 // Bandeja de consultas de todos los proyectos de la empresa (administradores y
 // gestores). Las descartadas no se listan ni se cuentan, salvo con ?status=descartadas. ?project=<id>&status=<etapa>&q=<texto>
 // &responsable=<userId>|sin (sin = sin asignar; el userId tiene que ser administrador o gestor de la empresa).
-// De a 50, más viejas primero (?orden=recientes, al revés); ?cursor=<nextCursor> trae la página siguiente.
+// De a 50: ?orden=viejas|recientes; sin orden, las sin responder más viejas primero y el resto más recientes.
+// ?cursor=<nextCursor> trae la página siguiente, solo { leads, nextCursor } (sin volver a contar).
 // ?id=<uuid>: solo esa consulta ({ lead }), aunque esté descartada (el link directo ?consulta=<id> del panel).
 // ?relacionadas=<uuid>: las otras consultas de la misma persona en la empresa ({ leads }; lib/lead-duplicados.ts).
 // ?nuevas_desde=<iso>[&project=<id>]: cuántas llegaron después ({ count }), para el aviso de nuevas.

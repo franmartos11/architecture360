@@ -1,6 +1,7 @@
 import 'server-only';
 import type { MyCompany } from '@/lib/company/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { loadMemberAccounts } from '@/lib/company/member-accounts';
 
 const SALES_ROLES = ['administrador', 'gestor'] as const;
 type SalesRole = (typeof SALES_ROLES)[number];
@@ -11,8 +12,8 @@ export interface EquipoMember { userId: string; name: string; role: SalesRole }
 /**
  * Quiénes pueden ser responsables de una consulta o acompañar una visita:
  * administradores y gestores de `company` (en modo soporte, la atendida). Nombre
- * del perfil; solo a quien no tiene nombre se le busca el mail en Auth (lo de
- * antes de la @). Lo usan /api/admin/empresa/equipo y la página de Consultas.
+ * del perfil; solo a quien no tiene nombre se le busca el mail (lo de antes
+ * de la @). Lo usan /api/admin/empresa/equipo y la página de Consultas.
  */
 export async function loadEquipo(company: MyCompany): Promise<{ members: EquipoMember[] }> {
   // Service role, siempre filtrando por la empresa de quien pide.
@@ -38,17 +39,15 @@ export async function loadEquipo(company: MyCompany): Promise<{ members: EquipoM
     return ((p?.display_name as string | null) || (p?.handle as string | null) || '').trim();
   };
 
-  // Sin nombre en el perfil: lo de antes de la @ del mail (Auth), solo para esos miembros.
-  // Si la lectura falla, queda "Sin nombre".
+  // Sin nombre en el perfil: lo de antes de la @ del mail, solo para esos miembros
+  // (una sola lectura con company_member_accounts). Si la lectura falla, queda "Sin nombre".
   const unnamed = members.filter((m) => !profileName(m.user_id)).map((m) => m.user_id);
-  const lookups = await Promise.allSettled(unnamed.map((id) => admin.auth.admin.getUserById(id)));
+  const accounts = await loadMemberAccounts(company.id, unnamed);
   const emailName = new Map<string, string>();
-  unnamed.forEach((id, i) => {
-    const r = lookups[i];
-    const email = r.status === 'fulfilled' && !r.value.error ? r.value.data?.user?.email : null;
-    const local = (email ?? '').split('@')[0].trim();
+  for (const id of unnamed) {
+    const local = (accounts.get(id)?.email ?? '').split('@')[0].trim();
     if (local) emailName.set(id, local);
-  });
+  }
 
   const out = members.map((m) => ({
     userId: m.user_id,

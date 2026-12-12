@@ -28,7 +28,7 @@ const company = { id: 'c1', name: 'Acme' };
 const ANA = '11111111-1111-4111-8111-111111111111';
 const ID = '22222222-2222-4222-8222-222222222222';
 const data = (ids: string[] = []) => ({ leads: ids.map((id) => ({ id })), counts: {}, nextCursor: null, projects: [] });
-const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: 'viejas', q: '' };
+const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: '', q: '' };
 
 const render_ = async (sp: Record<string, string | string[] | undefined> = {}) =>
   render(await ConsultasPage({ searchParams: Promise.resolve(sp) }));
@@ -103,6 +103,12 @@ describe('ConsultasPage', () => {
     spy.mockRestore();
   });
 
+  it('?orden=viejas elegido a mano: se pide y se pasa (sin elegir, el de la pestaña)', async () => {
+    await render_({ orden: 'viejas' });
+    expect(loadConsultas).toHaveBeenCalledWith(company, { orden: 'viejas' });
+    expect(props().initialFilters).toEqual({ ...DEFAULTS, orden: 'viejas' });
+  });
+
   it('filtros válidos de la URL: se cargan y se pasan a la vista', async () => {
     await render_({ status: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: ' ana ' });
     expect(loadConsultas).toHaveBeenCalledWith(company, { status: 'descartadas', project: 'p1', responsable: ANA, orden: 'recientes', q: 'ana' });
@@ -125,15 +131,16 @@ describe('ConsultasPage', () => {
     expect(props()).toMatchObject({ initialData: data(['l1']), initialError: null, initialFilters: { ...DEFAULTS, stage: 'nuevo' } });
   });
 
-  it('?consulta= que no está en la lista: se busca en paralelo y llega como initialLead', async () => {
+  it('?consulta= que no está en la lista: se busca aparte y llega como initialLead', async () => {
     await render_({ consulta: ID });
     expect(loadConsulta).toHaveBeenCalledWith(company, ID);
     expect(props().initialLead).toEqual({ id: ID });
   });
 
-  it('?consulta= que está en la lista: initialLead null (la vista la toma de la lista)', async () => {
+  it('?consulta= que está en la lista: no se busca aparte, initialLead null (la vista la toma de la lista)', async () => {
     vi.mocked(loadConsultas).mockResolvedValue(data([ID]) as never);
     await render_({ consulta: ID });
+    expect(loadConsulta).not.toHaveBeenCalled();
     expect(props().initialLead).toBeNull();
   });
 

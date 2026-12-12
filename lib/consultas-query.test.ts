@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { consultasQuery } from './consultas-query';
 
-const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: 'viejas', q: '' } as const;
+const DEFAULTS = { stage: 'all', project: '', responsable: '', orden: '', q: '' } as const;
 
 describe('consultasQuery', () => {
   it('los filtros por defecto no piden nada', () => {
@@ -13,7 +13,8 @@ describe('consultasQuery', () => {
     expect(q.toString()).toBe('project=p1&responsable=sin&status=descartadas&q=ana&orden=recientes');
   });
 
-  it('una etapa va como status; orden viejas no se manda', () => {
+  it('una etapa va como status; sin orden elegido no se manda (el de la pestaña), elegido sí', () => {
     expect(Object.fromEntries(consultasQuery({ ...DEFAULTS, stage: 'nuevo' }))).toEqual({ status: 'nuevo' });
+    expect(Object.fromEntries(consultasQuery({ ...DEFAULTS, stage: 'nuevo', orden: 'viejas' }))).toEqual({ status: 'nuevo', orden: 'viejas' });
   });
 });

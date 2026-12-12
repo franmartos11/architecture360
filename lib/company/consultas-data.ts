@@ -52,9 +52,17 @@ export interface ConsultasData {
   /** Para pedir la página siguiente (?cursor=); null si no hay más. */
   nextCursor: string | null;
   projects: { id: string; name: string }[];
+  /**
+   * Cuántas sin responder (etapa nuevo, no descartadas) hay en toda la empresa,
+   * sin proyecto, responsable ni búsqueda: el título de la bandeja.
+   */
+  sinResponder: number;
   /** Hora del servidor al armar la bandeja: desde ahí se cuentan las que llegan (countNuevas). */
   at?: string;
 }
+
+/** Una página siguiente (?cursor=): solo las filas; los conteos ya los tiene la bandeja. */
+export type ConsultasPage = Pick<ConsultasData, 'leads' | 'nextCursor'>;
 
 export type ConsultasParams = URLSearchParams | Record<string, string | undefined | null>;
 
@@ -108,6 +116,22 @@ function parseCursor(c: string): { at: string; id: string } {
   return parsed;
 }
 const emptyCounts = (): ConsultasCounts => ({ all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 });
+
+/**
+ * El filtro de la búsqueda para .or(): nombre, mail o teléfono que contienen el
+ * texto. Si lo escrito es un teléfono (solo dígitos, espacios, +, -, paréntesis
+ * o puntos, y al menos 7 dígitos), también por los últimos 6 dígitos
+ * (phone_tail, como compara lib/lead-duplicados): así "0351 15 555-0101"
+ * encuentra "+5493515550101". null sin búsqueda.
+ */
+export function searchFilter(raw: string): string | null {
+  const q = escapeForOrIlike(raw);
+  if (!q) return null;
+  const parts = [`name.ilike.%${q}%`, `email.ilike.%${q}%`, `phone.ilike.%${q}%`];
+  const digits = /^[\d\s+().-]+$/.test(raw.trim()) ? raw.replace(/\D/g, '') : '';
+  if (digits.length >= 7) parts.push(`phone_tail.eq.${digits.slice(-6)}`);
+  return parts.join(',');
+}
 
 /**
  * Cuántas consultas (no descartadas) llegaron después de `desde` (la hora `at`
@@ -181,17 +205,19 @@ export async function loadConsulta(company: MyCompany, leadId: string): Promise<
  * la página para llegar con los datos. Las descartadas no se listan ni se
  * cuentan, salvo con status=descartadas. project=<id>&status=<etapa>&q=<texto>
  * &responsable=<userId>|sin (sin = sin asignar; el userId tiene que ser
- * administrador o gestor de la empresa). De a PAGE_SIZE: más viejas primero
- * (orden=recientes, al revés); cursor=<nextCursor> trae la página siguiente.
+ * administrador o gestor de la empresa). De a PAGE_SIZE: orden=viejas|recientes;
+ * sin orden, las sin responder (status=nuevo) más viejas primero y el resto más
+ * recientes primero. cursor=<nextCursor> trae la página siguiente, sin conteos
+ * ({ leads, nextCursor }).
  * id=<uuid>: solo esa consulta ({ lead }).
  * Un pedido inválido tira CompanyDataError (400/404) con el mensaje de la ruta.
  */
-export async function loadConsultas(company: MyCompany, input: ConsultasParams): Promise<ConsultasData | { lead: CompanyLead }> {
+export async function loadConsultas(company: MyCompany, input: ConsultasParams): Promise<ConsultasData | ConsultasPage | { lead: CompanyLead }> {
   const get = (k: string): string | null => (input instanceof URLSearchParams ? input.get(k) : input[k] ?? null);
   const projectId = get('project') || null;
   const status = get('status') || null;
-  const recientes = get('orden') === 'recientes';
-  const q = escapeForOrIlike(get('q') ?? '');
+  const orden = get('orden');
+  const orFilter = searchFilter(get('q') ?? '');
   const responsable = get('responsable') || null;
   const leadId = get('id');
   const cursor = get('cursor') ? parseCursor(get('cursor') as string) : null;
@@ -211,11 +237,10 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   if (projectId && !projects.some((p) => p.id === projectId)) throw new CompanyDataError('Proyecto no encontrado.', 404);
   const projectsOut = projects.map((p) => ({ id: p.id, name: p.name }));
   const at = new Date().toISOString();
-  if (projects.length === 0) return { leads: [], counts: emptyCounts(), nextCursor: null, projects: projectsOut, at };
+  if (projects.length === 0) return cursor ? { leads: [], nextCursor: null } : { leads: [], counts: emptyCounts(), nextCursor: null, projects: projectsOut, sinResponder: 0, at };
 
   const ids = projectId ? [projectId] : projects.map((p) => p.id);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
-  const orFilter = q ? `name.ilike.%${q}%,email.ilike.%${q}%,phone.ilike.%${q}%` : null;
 
   // Service role, siempre acotado a los proyectos de la empresa de quien pide.
   const admin = createAdminClient();
@@ -242,7 +267,9 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
   list = byResponsable(list);
   // Paginado por cursor (fecha + id, por si dos llegan en el mismo instante): una consulta
   // que cambia de etapa o se descarta mientras se pagina no corre a las demás.
-  const asc = !recientes;
+  // Sin orden elegido: las sin responder, la más vieja primero (es la cola, la que más
+  // espera va arriba); el resto, la más reciente primero (si no, arriba quedan las de hace meses).
+  const asc = orden === 'viejas' ? true : orden === 'recientes' ? false : status === 'nuevo';
   if (cursor) list = list.or(afterCursor(cursor, asc));
   // Una de más para saber si hay otra página.
   const listPromise = list.order('created_at', { ascending: asc }).order('id', { ascending: asc }).limit(PAGE_SIZE + 1);
@@ -255,23 +282,27 @@ export async function loadConsultas(company: MyCompany, input: ConsultasParams):
     if (orFilter) c = c.or(orFilter);
     return byResponsable(c);
   };
-  const [listRes, ...countRes] = await Promise.all([listPromise, count(null), ...LEAD_STAGES.map((s) => count(s)), count('descartadas')]);
+  // Sin responder de toda la empresa (el título): si hay algún filtro, un conteo aparte;
+  // si no, es el de la pestaña.
+  const filtered = !!(projectId || responsable || orFilter);
+  const sinResponderCount = () => admin.from('leads').select('id', { count: 'exact', head: true })
+    .in('project_id', projects.map((p) => p.id)).is('discarded_at', null).eq('status', 'nuevo');
+  // La página siguiente no vuelve a contar: los conteos ya los tiene la bandeja.
+  const countQueries = cursor ? [] : [count(null), ...LEAD_STAGES.map((s) => count(s)), count('descartadas'), ...(filtered ? [sinResponderCount()] : [])];
+  const [listRes, ...countRes] = await Promise.all([listPromise, ...countQueries]);
   for (const r of [listRes, ...countRes]) if (r.error) throw r.error;
 
-  const rows = listRes.data ?? [];
+  const rows = (listRes.data ?? []) as Record<string, unknown>[];
+  const page = rows.slice(0, PAGE_SIZE);
+  const channels = await channelsFor(page);
+  const leads = await conRepetidas(page.map((l) => toLead(l, nameOf, channels)), projects.map((p) => p.id));
+  const nextCursor = rows.length > PAGE_SIZE ? leadCursorOf(page[page.length - 1] as { created_at: string; id: string }) : null;
+  if (cursor) return { leads, nextCursor };
+
   const counts = emptyCounts();
   counts.all = countRes[0].count ?? 0;
   LEAD_STAGES.forEach((s, i) => { counts[s] = countRes[i + 1].count ?? 0; });
   counts.descartadas = countRes[LEAD_STAGES.length + 1].count ?? 0;
-
-  const page = (rows as Record<string, unknown>[]).slice(0, PAGE_SIZE);
-  const channels = await channelsFor(page);
-  const leads = await conRepetidas(page.map((l) => toLead(l, nameOf, channels)), projects.map((p) => p.id));
-  return {
-    leads,
-    counts,
-    nextCursor: rows.length > PAGE_SIZE ? leadCursorOf(page[page.length - 1] as { created_at: string; id: string }) : null,
-    projects: projectsOut,
-    at,
-  };
+  const sinResponder = filtered ? countRes[LEAD_STAGES.length + 2].count ?? 0 : counts.nuevo;
+  return { leads, counts, nextCursor, projects: projectsOut, sinResponder, at };
 }

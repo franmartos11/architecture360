@@ -5,12 +5,13 @@ import { notifyLeadsChanged } from '@/lib/leads-events';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { Badge, btnPrimary, btnSecondary, fieldClass } from '@/components/admin/panel-ui';
-import { LEAD_STAGES, LEAD_STAGE_LABEL_ONE, type LeadStage } from '@/lib/company-dashboard';
+import { LEAD_STAGES, consultaStageLabel, type LeadStage } from '@/lib/company-dashboard';
 import { leadUnitName } from '@/lib/lead-display';
+import { formatPhoneForDisplay } from '@/lib/phone-format';
 
 // Seguimiento de una consulta (detalle de Consultas, administradores y gestores):
-// etapa, responsable, próximo paso con fecha, contacto, unidad, actividad y
-// nota, y descartar/recuperar. Habla con PATCH /api/admin/leads/[id] y con
+// etapa, responsable, próximo paso con fecha, actividad y nota, unidad,
+// contacto, y descartar/recuperar. Habla con PATCH /api/admin/leads/[id] y con
 // /api/admin/leads/[id]/eventos; lo que guarda es lo que el servidor devuelve
 // (el texto libre se sanea allá).
 
@@ -80,6 +81,8 @@ const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('es-AR', { time
 const labelClass = 'flex flex-col gap-1.5 min-w-0';
 const labelText = 'text-[13px] font-medium text-gray-700';
 const KIND_LABEL: Record<string, string> = { nota: 'Nota', llegada: 'Llegada' };
+// Actividad: las últimas a la vista; las anteriores, con "Ver las N anteriores".
+const EVENTS_SHOWN = 5;
 
 async function errorOf(res: Response, fallback: string) {
   const body = await res.json().catch(() => ({}));
@@ -122,6 +125,7 @@ export default function LeadFollowUp({ lead, discarded, members, stageSaving, on
   const [eventsError, setEventsError] = useState(false);
   const [eventsTick, setEventsTick] = useState(0);
   const [note, setNote] = useState('');
+  const [allEvents, setAllEvents] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,7 +284,7 @@ export default function LeadFollowUp({ lead, discarded, members, stageSaving, on
                   on ? 'bg-brand-700 border-brand-700 text-white' : 'bg-white border-gray-300 text-gray-800 hover:bg-gray-50'
                 }`}
               >
-                <span className="mr-1.5 opacity-60" aria-hidden="true">{i + 1}</span>{LEAD_STAGE_LABEL_ONE[s]}
+                <span className="mr-1.5 opacity-60" aria-hidden="true">{i + 1}</span>{consultaStageLabel(s)}
               </button>
             );
           })}
@@ -319,6 +323,43 @@ export default function LeadFollowUp({ lead, discarded, members, stageSaving, on
           )}
         </section>
 
+        <section aria-label="Actividad" className="flex flex-col gap-2">
+          <h3 className="m-0 text-[13px] font-medium text-gray-700">Actividad</h3>
+          {eventsError && <p role="alert" className="m-0 text-sm text-red-700">No se pudo cargar la actividad.</p>}
+          {!events && !eventsError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
+          {/* Lo último arriba: lo que pasó, antes de escribir la nota. */}
+          {events && events.length > 0 && (
+            <ul className="m-0 p-0 list-none flex flex-col">
+              {(allEvents ? events : events.slice(0, EVENTS_SHOWN)).map((e) => {
+                const who = authorOf(e.user_id);
+                return (
+                  <li key={e.id} className="flex flex-col gap-0.5 py-2.5 border-b border-gray-100 last:border-b-0">
+                    <span className="text-sm text-gray-900 break-words whitespace-pre-wrap">{e.body}</span>
+                    <span className="flex items-center gap-2 flex-wrap text-xs text-gray-600">
+                      {e.kind === 'nota' && <Badge>{KIND_LABEL.nota}</Badge>}
+                      {fmtDay(e.created_at)}{who ? ` · ${who}` : ''}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {events && events.length > EVENTS_SHOWN && (
+            <button type="button" onClick={() => setAllEvents((a) => !a)} className={`${linkBtn} self-start !px-0`}>
+              {allEvents ? 'Ver menos' : `Ver ${events.length - EVENTS_SHOWN === 1 ? 'la anterior' : `las ${events.length - EVENTS_SHOWN} anteriores`}`}
+            </button>
+          )}
+          <div className="flex flex-col gap-2 pt-1">
+            <label className={labelClass}>
+              <span className="sr-only">Nota</span>
+              <textarea rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Escribí una nota. Solo la ve tu equipo." className={`${field} !py-2.5 resize-y`} />
+            </label>
+            <div className="flex justify-end">
+              <button type="button" disabled={busy === 'note' || !note.trim()} onClick={postNote} className={btn}>Guardar nota</button>
+            </div>
+          </div>
+        </section>
+
         <section aria-label="Unidad" className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="m-0 text-[13px] font-medium text-gray-700">Unidad</h3>
@@ -346,7 +387,7 @@ export default function LeadFollowUp({ lead, discarded, members, stageSaving, on
           </div>
           {!editingContact ? (
             <dl className="m-0 flex flex-col text-sm">
-              {([['Nombre', lead.name], ['Mail', lead.email], ['Teléfono', lead.phone]] as const).map(([k, v]) => (
+              {([['Nombre', lead.name], ['Mail', lead.email], ['Teléfono', lead.phone ? formatPhoneForDisplay(lead.phone) || lead.phone : null]] as const).map(([k, v]) => (
                 <div key={k} className="grid grid-cols-[110px_minmax(0,1fr)] gap-3 py-2 border-b border-gray-100 last:border-b-0">
                   <dt className="text-gray-600">{k}</dt>
                   <dd className="m-0 min-w-0 break-words text-gray-900">{v || '—'}</dd>
@@ -367,36 +408,6 @@ export default function LeadFollowUp({ lead, discarded, members, stageSaving, on
           )}
         </section>
 
-        <section aria-label="Actividad" className="flex flex-col gap-3">
-          <h3 className="m-0 text-[13px] font-medium text-gray-700">Actividad</h3>
-          <div className="flex flex-col gap-2">
-            <label className={labelClass}>
-              <span className="sr-only">Nota</span>
-              <textarea rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Escribí una nota. Solo la ve tu equipo." className={`${field} !py-2.5 resize-y`} />
-            </label>
-            <div className="flex justify-end">
-              <button type="button" disabled={busy === 'note' || !note.trim()} onClick={postNote} className={btn}>Guardar nota</button>
-            </div>
-          </div>
-          {eventsError && <p role="alert" className="m-0 text-sm text-red-700">No se pudo cargar la actividad.</p>}
-          {!events && !eventsError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
-          {events && (
-            <ul className="m-0 p-0 list-none flex flex-col">
-              {events.map((e) => {
-                const who = authorOf(e.user_id);
-                return (
-                  <li key={e.id} className="flex flex-col gap-0.5 py-2.5 border-b border-gray-100 last:border-b-0">
-                    <span className="text-sm text-gray-900 break-words whitespace-pre-wrap">{e.body}</span>
-                    <span className="flex items-center gap-2 flex-wrap text-xs text-gray-600">
-                      {e.kind === 'nota' && <Badge>{KIND_LABEL.nota}</Badge>}
-                      {fmtDay(e.created_at)}{who ? ` · ${who}` : ''}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
       </div>
     </>
   );

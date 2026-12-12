@@ -11,8 +11,9 @@ import { mockSupabase, type MockResult } from '@/lib/test-helpers/supabase-mock'
 import { GET } from './route';
 
 const getUserById = vi.fn();
+// Sin company_member_accounts en la base (rpc PGRST202): cae a una lectura de Auth por miembro.
 function setup(results: MockResult[]) {
-  const admin = mockSupabase({ results });
+  const admin = mockSupabase({ results, rpc: [{ data: null, error: { code: 'PGRST202', message: 'no existe' } }] });
   (admin.auth as Record<string, unknown>).admin = { getUserById };
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
   return admin;

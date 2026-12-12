@@ -12,7 +12,7 @@ import NewLeadSheet from '@/components/admin/NewLeadSheet';
 import ScheduleVisitSheet from '@/components/admin/ScheduleVisitSheet';
 import { ChevronDown, ChevronRight, ChevronUp, MoreHorizontal, SlidersHorizontal, UserRound } from 'lucide-react';
 import Popover, { MenuItem } from '@/components/ui/Popover';
-import { LEAD_STAGES, LEAD_STAGE_LABELS, LEAD_STAGE_LABEL_ONE, UNANSWERED_ALERT_DAYS, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
+import { LEAD_STAGES, SIN_RESPONDER, UNANSWERED_ALERT_DAYS, consultaStageLabel, consultaStageTab, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
 import { sourceLabel, sourceOrigin } from '@/lib/lead-sources';
 import { leadDisplayName, messagePreview, whatsappGreeting, withWhatsappText } from '@/lib/lead-display';
 import LeadConversation from '@/components/admin/LeadConversation';
@@ -20,7 +20,7 @@ import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { consultasQuery } from '@/lib/consultas-query';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
 import { useLeadArrivals, useTitleCount } from '@/lib/use-lead-arrivals';
-import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
+import type { CompanyLead, ConsultasData, ConsultasPage } from '@/lib/company/consultas-data';
 
 // Consultas de todos los proyectos de la empresa (administradores y gestores):
 // bandeja a la izquierda y detalle a la derecha; debajo de `xl` el detalle ocupa
@@ -37,9 +37,11 @@ import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
 // Spec: docs/superpowers/specs/2026-12-10-paneles-empresa-y-plataforma-design.md
 
 type StageFilter = 'all' | 'descartadas' | LeadStage;
-type Orden = 'viejas' | 'recientes';
+// '' = el de la pestaña: sin responder, la más vieja primero; el resto, la más reciente.
+type Orden = '' | 'viejas' | 'recientes';
 export interface ConsultasFilters { stage: StageFilter; project: string; responsable: string; orden: Orden; q: string }
-const DEFAULT_FILTERS: ConsultasFilters = { stage: 'all', project: '', responsable: '', orden: 'viejas', q: '' };
+const DEFAULT_FILTERS: ConsultasFilters = { stage: 'all', project: '', responsable: '', orden: '', q: '' };
+const ordenDe = (orden: Orden, stage: StageFilter): 'viejas' | 'recientes' => orden || (stage === 'nuevo' ? 'viejas' : 'recientes');
 
 const FORBIDDEN = 'Esto es para administradores y gestores de la empresa.';
 const AR_TZ = 'America/Argentina/Buenos_Aires';
@@ -50,7 +52,6 @@ const linkBtn = 'inline-flex items-center min-h-[44px] sm:min-h-9 px-2 text-sm f
 const fmtDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 // En hora Argentina, igual en el servidor (UTC) y en el navegador: si no, la hidratación no coincide.
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('es-AR', { timeZone: AR_TZ, day: 'numeric', month: 'short', year: 'numeric' });
-const stageLabel = (s: string) => (LEAD_STAGE_LABEL_ONE as Record<string, string>)[s] ?? s;
 // Cuánto hace que llegó: "hoy", "ayer", "hace 5 d".
 const ageText = (days: number) => (days <= 0 ? 'hoy' : days === 1 ? 'ayer' : `hace ${days} d`);
 // Etapas en las que alguien ya la está trabajando: ahí importa el próximo paso.
@@ -172,12 +173,13 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
       const res = await fetch(`/api/admin/empresa/consultas?${params}`);
       if (res.status === 401) { window.location.href = '/admin/login'; return; }
       if (!res.ok) throw new Error(String(res.status));
-      const page = (await res.json()) as ConsultasData;
+      const page = (await res.json()) as ConsultasPage;
       if (loadedRef.current !== painted) return;
+      // Los conteos no vienen en la página siguiente: quedan los de la bandeja.
       setData((d) => {
         if (!d) return d;
         const have = new Set(d.leads.map((l) => l.id));
-        return { ...d, counts: page.counts, nextCursor: page.nextCursor, leads: [...d.leads, ...page.leads.filter((l) => !have.has(l.id))] };
+        return { ...d, nextCursor: page.nextCursor, leads: [...d.leads, ...page.leads.filter((l) => !have.has(l.id))] };
       });
     } catch {
       failed = true;
@@ -225,7 +227,8 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
       const counts = { ...d.counts };
       if (from in counts) counts[from as LeadStage] = Math.max(0, counts[from as LeadStage] - 1);
       if (to in counts) counts[to as LeadStage] += 1;
-      return { ...d, counts, leads: d.leads.map((l) => (l.id === lead.id ? { ...l, status: to } : l)) };
+      const sinResponder = Math.max(0, d.sinResponder + (to === 'nuevo' ? 1 : 0) - (from === 'nuevo' ? 1 : 0));
+      return { ...d, counts, sinResponder, leads: d.leads.map((l) => (l.id === lead.id ? { ...l, status: to } : l)) };
     });
     apply(previous, status);
     patchExtra(lead.id, { status });
@@ -266,12 +269,14 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
       if (!d) return d;
       const step = nowDiscarded ? -1 : 1;
       const counts = { ...d.counts };
+      let sinResponder = d.sinResponder;
       for (const l of gone) {
+        if (l.status === 'nuevo') sinResponder = Math.max(0, sinResponder + step);
         counts.all = Math.max(0, counts.all + step);
         counts.descartadas = Math.max(0, counts.descartadas - step);
         if ((LEAD_STAGES as readonly string[]).includes(l.status)) counts[l.status as LeadStage] = Math.max(0, counts[l.status as LeadStage] + step);
       }
-      return { ...d, counts, leads: d.leads.filter((l) => !ids.has(l.id)) };
+      return { ...d, counts, sinResponder, leads: d.leads.filter((l) => !ids.has(l.id)) };
     });
   };
   const discardChanged = (lead: CompanyLead, nowDiscarded: boolean) => {
@@ -418,7 +423,8 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
         <div className={`${hasId ? 'max-xl:hidden ' : ''}flex items-center justify-between gap-x-4 gap-y-3 flex-wrap`}>
           <div className="flex flex-col gap-1">
             <h1 className="sr-only">Consultas</h1>
-            {data && <p className={screenLeadClass}>{data.counts.nuevo === 0 ? 'Todas respondidas' : `${data.counts.nuevo.toLocaleString('es-AR')} sin responder`}</p>}
+            {/* De toda la empresa: no cambia con la búsqueda ni los filtros. */}
+            {data && <p className={screenLeadClass}>{data.sinResponder === 0 ? 'Todas respondidas' : `${data.sinResponder.toLocaleString('es-AR')} sin responder`}</p>}
           </div>
           {data && data.projects.length > 0 && <button type="button" onClick={openNew} className={btnMain}>Cargar consulta</button>}
         </div>
@@ -435,16 +441,16 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                     label="Etapa"
                     value={stage}
                     onChange={setStage}
-                    scroll
+                    compact
                     options={[
                       { value: 'all', label: tabLabel('Todas', data.counts.all) },
-                      ...LEAD_STAGES.map((s) => ({ value: s as StageFilter, label: tabLabel(LEAD_STAGE_LABELS[s], data.counts[s]) })),
+                      ...LEAD_STAGES.map((s) => ({ value: s as StageFilter, label: tabLabel(consultaStageTab(s), data.counts[s]) })),
                       { value: 'descartadas', label: tabLabel('Descartadas', data.counts.descartadas) },
                     ]}
                   />
                   <div className="flex gap-2">
                     <input
-                      type="search" aria-label="Buscar" placeholder="Nombre, mail o tel."
+                      type="search" aria-label="Buscar" placeholder="Buscar"
                       value={text} onChange={(e) => setText(e.target.value)} className={`${fieldClass} flex-1 min-w-0`}
                     />
                     {canMine && (
@@ -498,11 +504,11 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                     </span>
                     <span className="flex items-center gap-1">
                       <select
-                        aria-label="Orden" value={orden} onChange={(e) => setOrden(e.target.value as Orden)}
+                        aria-label="Orden" value={ordenDe(orden, stage)} onChange={(e) => setOrden(e.target.value as Orden)}
                         className="min-h-[44px] sm:min-h-8 rounded-md border-0 bg-transparent text-xs text-gray-700 cursor-pointer"
                       >
-                        <option value="viejas">Más viejas primero</option>
-                        <option value="recientes">Más recientes primero</option>
+                        <option value="viejas">Viejas primero</option>
+                        <option value="recientes">Nuevas primero</option>
                       </select>
                       {leads.length > 0 && <button type="button" onClick={() => setSelecting(true)} className={`${linkBtn} !text-xs`}>Seleccionar</button>}
                     </span>
@@ -558,7 +564,9 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                         const unanswered = l.status === 'nuevo' && !l.discardedAt;
                         const late = unanswered && age >= UNANSWERED_ALERT_DAYS;
                         const who = memberLabel(l.assignedTo);
-                        const stale = stage !== 'all' && stage !== 'descartadas' && l.status !== stage; // saldrá de la lista al actualizar
+                        // Saldrá de la lista al actualizar: cambió de etapa, o de responsable con ese filtro puesto.
+                        const stale = (stage !== 'all' && stage !== 'descartadas' && l.status !== stage)
+                          || (responsable === 'sin' ? l.assignedTo !== null : !!responsable && l.assignedTo !== responsable);
                         const picked = selIds.has(l.id);
                         const body = (
                           <span className="min-w-0 flex-1 flex flex-col gap-0.5">
@@ -581,7 +589,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                             {noStep && <span className="text-[13px] text-amber-800">Sin próximo paso</span>}
                             {preview && <span className="text-[13px] text-gray-600 truncate">“{preview}”</span>}
                             <span className="flex items-center gap-1.5 mt-1 flex-wrap">
-                              {late ? <Badge tone="danger">Sin responder</Badge> : <Badge tone={stageTone(l.status)}>{stageLabel(l.status)}</Badge>}
+                              {late ? <Badge tone="danger">{SIN_RESPONDER}</Badge> : <Badge tone={stageTone(l.status)}>{consultaStageLabel(l.status)}</Badge>}
                               {src && <Badge>{src}</Badge>}
                               {!!l.repetidas && <span title="Esta persona hizo más de una consulta (mismo teléfono o mail)"><Badge tone="warn">{l.repetidas + 1} consultas</Badge></span>}
                               <span className={`inline-flex items-center gap-1 text-xs ${who ? 'text-gray-700' : 'text-gray-500'}`}>
@@ -730,7 +738,7 @@ function OtrasConsultas({ leadId, now, onSelect }: { leadId: string; now: Date; 
                 <span className="flex-1 min-w-0 flex flex-col gap-0.5">
                   <span className="text-sm text-gray-900 truncate">{o.projectName}{o.unitName ? ` · ${o.unitName}` : ''}</span>
                   <span className="text-xs text-gray-600 truncate">
-                    {[o.discardedAt ? 'Descartada' : stageLabel(o.status), age <= 0 ? 'hoy' : age === 1 ? 'ayer' : `hace ${age} días`].join(' · ')}
+                    {[o.discardedAt ? 'Descartada' : consultaStageLabel(o.status), age <= 0 ? 'hoy' : age === 1 ? 'ayer' : `hace ${age} días`].join(' · ')}
                   </span>
                 </span>
                 <ChevronRight size={16} aria-hidden="true" className="text-gray-400 shrink-0" />
@@ -798,7 +806,8 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
             <div className="flex-1 min-w-0 flex flex-col gap-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="m-0 text-lg font-semibold text-gray-900 break-words">{leadDisplayName(lead)}</h2>
-                <Badge tone={stageTone(lead.status)}>{stageLabel(lead.status)}</Badge>
+                {/* La etapa se ve en los botones de abajo; acá solo lo que pide atención. */}
+                {discarded && <Badge>Descartada</Badge>}
                 {lead.status === 'nuevo' && !discarded && age >= UNANSWERED_ALERT_DAYS && <Badge tone="danger" dot>{age} días sin responder</Badge>}
               </div>
               <span className="text-[13px] text-gray-600">{subtitle}</span>

@@ -21,7 +21,7 @@ function filtersFromUrl(sp: SearchParams): ConsultasFilters {
     stage: status === 'descartadas' || (LEAD_STAGES as readonly string[]).includes(status) ? (status as ConsultasFilters['stage']) : 'all',
     project: first(sp.project) ?? '',
     responsable: responsable === 'sin' || isUuid(responsable) ? responsable : '',
-    orden: first(sp.orden) === 'recientes' ? 'recientes' : 'viejas',
+    orden: first(sp.orden) === 'recientes' || first(sp.orden) === 'viejas' ? (first(sp.orden) as ConsultasFilters['orden']) : '',
     q: (first(sp.q) ?? '').trim(),
   };
 }
@@ -65,7 +65,7 @@ export default async function ConsultasPage({ searchParams }: { searchParams: Pr
   const company = access.working.company;
   const openId = first(sp.consulta) ?? null;
 
-  const [inbox, team, linked] = await Promise.all([
+  const [inbox, team] = await Promise.all([
     loadInbox(company, filtersFromUrl(sp)).catch((e) => {
       console.error('[consultas]', e);
       return null;
@@ -77,11 +77,11 @@ export default async function ConsultasPage({ searchParams }: { searchParams: Pr
         console.error('[consultas] equipo', e);
         return [] as Assignee[];
       }),
-    // La del link, por si no viene en la lista (descartada o filtrada); en paralelo con la bandeja.
-    openId ? loadConsulta(company, openId).catch((): CompanyLead | null => null) : Promise.resolve(null),
   ]);
 
+  // La del link, solo si no vino en la lista (descartada o filtrada).
   const inList = !!inbox && !!openId && inbox.data.leads.some((l) => l.id === openId);
+  const linked = openId && inbox && !inList ? await loadConsulta(company, openId).catch((): CompanyLead | null => null) : null;
   return (
     <ConsultasView
       initialData={inbox?.data ?? null}

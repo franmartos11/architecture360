@@ -49,7 +49,8 @@ describe('loadConsultas', () => {
     expect(data).toMatchObject({ leads: [{ id: 'l1', projectName: 'Torre I' }], nextCursor: null, projects: [{ id: 'p1', name: 'Torre I' }] });
 
     vi.mocked(createAdminClient).mockReset();
-    const admin = setup([{ data: [] }, ...counts()]);
+    // Con búsqueda, un conteo más: las sin responder de toda la empresa (el título).
+    const admin = setup([{ data: [] }, ...counts(), { count: 0 }]);
     await loadConsultas(company, new URLSearchParams('status=nuevo&q=ana'));
     expect(admin.from.mock.results[0].value.eq).toHaveBeenCalledWith('status', 'nuevo');
     expect(admin.from.mock.results[0].value.or).toHaveBeenCalledWith(expect.stringContaining('name.ilike.%ana%'));
@@ -87,12 +88,12 @@ describe('loadConsultas', () => {
 
   it('modo soporte: con la empresa atendida, sus proyectos y sus responsables', async () => {
     vi.mocked(companyProjects).mockResolvedValue([{ ...P1, id: 'ps', name: 'De la atendida' }]);
-    const admin = setup([{ data: { user_id: ANA } }, { data: [{ ...row('l1'), project_id: 'ps' }] }, ...counts(1)]);
+    const admin = setup([{ data: { user_id: ANA } }, { data: [{ ...row('l1'), project_id: 'ps' }] }, ...counts(1), { count: 4 }]);
     const data = await loadConsultas(supported, { responsable: ANA });
     expect(companyProjects).toHaveBeenCalledWith('c-soporte');
     expect(admin.from.mock.results[0].value.eq).toHaveBeenCalledWith('company_id', 'c-soporte');
     expect(admin.from.mock.results[1].value.in).toHaveBeenCalledWith('project_id', ['ps']);
-    expect(data).toMatchObject({ leads: [{ id: 'l1', projectName: 'De la atendida' }], projects: [{ id: 'ps', name: 'De la atendida' }] });
+    expect(data).toMatchObject({ leads: [{ id: 'l1', projectName: 'De la atendida' }], projects: [{ id: 'ps', name: 'De la atendida' }], sinResponder: 4 });
   });
 });
 

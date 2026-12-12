@@ -15,14 +15,16 @@ import { SlidingIndicator, useSlidingIndicator } from './SlidingIndicator';
  * se mide x/y/ancho/alto, no solo x.
  *
  * Con `scroll`, en vez de envolver quedan en un renglón que se desliza de
- * costado, y la elegida se trae a la vista (la bandeja de Consultas, angosta).
+ * costado, y la elegida se trae a la vista. Con `compact`, menos relleno a los
+ * costados (la bandeja de Consultas, angosta: así sus etapas entran en dos renglones).
  */
-export default function SegmentedTabs<T extends string>({ value, options, onChange, label, scroll = false }: {
+export default function SegmentedTabs<T extends string>({ value, options, onChange, label, scroll = false, compact = false }: {
   value: T;
   options: { value: T; label: ReactNode }[];
   onChange: (v: T) => void;
   label: string;
   scroll?: boolean;
+  compact?: boolean;
 }) {
   // Re-mide también si cambia la lista (un filtro que aparece, etiquetas con contadores).
   const { ref, box } = useSlidingIndicator<HTMLDivElement>(value, options.map(o => o.value).join('|'));
@@ -49,7 +51,7 @@ export default function SegmentedTabs<T extends string>({ value, options, onChan
           <button key={o.value} type="button" role="radio" aria-checked={on} data-indicator={o.value} onClick={() => onChange(o.value)}
             // Hasta medir (el HTML del server, antes de hidratar) el activo
             // pinta su propio fondo; después lo pone la pastilla.
-            className={`${scroll ? 'shrink-0 whitespace-nowrap ' : ''}min-h-[36px] px-3 rounded-lg text-[13px] transition-[color,transform] duration-200 active:scale-[0.97] ${
+            className={`${scroll ? 'shrink-0 whitespace-nowrap ' : ''}min-h-[36px] ${compact ? 'px-2.5' : 'px-3'} rounded-lg text-[13px] transition-[color,transform] duration-200 active:scale-[0.97] ${
               on ? `font-semibold text-gray-900 ${box ? '' : 'bg-white shadow-[0_1px_2px_rgba(23,25,26,0.06)]'}` : 'text-gray-600 hover:text-gray-900'
             }`}>
             {o.label}

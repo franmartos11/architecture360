@@ -7,6 +7,6 @@ export function consultasQuery(f: { project: string; responsable: string; stage:
   if (f.responsable) params.set('responsable', f.responsable);
   if (f.stage !== 'all') params.set('status', f.stage); // incluye 'descartadas'
   if (f.q) params.set('q', f.q);
-  if (f.orden === 'recientes') params.set('orden', 'recientes');
+  if (f.orden === 'viejas' || f.orden === 'recientes') params.set('orden', f.orden); // '' = el de la pestaña
   return params;
 }

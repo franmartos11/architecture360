@@ -23,6 +23,16 @@ export const LEAD_STAGE_LABEL_ONE: Record<LeadStage, string> = {
   cerrado: 'Venta cerrada',
 };
 
+/**
+ * En Consultas la etapa nuevo se llama "Sin responder" en todos lados (pestaña,
+ * chip, botones del detalle y título): es lo que le importa a quien atiende.
+ */
+export const SIN_RESPONDER = 'Sin responder';
+/** La etapa de una consulta en Consultas (nuevo → "Sin responder"). */
+export const consultaStageLabel = (s: string): string => (s === 'nuevo' ? SIN_RESPONDER : (LEAD_STAGE_LABEL_ONE as Record<string, string>)[s] ?? s);
+/** La pestaña de una etapa en Consultas (nuevo → "Sin responder"; "Negociación", corto, para que entren en dos renglones). */
+export const consultaStageTab = (s: LeadStage): string => (s === 'nuevo' ? SIN_RESPONDER : s === 'negociacion' ? 'Negociación' : LEAD_STAGE_LABELS[s]);
+
 export type FunnelKey = 'leads' | 'contacted' | 'negotiation' | 'closed';
 export interface FunnelStep {
   key: FunnelKey;

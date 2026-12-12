@@ -24,6 +24,8 @@ function setup(results: MockResult[]) {
 }
 // Orden: total, etapas y descartadas.
 const counts = (all = 0, a = 0, b = 0, c = 0, d = 0, desc = 0): MockResult[] => [{ count: all }, { count: a }, { count: b }, { count: c }, { count: d }, { count: desc }];
+// Con proyecto, responsable o búsqueda: después, las sin responder de toda la empresa (el título).
+const countsFiltered = (sinResponder = 0, ...rest: number[]): MockResult[] => [...counts(...rest), { count: sinResponder }];
 const lead = (n: number) => ({
   id: `l${n}`, project_id: n % 2 ? 'p1' : 'p2', name: `Lead ${n}`, email: null, phone: '1155', unit_id: 'u1', unit_name: '3B', source: 'sitio', status: 'nuevo', created_at: '2026-12-09T10:00:00Z',
   assigned_to: 'user-9', next_step: 'Llamar', next_step_at: '2026-12-12',
@@ -62,13 +64,13 @@ describe('GET /api/admin/empresa/consultas', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      leads: [], nextCursor: null, projects: [], at: expect.any(String),
+      leads: [], nextCursor: null, projects: [], sinResponder: 0, at: expect.any(String),
       counts: { all: 0, nuevo: 0, contactado: 0, negociacion: 0, cerrado: 0, descartadas: 0 },
     });
     expect(admin.from).not.toHaveBeenCalled();
   });
 
-  it('feliz: filtra por los proyectos de la empresa, más viejas primero, pide 51', async () => {
+  it('feliz: filtra por los proyectos de la empresa, más recientes primero, pide 51', async () => {
     const admin = setup([{ data: [lead(2), lead(1)] }, ...counts(2, 1, 1, 0, 0)]);
     const res = await get();
     expect(res.status).toBe(200);
@@ -77,8 +79,8 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(admin.from).toHaveBeenCalledWith('leads');
     expect(q.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
     expect(q.select).toHaveBeenCalledWith(expect.stringContaining('unit_id'));
-    expect(q.order).toHaveBeenCalledWith('created_at', { ascending: true });
-    expect(q.order).toHaveBeenCalledWith('id', { ascending: true });
+    expect(q.order).toHaveBeenCalledWith('created_at', { ascending: false });
+    expect(q.order).toHaveBeenCalledWith('id', { ascending: false });
     expect(q.limit).toHaveBeenCalledWith(51);
     expect(q.eq).not.toHaveBeenCalled();
     expect(body.nextCursor).toBeNull();
@@ -89,6 +91,9 @@ describe('GET /api/admin/empresa/consultas', () => {
     });
     expect(body.leads[0].projectName).toBe('Torre II');
     expect(body.counts).toEqual({ all: 2, nuevo: 1, contactado: 1, negociacion: 0, cerrado: 0, descartadas: 0 });
+    // Sin filtros, las sin responder del título son las de la pestaña: no hay otro conteo.
+    expect(body.sinResponder).toBe(1);
+    expect(admin.from).toHaveBeenCalledTimes(7);
   });
 
   it('las descartadas quedan afuera de la lista y de todos los conteos', async () => {
@@ -111,14 +116,16 @@ describe('GET /api/admin/empresa/consultas', () => {
     const ANA = '11111111-1111-4111-8111-111111111111';
 
     it('sin: solo las que no tienen responsable, en la lista y en los conteos', async () => {
-      const admin = setup([{ data: [] }, ...counts()]);
+      const admin = setup([{ data: [] }, ...countsFiltered()]);
       expect((await get('?responsable=sin')).status).toBe(200);
       for (let i = 0; i < 7; i++) expect(admin.from.mock.results[i].value.is).toHaveBeenCalledWith('assigned_to', null);
+      // El título no: cuenta todas las sin responder.
+      expect(admin.from.mock.results[7].value.is).not.toHaveBeenCalledWith('assigned_to', null);
       expect(admin.from).not.toHaveBeenCalledWith('company_members');
     });
 
     it('un administrador o gestor de la empresa: filtra por esa persona en la lista y los conteos', async () => {
-      const admin = setup([{ data: { user_id: ANA } }, { data: [] }, ...counts()]);
+      const admin = setup([{ data: { user_id: ANA } }, { data: [] }, ...countsFiltered()]);
       expect((await get(`?responsable=${ANA}`)).status).toBe(200);
       const member = admin.from.mock.results[0].value;
       expect(admin.from.mock.calls[0][0]).toBe('company_members');
@@ -192,8 +199,11 @@ describe('GET /api/admin/empresa/consultas', () => {
     expect(body.leads[0]).toMatchObject({ assignedTo: null, nextStep: null, nextStepAt: null });
   });
 
-  it('el orden se pide a la base: más viejas primero por defecto (también con un orden inválido); recientes, al revés', async () => {
-    for (const [qs, asc] of [['', true], ['?orden=cualquiera', true], ['?orden=recientes', false]] as const) {
+  it('el orden se pide a la base: sin elegir, sin responder más viejas primero y el resto más recientes; elegido, ese', async () => {
+    for (const [qs, asc] of [
+      ['', false], ['?orden=cualquiera', false], ['?status=contactado', false], ['?status=descartadas', false],
+      ['?status=nuevo', true], ['?status=nuevo&orden=recientes', false], ['?orden=viejas', true], ['?orden=recientes', false],
+    ] as const) {
       vi.mocked(createAdminClient).mockReset();
       const admin = setup([{ data: [lead(1), lead(2)] }, ...counts(2)]);
       const body = await (await get(qs)).json();
@@ -214,13 +224,18 @@ describe('GET /api/admin/empresa/consultas', () => {
   it('?cursor= sigue después de esa consulta (fecha y, si empatan, id), en el sentido del orden', async () => {
     const ID = '22222222-2222-4222-8222-222222222222';
     const at = '2026-12-09T10:00:00.123456+00:00';
-    const admin = setup([{ data: [] }, ...counts()]);
-    expect((await get(`?cursor=${encodeURIComponent(`${at}|${ID}`)}`)).status).toBe(200);
+    const admin = setup([{ data: [] }]);
+    const res = await get(`?orden=viejas&cursor=${encodeURIComponent(`${at}|${ID}`)}`);
+    expect(res.status).toBe(200);
     expect(admin.from.mock.results[0].value.or).toHaveBeenCalledWith(`created_at.gt."${at}",and(created_at.eq."${at}",id.gt.${ID})`);
+    // La página siguiente no vuelve a contar: solo la lista.
+    expect(admin.from).toHaveBeenCalledTimes(1);
+    expect(await res.json()).toEqual({ leads: [], nextCursor: null });
     vi.mocked(createAdminClient).mockReset();
-    const rec = setup([{ data: [] }, ...counts()]);
-    await get(`?orden=recientes&cursor=${encodeURIComponent(`${at}|${ID}`)}`);
+    const rec = setup([{ data: [] }]);
+    await get(`?q=ana&cursor=${encodeURIComponent(`${at}|${ID}`)}`);
     expect(rec.from.mock.results[0].value.or).toHaveBeenCalledWith(`created_at.lt."${at}",and(created_at.eq."${at}",id.lt.${ID})`);
+    expect(rec.from).toHaveBeenCalledTimes(1);
   });
 
   it('?cursor= mal formado (lo que iría dentro del filtro): 400 sin tocar la base', async () => {
@@ -256,7 +271,7 @@ describe('GET /api/admin/empresa/consultas', () => {
   });
 
   it('?project= propio acota la consulta a ese proyecto', async () => {
-    const admin = setup([{ data: [] }, ...counts()]);
+    const admin = setup([{ data: [] }, ...countsFiltered()]);
     await get('?project=p2');
     expect(admin.from.mock.results[0].value.in).toHaveBeenCalledWith('project_id', ['p2']);
     expect(admin.from.mock.results[1].value.in).toHaveBeenCalledWith('project_id', ['p2']);
@@ -271,19 +286,41 @@ describe('GET /api/admin/empresa/consultas', () => {
   });
 
   it('?q= busca en nombre, mail y teléfono, y escapa los comodines', async () => {
-    const admin = setup([{ data: [] }, ...counts()]);
+    const admin = setup([{ data: [] }, ...countsFiltered()]);
     await get('?q=ana');
     expect(admin.from.mock.results[0].value.or).toHaveBeenCalledWith('name.ilike.%ana%,email.ilike.%ana%,phone.ilike.%ana%');
     vi.mocked(createAdminClient).mockReset();
-    const admin2 = setup([{ data: [] }, ...counts()]);
+    const admin2 = setup([{ data: [] }, ...countsFiltered()]);
     await get(`?q=${encodeURIComponent('a,b%')}`);
     expect(admin2.from.mock.results[0].value.or).toHaveBeenCalledWith('name.ilike.%ab\\%%,email.ilike.%ab\\%%,phone.ilike.%ab\\%%');
   });
 
-  it('conteos: un head count por etapa, el total y las descartadas, con proyecto y búsqueda', async () => {
-    const admin = setup([{ data: [] }, ...counts()]);
-    await get('?project=p1&q=ana');
-    expect(admin.from).toHaveBeenCalledTimes(7);
+  it('?q= con un teléfono escrito con espacios o guiones: también por los últimos 6 dígitos', async () => {
+    const admin = setup([{ data: [] }, ...countsFiltered()]);
+    await get(`?q=${encodeURIComponent('0351 15 555-0101')}`);
+    expect(admin.from.mock.results[0].value.or).toHaveBeenCalledWith(
+      'name.ilike.%0351 15 555-0101%,email.ilike.%0351 15 555-0101%,phone.ilike.%0351 15 555-0101%,phone_tail.eq.550101',
+    );
+    // Pocos dígitos, o con letras: solo el texto.
+    for (const q of ['555 01', 'Ana 3515550101']) {
+      vi.mocked(createAdminClient).mockReset();
+      const a = setup([{ data: [] }, ...countsFiltered()]);
+      await get(`?q=${encodeURIComponent(q)}`);
+      expect(a.from.mock.results[0].value.or).toHaveBeenCalledWith(expect.not.stringContaining('phone_tail'));
+    }
+  });
+
+  it('conteos: un head count por etapa, el total y las descartadas, con proyecto y búsqueda; el título, sin filtros', async () => {
+    const admin = setup([{ data: [] }, ...countsFiltered(9, 3, 2)]);
+    const body = await (await get('?project=p1&q=ana')).json();
+    expect(admin.from).toHaveBeenCalledTimes(8);
+    expect(body.counts.nuevo).toBe(2);
+    expect(body.sinResponder).toBe(9);
+    const title = admin.from.mock.results[7].value;
+    expect(title.in).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
+    expect(title.is).toHaveBeenCalledWith('discarded_at', null);
+    expect(title.eq).toHaveBeenCalledWith('status', 'nuevo');
+    expect(title.or).not.toHaveBeenCalled();
     const stages = ['nuevo', 'contactado', 'negociacion', 'cerrado'];
     for (let i = 1; i <= 6; i++) {
       const c = admin.from.mock.results[i].value;
