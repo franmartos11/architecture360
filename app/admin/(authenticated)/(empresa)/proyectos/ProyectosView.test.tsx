@@ -42,7 +42,7 @@ describe('ProyectosView', () => {
   it('con initial pinta la lista sin pedir nada al montar', () => {
     render(<ProyectosView initial={initial} />);
     expect(screen.getByText('Torre del Mar')).toBeTruthy();
-    expect(screen.getByText('1 de 5 proyectos')).toBeTruthy();
+    expect(screen.getByText('1 de 5').parentElement?.textContent).toBe('1 de 5 proyectos');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -81,7 +81,7 @@ describe('ProyectosView', () => {
         proyecto({ id: 'b', name: 'B' }),
       ])} />);
       expect(screen.getByTitle('Falta: Portada, Ubicación y Equipo')).toBeTruthy();
-      expect(screen.getByText('1 de 3 secciones listas')).toBeTruthy();
+      expect(screen.getByText('1 de 3 secciones')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /^A,/ }));
       await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/admin/sitio'));
       expect(fetchMock).toHaveBeenCalledWith('/api/admin/active-project', expect.objectContaining({ body: JSON.stringify({ projectId: 'a' }) }));
@@ -186,10 +186,59 @@ describe('ProyectosView', () => {
     });
   });
 
-  it('Nuevo proyecto muestra el link real (no un dominio inventado)', () => {
-    render(<ProyectosView initial={initial} />);
-    fireEvent.change(screen.getByPlaceholderText('Ej: Loteo Zona Sur'), { target: { value: 'Torre Sur' } });
-    expect(screen.getByText(/\/proyecto\/torre-sur$|^torre-sur\./)).toBeTruthy();
-    expect(screen.queryByText(/arq360/)).toBeNull();
+  describe('nuevo proyecto', () => {
+    it('el botón abre la ventana; crear activa el proyecto y va a la carga guiada', async () => {
+      fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(url === '/api/admin/projects' ? { id: 'nuevo-1' } : {})));
+      render(<ProyectosView initial={initial} />);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Nuevo proyecto' }));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: /Loteo/ }));
+      fireEvent.change(within(dialog).getByPlaceholderText('Ej: Loteo Zona Sur'), { target: { value: 'Torre Sur' } });
+      // El link real (no un dominio inventado).
+      expect(within(dialog).getByText(/\/proyecto\/torre-sur$|^torre-sur\./)).toBeTruthy();
+      expect(within(dialog).queryByText(/arq360/)).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Crear y empezar' }));
+      await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/admin/carga'));
+      const alta = fetchMock.mock.calls.find((c) => c[0] === '/api/admin/projects');
+      expect(JSON.parse(String(alta?.[1]?.body))).toMatchObject({ name: 'Torre Sur', projectType: 'loteo' });
+      expect(fetchMock).toHaveBeenCalledWith('/api/admin/active-project', expect.objectContaining({ body: JSON.stringify({ projectId: 'nuevo-1' }) }));
+    });
+
+    it('si falla, lo dice en la ventana y deja volver a intentar', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<ProyectosView initial={initial} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Nuevo proyecto' }));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(within(dialog).getByPlaceholderText('Ej: Loteo Zona Sur'), { target: { value: 'Torre Sur' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Crear y empezar' }));
+      expect((await within(dialog).findByRole('alert')).textContent).toContain('No se pudo crear el proyecto');
+      expect((within(dialog).getByRole('button', { name: 'Crear y empezar' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(hardNavigate).not.toHaveBeenCalled();
+    });
+
+    it('el cupo se ve arriba; sin cupo el botón pasa a pedir más', () => {
+      const { unmount } = render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, projectCount: 3, maxProjects: 5 } })} />);
+      expect(screen.getByText('Te quedan 2')).toBeTruthy();
+      unmount();
+      render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, projectCount: 5, maxProjects: 5 } })} />);
+      expect(screen.getByText('Sin cupo para proyectos nuevos')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Nuevo proyecto' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Pedir más proyectos' }));
+      expect(within(screen.getByRole('dialog')).getByText(/Llegaste al límite de 5 proyectos/)).toBeTruthy();
+    });
+
+    it('quien no es administrador no ve el botón, y se le dice por qué', () => {
+      render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, role: 'gestor' } })} />);
+      expect(screen.queryByRole('button', { name: 'Nuevo proyecto' })).toBeNull();
+      expect(screen.getByText('Los proyectos nuevos los crea un administrador')).toBeTruthy();
+    });
+
+    it('sin proyectos: invita a crear el primero', () => {
+      render(<ProyectosView initial={con([], { company: { ...initial.company!, projectCount: 0 } })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Crear el primer proyecto' }));
+      expect(within(screen.getByRole('dialog')).getByText('1 · ¿Qué forma tiene el desarrollo?')).toBeTruthy();
+      expect(screen.queryByRole('radiogroup', { name: 'Filtrar' })).toBeNull();
+    });
   });
 });

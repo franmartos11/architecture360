@@ -2,7 +2,7 @@
 
 import { m } from 'framer-motion';
 import { useContentIn } from '@/components/ui/Loaded';
-import { useState, useMemo, useRef, useEffect, useSyncExternalStore, startTransition } from 'react';
+import { useState, useMemo, useEffect, useSyncExternalStore, startTransition } from 'react';
 import { PageSkeleton, SkeletonCard } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import DeleteProjectModal from '@/components/admin/DeleteProjectModal';
@@ -19,6 +19,7 @@ import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_S
 import { pluralize } from '@/lib/units';
 import { screenLeadClass } from '@/components/admin/panel-ui';
 import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
+import Dialog from '@/components/ui/Dialog';
 import { FEATURES } from '@/lib/features';
 import { newProjectBlocker, quotaReachedMessage, type CompanyRole } from '@/lib/company-roles';
 import type { ProjectType, ProjectSaleMode } from '@/types';
@@ -101,11 +102,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(initialError ?? '');
-  const newPanelRef = useRef<HTMLInputElement>(null);
-  const focusNewProject = () => {
-    newPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    newPanelRef.current?.focus({ preventScroll: true });
-  };
+  // Ventana de Nuevo proyecto (o, sin cupo, la de pedir más).
+  const [nuevoOpen, setNuevoOpen] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(initial?.activeProjectId ?? null);
   const [deleteTarget, setDeleteTarget] = useState<ProjectRow | null>(null);
   const toast = useToast();
@@ -252,8 +250,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   [buscados, filter, orden]);
 
   if (loading) return (
-    <div className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE] flex flex-wrap items-stretch">
-      <main className="flex-[999_1_640px] min-w-0 px-4 py-8 sm:px-10 sm:py-10">
+    <div className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE]">
+      <main className="max-w-[1320px] mx-auto px-4 py-8 sm:px-10 sm:py-10">
         <PageSkeleton eyebrow={false} actions={1}>
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))' }}>
             {Array.from({ length: 6 }, (_, i) => <SkeletonCard key={i} lines={2} />)}
@@ -265,23 +263,45 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
 
   const total = projects?.length ?? 0;
   const publishedCount = (projects ?? []).filter(p => p.published).length;
-  // Con el panel de "Nuevo proyecto" reemplazado por un aviso, el "+ Nuevo" del celular no tendría a dónde ir.
+  // Quién puede crear: null = sí; 'quota' = sin cupo (el botón pasa a pedir más); 'role'/'support' = no.
   const blocker = newProjectBlocker(company);
+  const cupoTexto = !company ? null
+    : blocker === 'support' ? 'Modo soporte: acá no se crean ni duplican proyectos'
+    : blocker === 'quota' ? 'Sin cupo para proyectos nuevos'
+    : blocker === 'role' ? 'Los proyectos nuevos los crea un administrador'
+    : cupoLibre === 1 ? 'Te queda 1' : `Te quedan ${cupoLibre}`;
+  // Sin proyectos, el botón está en el centro ("Crear el primer proyecto"): arriba no se repite.
+  const botonNuevo = blocker === 'quota' || (blocker === null && total > 0);
 
   return (
-    <m.div {...contentIn} className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE] flex flex-wrap items-stretch">
-      <main className="flex-[999_1_640px] min-w-0 px-4 py-8 sm:px-10 sm:py-10 flex flex-col gap-6">
-        <div className="flex items-center justify-between gap-x-6 gap-y-4 flex-wrap">
+    <m.div {...contentIn} className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE]">
+      <main className="max-w-[1320px] mx-auto px-4 py-8 sm:px-10 sm:py-10 flex flex-col gap-6">
+        <div className="flex items-start justify-between gap-x-6 gap-y-4 flex-wrap">
           <div className="min-w-0">
             <h1 className="sr-only">Mis proyectos</h1>
             <p className={screenLeadClass}>
               {total > 0 ? `${total} proyecto${total === 1 ? '' : 's'} · ${publishedCount} publicado${publishedCount === 1 ? '' : 's'}` : 'Todavía no hay proyectos en tu empresa.'}
             </p>
             {company && (
-              <p className="m-0 mt-1 text-xs text-gray-500">{company.projectCount} de {company.maxProjects} proyectos</p>
+              <div className="mt-2 flex items-center gap-2.5 flex-wrap text-[13px]">
+                <span className="text-gray-700"><span className="font-semibold text-gray-900">{company.projectCount} de {company.maxProjects}</span> proyectos</span>
+                <span aria-hidden="true" className="w-24 h-1.5 rounded-full bg-[#EAE7E0] overflow-hidden">
+                  <span className={`block h-full rounded-full ${blocker === 'quota' ? 'bg-amber-600' : 'bg-[#37463F]'}`} style={{ width: `${Math.min(100, (company.projectCount / Math.max(1, company.maxProjects)) * 100)}%` }} />
+                </span>
+                <span className={blocker === 'quota' ? 'text-amber-800 font-medium' : 'text-gray-600'}>{cupoTexto}</span>
+              </div>
             )}
           </div>
-          <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
+          {botonNuevo && (
+            <button type="button" onClick={() => setNuevoOpen(true)}
+              className={`min-h-[44px] px-4 rounded-[10px] text-sm font-semibold inline-flex items-center gap-2 max-sm:w-full justify-center ${blocker === 'quota' ? 'border border-gray-300 bg-white text-gray-900 hover:border-gray-400' : 'bg-gray-900 text-white hover:bg-gray-800'}`}>
+              {blocker === 'quota' ? 'Pedir más proyectos' : (<><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Nuevo proyecto</>)}
+            </button>
+          )}
+        </div>
+
+        {total > 0 && (
+          <div className="flex items-center gap-2.5 flex-wrap">
             <label className="flex-1 sm:flex-none sm:w-[264px] flex items-center gap-2.5 min-h-[44px] px-3.5 rounded-[10px] border border-gray-200 bg-white focus-within:border-brand-700">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6B6A65" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar en mis proyectos" aria-label="Buscar en mis proyectos"
@@ -302,14 +322,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                 {ORDENES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </label>
-            {!blocker && (
-              <button type="button" onClick={focusNewProject}
-                className="xl:hidden ml-auto sm:ml-0 min-h-[44px] px-4 rounded-[10px] bg-gray-900 text-white text-sm font-semibold">
-                + Nuevo
-              </button>
-            )}
           </div>
-        </div>
+        )}
 
         {FEATURES.perProjectMembers && <PendingInvitations onChange={load} />}
 
@@ -445,7 +459,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                   )}
                   <div className="mt-auto pt-3 border-t border-gray-200 flex items-center justify-between gap-3">
                     <span className="text-xs text-gray-600 truncate">
-                      {missing.length === 0 ? 'Todo cargado' : p.progress.total > 0 ? `${p.progress.done} de ${p.progress.total} secciones listas` : 'Falta la portada'}
+                      {missing.length === 0 ? 'Todo cargado' : p.progress.total > 0 ? `${p.progress.done} de ${p.progress.total} secciones` : 'Falta la portada'}
                     </span>
                     <span aria-hidden="true" className="shrink-0 text-[13px] font-semibold text-gray-900">{missing.length > 0 ? 'Seguir cargando' : 'Abrir'} →</span>
                   </div>
@@ -454,6 +468,16 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
             );
           })}
         </div>
+
+        {total === 0 && !loadError && (
+          <div className="px-6 py-12 bg-white border border-gray-200 rounded-2xl flex flex-col items-center gap-3 text-center">
+            <p className="m-0 font-display text-[22px] font-semibold text-gray-900">Empezá por tu primer proyecto</p>
+            <p className="m-0 max-w-[420px] text-sm text-gray-600">Elegís qué forma tiene y le ponés nombre. La carga guiada te lleva paso a paso por lo demás.</p>
+            {blocker === null && (
+              <button type="button" onClick={() => setNuevoOpen(true)} className="mt-2 min-h-[44px] px-5 rounded-[10px] bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800">Crear el primer proyecto</button>
+            )}
+          </div>
+        )}
 
         {visible.length === 0 && total > 0 && (
           <div className="p-10 bg-white border border-gray-200 rounded-2xl flex flex-col items-center gap-2">
@@ -465,28 +489,18 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
         )}
       </main>
 
-      {blocker === 'support' ? (
-        <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] xl:max-w-[380px] min-w-0 bg-white border-t xl:border-t-0 xl:border-l border-gray-200 px-4 py-8 sm:p-7">
-          <p className="m-0 text-sm text-gray-600">Estás en modo soporte: acá podés cambiar los proyectos de la empresa, pero no crear ni duplicar.</p>
-        </aside>
-      ) : blocker === 'role' ? (
-        <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] xl:max-w-[380px] min-w-0 bg-white border-t xl:border-t-0 xl:border-l border-gray-200 px-4 py-8 sm:p-7">
-          <p className="m-0 text-sm text-gray-600">Solo un administrador de tu empresa puede crear proyectos.</p>
-        </aside>
-      ) : blocker === 'quota' && company ? (
-        <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] xl:max-w-[380px] min-w-0 bg-white border-t xl:border-t-0 xl:border-l border-gray-200 px-4 py-8 sm:p-7">
-          <p className="m-0 text-sm text-gray-600">{quotaReachedMessage(company.maxProjects)}</p>
-          <div className="mt-4">
-            <QuotaRequestForm maxProjects={company.maxProjects} />
-          </div>
-        </aside>
-      ) : (
-        <NewProjectPanel
-          inputRef={newPanelRef}
+      {nuevoOpen && blocker === 'quota' && company && (
+        <Dialog open onClose={() => setNuevoOpen(false)} title="Sin cupo para proyectos nuevos" description={quotaReachedMessage(company.maxProjects)} size="md" variant="sheet">
+          <QuotaRequestForm maxProjects={company.maxProjects} />
+        </Dialog>
+      )}
+      {nuevoOpen && blocker === null && (
+        <NewProjectDialog
+          onClose={() => setNuevoOpen(false)}
           onCreated={async (id) => {
-            const ok = await setActiveProject(id);
-            if (!ok) { toast('No se pudo activar el proyecto nuevo.', 'error'); return; }
-            window.location.href = '/admin/carga'; // fuerza reload para que las rutas API lean la cookie nueva
+            if (!(await setActiveProject(id))) { toast('No se pudo activar el proyecto nuevo.', 'error'); return false; }
+            hardNavigate('/admin/carga'); // fuerza reload para que las rutas API lean la cookie nueva
+            return true;
           }}
         />
       )}
@@ -547,7 +561,7 @@ function willLoad(type: ProjectType, saleMode: ProjectSaleMode): string {
     loteo: saleMode === 'venta' ? ['Plano del loteo', 'Manzanas y lotes', 'Precios por m²'] : ['Plano del loteo', 'Manzanas y lotes'],
     unico: ['Niveles y plantas', 'Espacios'],
   };
-  const tail = saleMode === 'venta' ? ['Precios, estados y leads'] : ['Ficha para tu portfolio'];
+  const tail = saleMode === 'venta' ? ['Precios, estados y consultas'] : ['Ficha para tu portfolio'];
   return [...byType[type], ...tail].join(' · ');
 }
 
@@ -556,7 +570,11 @@ function willLoad(type: ProjectType, saleMode: ProjectSaleMode): string {
 const sinSuscripcion = () => () => {};
 const useOrigin = () => useSyncExternalStore(sinSuscripcion, () => window.location.origin, () => '');
 
-function NewProjectPanel({ onCreated, inputRef }: { onCreated: (id: string) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+function NewProjectDialog({ onCreated, onClose }: {
+  /** Activa el proyecto y navega; false si no se pudo (la ventana queda abierta). */
+  onCreated: (id: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
   const origin = useOrigin();
   const [form, setForm] = useState({
     name: '',
@@ -573,102 +591,112 @@ function NewProjectPanel({ onCreated, inputRef }: { onCreated: (id: string) => v
     if (!ready || creating) return;
     setError('');
     setCreating(true);
-    const res = await fetch('/api/admin/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
-    });
-    if (res.ok) {
-      const created = await res.json();
-      onCreated(created.id);
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? 'Error al crear el proyecto.');
-      setCreating(false);
+    try {
+      const res = await fetch('/api/admin/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        if (await onCreated(created.id)) return; // navega: queda en "Creando…"
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? 'No se pudo crear el proyecto.');
+      }
+    } catch {
+      setError('No se pudo crear el proyecto. Revisá la conexión y probá de nuevo.');
     }
+    setCreating(false);
   };
 
   return (
-    <aside aria-label="Nuevo proyecto" className="flex-[1_1_340px] xl:max-w-[380px] min-w-0 bg-white border-t xl:border-t-0 xl:border-l border-gray-200 px-4 py-8 sm:p-7 flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0 font-display text-[26px] leading-tight font-semibold text-gray-900">Nuevo proyecto</h2>
-        <p className="m-0 text-[13px] leading-snug text-gray-600">Dos decisiones y el nombre. Todo lo demás se edita después.</p>
-      </div>
+    <Dialog
+      open onClose={onClose} dismissible={!creating} size="lg" variant="sheet"
+      title="Nuevo proyecto" description="Dos decisiones y el nombre. Todo lo demás se edita después."
+      footer={(
+        <>
+          <button type="button" onClick={onClose} disabled={creating} className="min-h-[44px] px-4 rounded-[10px] border border-gray-300 bg-white text-sm font-medium text-gray-900 hover:border-gray-400 disabled:opacity-50">Cancelar</button>
+          <button
+            type="button" onClick={handleCreate} disabled={!ready || creating}
+            className="min-h-[44px] px-5 rounded-[10px] text-sm font-semibold text-white bg-gray-900 hover:bg-gray-800 disabled:bg-gray-200 disabled:text-gray-500 transition-colors"
+          >
+            {creating ? 'Creando…' : ready ? 'Crear y empezar' : 'Poné un nombre para empezar'}
+          </button>
+        </>
+      )}
+    >
+      <div className="flex flex-col gap-6">
+        <fieldset className="m-0 p-0 border-0 flex flex-col gap-2.5">
+          <legend className="mb-2.5 text-xs font-semibold text-gray-900">1 · ¿Qué forma tiene el desarrollo?</legend>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {FORM_ORDER.map(key => [key, PROJECT_STRUCTURES[key]] as const).map(([key, config]) => {
+              const on = form.projectType === key;
+              return (
+                <button
+                  type="button" key={key} aria-pressed={on}
+                  onClick={() => setForm(f => ({
+                    ...f, projectType: key,
+                    saleMode: config.allowedSaleModes.includes(f.saleMode) ? f.saleMode : config.allowedSaleModes[0],
+                  }))}
+                  title={config.description}
+                  className={`text-left flex flex-col gap-1 min-h-[84px] p-3 rounded-xl transition-colors ${on ? 'border-[1.5px] border-brand-700 bg-brand-50' : 'border border-gray-200 bg-white hover:border-gray-300'}`}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={on ? 'text-brand-700' : 'text-gray-500'}>
+                    <path d={FORM_ICONS[key]} />
+                  </svg>
+                  <span className="text-[13px] font-semibold text-gray-900 mt-1">{config.label}</span>
+                  <span className="text-[11px] text-gray-500">{FORM_HINTS[key]}</span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      <div className="flex flex-col gap-2.5">
-        <span className="text-xs font-semibold text-gray-900">1 · ¿Qué forma tiene el desarrollo?</span>
-        <div className="grid grid-cols-2 gap-2">
-          {FORM_ORDER.map(key => [key, PROJECT_STRUCTURES[key]] as const).map(([key, config]) => {
-            const on = form.projectType === key;
-            return (
-              <button
-                type="button" key={key} aria-pressed={on}
-                onClick={() => setForm(f => ({
-                  ...f, projectType: key,
-                  saleMode: config.allowedSaleModes.includes(f.saleMode) ? f.saleMode : config.allowedSaleModes[0],
-                }))}
-                title={config.description}
-                className={`text-left flex flex-col gap-1 min-h-[92px] p-3 rounded-xl transition-colors ${on ? 'border-[1.5px] border-brand-700 bg-brand-50' : 'border border-gray-200 bg-white hover:border-gray-300'}`}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={on ? 'text-brand-700' : 'text-gray-500'}>
-                  <path d={FORM_ICONS[key]} />
-                </svg>
-                <span className="text-[13px] font-semibold text-gray-900 mt-1">{config.label}</span>
-                <span className="text-[11px] text-gray-500">{FORM_HINTS[key]}</span>
-              </button>
-            );
-          })}
+        <fieldset className="m-0 p-0 border-0 flex flex-col gap-2.5">
+          <legend className="mb-2.5 text-xs font-semibold text-gray-900">2 · ¿Es para vender o solo para mostrar?</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(Object.entries(PROJECT_SALE_MODES) as [ProjectSaleMode, typeof PROJECT_SALE_MODES[ProjectSaleMode]][]).map(([key, config]) => {
+              const allowed = structure.allowedSaleModes.includes(key);
+              const on = form.saleMode === key;
+              return (
+                <button
+                  type="button" key={key} aria-pressed={on} disabled={!allowed}
+                  onClick={() => setForm(f => ({ ...f, saleMode: key }))}
+                  title={allowed ? config.description : `Un ${structure.label.toLowerCase()} no se vende por unidades.`}
+                  className={`text-left flex flex-col gap-1 min-h-[64px] p-3 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'border-[1.5px] border-brand-700 bg-brand-50' : 'border border-gray-200 bg-white hover:border-gray-300'}`}
+                >
+                  <span className="text-[13px] font-semibold text-gray-900">{config.label}</span>
+                  <span className="text-[11px] text-gray-500">{key === 'venta' ? 'Precios, estados y consultas' : 'Portfolio, sin precios'}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!structure.allowedSaleModes.includes('venta') && (
+            <p className="m-0 text-[11px] text-gray-500">Un {structure.label.toLowerCase()} no se vende por unidades: queda para mostrar.</p>
+          )}
+        </fieldset>
+
+        <label className="flex flex-col gap-2">
+          <span className="text-xs font-semibold text-gray-900">3 · Nombre del proyecto</span>
+          <input
+            value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+            onKeyDown={e => { if (e.key === 'Enter') void handleCreate(); }}
+            placeholder="Ej: Loteo Zona Sur" maxLength={150}
+            className="w-full min-h-[48px] px-3.5 rounded-[10px] border border-gray-300 text-[15px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-700 placeholder:text-gray-500"
+          />
+          <span className="text-[11px] text-gray-500">
+            Tu link: <span className="font-medium text-brand-700 font-mono break-all">{getProjectDisplayUrl(slugify(form.name) || 'mi-proyecto', origin).replace(/^https?:\/\//, '')}</span>
+          </span>
+        </label>
+
+        <div className="rounded-xl bg-gray-100 p-3.5 text-xs text-gray-600 leading-relaxed flex flex-col gap-1.5">
+          <span className="font-semibold text-gray-900">Vas a cargar:</span>
+          {willLoad(form.projectType, form.saleMode)}
         </div>
+
+        {error && <p role="alert" className="m-0 text-[13px] text-red-700">{error}</p>}
       </div>
-
-      <div className="flex flex-col gap-2.5">
-        <span className="text-xs font-semibold text-gray-900">2 · ¿Es para vender o solo para mostrar?</span>
-        <div className="grid grid-cols-2 gap-2">
-          {(Object.entries(PROJECT_SALE_MODES) as [ProjectSaleMode, typeof PROJECT_SALE_MODES[ProjectSaleMode]][]).map(([key, config]) => {
-            const allowed = structure.allowedSaleModes.includes(key);
-            const on = form.saleMode === key;
-            return (
-              <button
-                type="button" key={key} aria-pressed={on} disabled={!allowed}
-                onClick={() => setForm(f => ({ ...f, saleMode: key }))}
-                title={allowed ? config.description : `Un ${structure.label.toLowerCase()} no se vende por unidades.`}
-                className={`text-left flex flex-col gap-1 min-h-[64px] p-3 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'border-[1.5px] border-brand-700 bg-brand-50' : 'border border-gray-200 bg-white hover:border-gray-300'}`}
-              >
-                <span className="text-[13px] font-semibold text-gray-900">{config.label}</span>
-                <span className="text-[11px] text-gray-500">{key === 'venta' ? 'Precios, estados y leads' : 'Portfolio, sin precios'}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <label className="flex flex-col gap-2">
-        <span className="text-xs font-semibold text-gray-900">3 · Nombre del proyecto</span>
-        <input
-          ref={inputRef}
-          value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-          onKeyDown={e => { if (e.key === 'Enter') handleCreate(); }}
-          placeholder="Ej: Loteo Zona Sur"
-          className="w-full min-h-[48px] px-3.5 rounded-[10px] border border-gray-300 text-[15px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-700 placeholder:text-gray-500"
-        />
-        <span className="text-[11px] text-gray-500">
-          Tu link: <span className="font-medium text-brand-700 font-mono break-all">{getProjectDisplayUrl(slugify(form.name) || 'mi-proyecto', origin).replace(/^https?:\/\//, '')}</span>
-        </span>
-      </label>
-
-      <div className="rounded-xl bg-gray-100 p-3.5 text-xs text-gray-600 leading-relaxed flex flex-col gap-1.5">
-        <span className="font-semibold text-gray-900">Vas a cargar:</span>
-        {willLoad(form.projectType, form.saleMode)}
-      </div>
-
-      {error && <p role="alert" className="text-xs text-red-600 -mt-2">{error}</p>}
-
-      <button
-        type="button" onClick={handleCreate} disabled={!ready || creating}
-        className="min-h-[52px] rounded-xl text-[15px] font-semibold text-white bg-gray-900 hover:bg-gray-800 disabled:bg-gray-200 disabled:text-gray-400 transition-colors"
-      >
-        {creating ? 'Creando...' : ready ? 'Crear y empezar' : 'Poné un nombre para empezar'}
-      </button>
-    </aside>
+    </Dialog>
   );
 }
