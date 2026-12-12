@@ -13,7 +13,10 @@ const formatDate = (iso: string) =>
 // Pedir más proyectos al equipo de Atrium. Solo para administradores (y fuera
 // del modo soporte): el que lo monta decide dónde mostrarlo. Con `initialRequest`
 // (el pedido pendiente que ya trajo el servidor, o null si no hay) no lo pide al montar.
-export default function QuotaRequestForm({ maxProjects, initialRequest }: { maxProjects: number; initialRequest?: PendingRequest | null }) {
+// `onChange`: el pedido pendiente después de enviar uno (o de leerlo de nuevo).
+export default function QuotaRequestForm({ maxProjects, initialRequest, onChange }: {
+  maxProjects: number; initialRequest?: PendingRequest | null; onChange?: (request: PendingRequest | null) => void;
+}) {
   const toast = useToast();
   const [pending, setPending] = useState<PendingRequest | null>(initialRequest ?? null);
   const [loaded, setLoaded] = useState(initialRequest !== undefined);
@@ -24,8 +27,8 @@ export default function QuotaRequestForm({ maxProjects, initialRequest }: { maxP
   const load = () =>
     fetch('/api/admin/empresa/cupo')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then((d: { request: PendingRequest | null }) => setPending(d.request))
-      .catch((err) => console.error('[QuotaRequestForm] no se pudo leer el pedido', err))
+      .then((d: { request: PendingRequest | null }) => { setPending(d.request); return d.request; })
+      .catch((err) => { console.error('[QuotaRequestForm] no se pudo leer el pedido', err); return undefined; })
       .finally(() => setLoaded(true));
 
   const yaVino = initialRequest !== undefined;
@@ -46,12 +49,16 @@ export default function QuotaRequestForm({ maxProjects, initialRequest }: { maxP
         toast('Pedido enviado. Te avisamos cuando lo veamos.');
         setExtra(1);
         setNote('');
-        await load();
+        const r = await load();
+        if (r !== undefined) onChange?.(r);
         return;
       }
       const body = await res.json().catch(() => ({}));
       toast(body.error ?? 'No se pudo enviar el pedido.', 'error');
-      if (res.status === 409) await load();
+      if (res.status === 409) {
+        const r = await load();
+        if (r !== undefined) onChange?.(r);
+      }
     } catch {
       toast('No se pudo enviar el pedido.', 'error');
     } finally {

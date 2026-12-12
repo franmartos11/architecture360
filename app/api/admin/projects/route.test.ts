@@ -5,6 +5,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/require-project-access', () => ({ resolveActiveProjectId: vi.fn() }));
 vi.mock('@/lib/provision-structure', () => ({ provisionSingleUnitStructure: vi.fn() }));
+vi.mock('@/lib/company/quota-request', () => ({ loadPendingQuotaRequest: vi.fn() }));
 vi.mock('@/lib/company/server', async () => {
   const actual = await vi.importActual<typeof import('@/lib/company/server')>('@/lib/company/server');
   return { ...actual, getWorkingCompany: vi.fn() };
@@ -15,6 +16,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getWorkingCompany } from '@/lib/company/server';
 import { resolveActiveProjectId } from '@/lib/supabase/require-project-access';
 import { provisionSingleUnitStructure } from '@/lib/provision-structure';
+import { loadPendingQuotaRequest } from '@/lib/company/quota-request';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { GET, POST } from './route';
 
@@ -57,7 +59,7 @@ describe('GET /api/admin/projects', () => {
 
     const res = await GET();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ projects: [], activeProjectId: null, company: { name: 'Acme', maxProjects: 5, projectCount: 0, role: 'administrador' } });
+    expect(await res.json()).toEqual({ projects: [], activeProjectId: null, company: { name: 'Acme', maxProjects: 5, projectCount: 0, role: 'administrador' }, quotaRequest: null });
     expect(supabase.from).toHaveBeenCalledTimes(1);
   });
 
@@ -81,15 +83,17 @@ describe('GET /api/admin/projects', () => {
     const res = await GET();
     expect(res.status).toBe(200);
     // Sin type/saleMode en el mock, getProjectTypeConfig cae a los defaults
-    // (edificio/venta) — de ahí el total=6 (about/team/amenities/masterplan/
-    // typologies/location; before_after/process quedan afuera por no ser showcase).
+    // (edificio/venta) — de ahí el total=7: la portada más 6 secciones (about/team/
+    // amenities/masterplan/typologies/location; before_after/process quedan afuera
+    // por no ser showcase). Solo viaja lo que usan la tarjeta y Portfolio (no created_at).
     expect(await res.json()).toEqual({
       projects: [
-        { id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01', role: 'dueño', customDomain: 'www.torre.com', pendingLeadsCount: 2, unitsCount: 2, progress: { done: 1, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Ubicación'] },
-        { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01', role: 'dueño', customDomain: null, pendingLeadsCount: 0, unitsCount: 0, progress: { done: 0, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Tipologías / unidades', 'Ubicación'] },
+        { id: 'project-1', name: 'Torre del Mar', role: 'dueño', customDomain: 'www.torre.com', pendingLeadsCount: 2, unitsCount: 2, progress: { done: 1, total: 7 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Ubicación'], publishMissing: ['Imagen principal (vista aérea)'] },
+        { id: 'project-2', name: 'Casa Roble', role: 'dueño', customDomain: null, pendingLeadsCount: 0, unitsCount: 0, progress: { done: 0, total: 7 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Tipologías / unidades', 'Ubicación'], publishMissing: ['Imagen principal (vista aérea)', 'Al menos una unidad cargada'] },
       ],
       activeProjectId: 'project-1',
       company: { name: 'Acme', maxProjects: 5, projectCount: 2, role: 'administrador' },
+      quotaRequest: null,
     });
   });
 
@@ -140,6 +144,52 @@ describe('GET /api/admin/projects', () => {
     expect(projects[0].unitsCount).toBe(1250);
     const unitsQuery = supabase.from.mock.results[supabase.from.mock.calls.findIndex((c: unknown[]) => c[0] === 'units')].value;
     expect(unitsQuery.in).toHaveBeenCalledWith('floors.buildings.project_id', ['project-1']);
+  });
+
+  describe('pedido de cupo', () => {
+    const unProyecto = () => {
+      const supabase = mockSupabase({
+        user: { id: 'user-1' },
+        results: [{ data: [{ id: 'project-1', name: 'Torre', created_at: '2026-02-01' }] }, { data: [] }, { data: [] }, ...emptyCounts],
+      });
+      vi.mocked(createClient).mockResolvedValue(supabase as never);
+      vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+    };
+    const lleno = (role: 'administrador' | 'gestor' = 'administrador', extra: Record<string, unknown> = {}) =>
+      vi.mocked(getWorkingCompany).mockResolvedValue({ user: { id: 'user-1' }, company: { ...company, maxProjects: 1, role }, ...extra } as never);
+
+    it('con el cupo lleno, el administrador recibe el pedido pendiente con la lista', async () => {
+      const pedido = { id: 'q1', requestedMax: 3, note: null, createdAt: '2026-12-10T10:00:00Z' };
+      vi.mocked(loadPendingQuotaRequest).mockReset().mockResolvedValue(pedido);
+      lleno();
+      unProyecto();
+      expect((await (await GET()).json()).quotaRequest).toEqual(pedido);
+      expect(loadPendingQuotaRequest).toHaveBeenCalledWith('c1');
+    });
+
+    it('con lugar libre, sin ser administrador o en modo soporte: no se busca', async () => {
+      vi.mocked(loadPendingQuotaRequest).mockReset();
+      unProyecto();
+      expect((await (await GET()).json()).quotaRequest).toBeNull(); // 1 de 5
+      lleno('gestor');
+      unProyecto();
+      expect((await (await GET()).json()).quotaRequest).toBeNull();
+      lleno('administrador', { support: true });
+      unProyecto();
+      expect((await (await GET()).json()).quotaRequest).toBeNull();
+      expect(loadPendingQuotaRequest).not.toHaveBeenCalled();
+    });
+
+    it('si falla al leerlo: la lista sale igual, sin pedido', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(loadPendingQuotaRequest).mockReset().mockRejectedValue(new Error('boom'));
+      lleno();
+      unProyecto();
+      const res = await GET();
+      expect(res.status).toBe(200);
+      expect((await res.json()).quotaRequest).toBeNull();
+      err.mockRestore();
+    });
   });
 
   it('editor: rol editor y no consulta leads', async () => {

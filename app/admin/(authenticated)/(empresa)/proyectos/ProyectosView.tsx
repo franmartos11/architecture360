@@ -8,7 +8,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import DeleteProjectModal from '@/components/admin/DeleteProjectModal';
 import PendingInvitations from '@/components/admin/PendingInvitations';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { ROLE_LABELS, hasRole, type ProjectRole } from '@/lib/project-roles';
+import { hasRole, type ProjectRole } from '@/lib/project-roles';
 import { formatRelativeTime } from '@/lib/relativeTime';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
 import { getProjectHref, getProjectPreviewHref, getProjectDisplayUrl } from '@/lib/project-url';
@@ -22,6 +22,9 @@ import QuotaRequestForm from '@/components/admin/QuotaRequestForm';
 import Dialog from '@/components/ui/Dialog';
 import { FEATURES } from '@/lib/features';
 import { newProjectBlocker, quotaReachedMessage, type CompanyRole } from '@/lib/company-roles';
+import { optimizedImgProps } from '@/lib/optimized-image';
+import { FILTROS_POR_DEFECTO, urlDeFiltros, type FiltroEstado, type OrdenProyectos, type ProyectosFiltros } from '@/lib/proyectos-filtros';
+import type { QuotaRequest } from '@/lib/company/quota-request';
 import type { ProjectType, ProjectSaleMode } from '@/types';
 
 export interface ProjectRow {
@@ -45,6 +48,8 @@ export interface ProjectRow {
   progress: { done: number; total: number };
   /** Lo que falta cargar, en el orden en que conviene hacerlo — ver GET /api/admin/projects. */
   missing?: string[];
+  /** Lo mínimo que falta para poder publicarlo (la regla del botón "Publicar"); vacío: se puede. */
+  publishMissing?: string[];
 }
 
 /** Datos de la empresa para el cupo — ver GET /api/admin/projects. */
@@ -57,14 +62,14 @@ export interface CompanyInfo {
   support?: boolean;
 }
 
-type Filter = 'all' | 'published' | 'draft';
+type Filter = FiltroEstado;
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'Todos' },
   { value: 'published', label: 'Publicados' },
   { value: 'draft', label: 'Borradores' },
 ];
 
-type Orden = 'editados' | 'nombre' | 'falta';
+type Orden = OrdenProyectos;
 const ORDENES: { value: Orden; label: string }[] = [
   { value: 'editados', label: 'Editados hace poco' },
   { value: 'nombre', label: 'Por nombre' },
@@ -81,22 +86,45 @@ const enLista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0,
 const DESTINO_CARGA = '/admin/sitio';
 const DESTINO_TABLERO = '/admin';
 
+// La portada se ve a lo ancho de la tarjeta: una columna en el celular, dos o tres hasta
+// 1280 px y cuatro de ~300 px después. Sin esto se bajaba el original subido entero.
+const PORTADA_SIZES = '(max-width: 639px) 100vw, (max-width: 1279px) 50vw, 420px';
+
 // Rayas del diseño para portadas vacías / de muestra.
 const STRIPES = 'repeating-linear-gradient(135deg, #EFECE6 0 12px, #F5F3EE 12px 24px)';
 
-export interface ProyectosInitial { projects: ProjectRow[]; activeProjectId: string | null; company: CompanyInfo | null }
+export interface ProyectosInitial {
+  projects: ProjectRow[]; activeProjectId: string | null; company: CompanyInfo | null;
+  /** Con el cupo lleno, el pedido de más proyectos que espera respuesta (solo administradores). */
+  quotaRequest?: QuotaRequest | null;
+}
 
-// El servidor entrega la lista ya armada (initial); acá solo se vuelve a pedir
-// después de duplicar, salir de o borrar un proyecto, o al volver con atrás/adelante
-// a una página vieja (renderedAt: cuándo la armó el servidor).
-export default function ProyectosView({ initial, initialError = null, renderedAt }: { initial: ProyectosInitial | null; initialError?: string | null; renderedAt?: number }) {
+// El servidor entrega la lista ya armada (initial); acá solo se vuelve a pedir después
+// de duplicar (sin tapar la lista) o al volver con atrás/adelante a una página vieja
+// (renderedAt: cuándo la armó el servidor). Borrar, salir y publicar se aplican ahí mismo.
+export default function ProyectosView({ initial, initialError = null, renderedAt, initialFiltros = FILTROS_POR_DEFECTO }: {
+  initial: ProyectosInitial | null; initialError?: string | null; renderedAt?: number;
+  /** Búsqueda, filtro y orden que traía la dirección. */
+  initialFiltros?: ProyectosFiltros;
+}) {
   const contentIn = useContentIn();
   const [projects, setProjects] = useState<ProjectRow[] | null>(initial?.projects ?? null);
   const [company, setCompany] = useState<CompanyInfo | null>(initial?.company ?? null);
+  const [quotaRequest, setQuotaRequest] = useState<QuotaRequest | null>(initial?.quotaRequest ?? null);
   const [loading, setLoading] = useState(false);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [orden, setOrden] = useState<Orden>('editados');
+  const [query, setQuery] = useState(initialFiltros.q);
+  const [filter, setFilter] = useState<Filter>(initialFiltros.estado);
+  const [orden, setOrden] = useState<Orden>(initialFiltros.orden);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+
+  // La dirección acompaña a la búsqueda, el filtro y el orden (sin navegar): volver con
+  // atrás desde un proyecto deja la lista como estaba.
+  useEffect(() => {
+    const next = urlDeFiltros({ q: query, estado: filter, orden });
+    if (next !== window.location.search) {
+      window.history.replaceState(null, '', `${window.location.pathname}${next}`);
+    }
+  }, [query, filter, orden]);
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -133,9 +161,10 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
         if (!res.ok) throw new Error(String(res.status));
         return res.json();
       })
-      .then((data: { projects: ProjectRow[]; activeProjectId: string | null; company: CompanyInfo | null }) => {
+      .then((data: ProyectosInitial) => {
         setProjects(data.projects);
         setCompany(data.company);
+        setQuotaRequest(data.quotaRequest ?? null);
         setActiveProjectId(data.activeProjectId);
         setLoadError('');
         setLoading(false);
@@ -149,6 +178,12 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   };
 
   const load = () => fetchProjects(false);
+  // Sacar una tarjeta sin volver a pedir la lista (borrar o salir de un proyecto).
+  const quitar = (id: string, cuentaEnCupo: boolean) => {
+    setProjects(ps => ps?.filter(x => x.id !== id) ?? ps);
+    if (cuentaEnCupo) setCompany(c => (c ? { ...c, projectCount: Math.max(0, c.projectCount - 1) } : c));
+    setActiveProjectId(a => (a === id ? null : a));
+  };
   useStaleReload(renderedAt, () => fetchProjects(true));
   // "Editado hace…" con la hora del servidor en el primer render: la hidratación coincide.
   const now = useNow(renderedAt);
@@ -195,7 +230,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
       const res = await fetch(`/api/admin/projects/${p.id}/duplicate`, { method: 'POST' });
       if (res.ok) {
         toast(`Listo: «${p.name} (copia)» quedó como borrador.`);
-        load();
+        fetchProjects(true); // la copia trae sus conteos: se pide la lista, sin taparla
       } else {
         const data = await res.json().catch(() => ({}));
         toast(data.error ?? 'No se pudo duplicar el proyecto.', 'error');
@@ -204,6 +239,37 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
       toast('No se pudo duplicar el proyecto. Revisá la conexión y probá de nuevo.', 'error');
     } finally {
       setDuplicatingId(null);
+    }
+  };
+
+  // Un borrador que ya tiene lo mínimo se publica desde su tarjeta (el servidor vuelve a
+  // revisar lo mínimo y que quien publica sea administrador).
+  const handlePublish = async (p: ProjectRow) => {
+    setMenuOpenId(null);
+    const ok = await confirmDialog({
+      title: `Publicar «${p.name}»`,
+      message: 'El link del proyecto pasa a funcionar para todos. Podés volver a borrador cuando quieras.',
+      confirmLabel: 'Publicar',
+    });
+    if (!ok) return;
+    setPublishingId(p.id);
+    try {
+      const res = await fetch(`/api/admin/project?projectId=${encodeURIComponent(p.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ published: true }),
+      });
+      if (res.ok) {
+        setProjects(ps => ps?.map(x => (x.id === p.id ? { ...x, published: true } : x)) ?? ps);
+        toast(`«${p.name}» quedó publicado.`);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast(data.error ?? 'No se pudo publicar el proyecto.', 'error');
+      }
+    } catch {
+      toast('No se pudo publicar el proyecto. Revisá la conexión y probá de nuevo.', 'error');
+    } finally {
+      setPublishingId(null);
     }
   };
 
@@ -221,7 +287,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
       const res = await fetch(`/api/members/${p.membershipId}`, { method: 'DELETE' });
       if (res.ok) {
         toast('Saliste del proyecto.');
-        load();
+        quitar(p.id, false);
       } else {
         const data = await res.json().catch(() => ({}));
         toast(data.error ?? 'No se pudo salir del proyecto.', 'error');
@@ -282,7 +348,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
             <p className={screenLeadClass}>
               {total > 0 ? `${total} proyecto${total === 1 ? '' : 's'} · ${publishedCount} publicado${publishedCount === 1 ? '' : 's'}` : 'Todavía no hay proyectos en tu empresa.'}
             </p>
-            {company && (
+            {/* El cupo es de quien lo puede usar o pedir: administradores (y soporte, que ve por qué no puede). */}
+            {company && (company.role === 'administrador' || company.support) && (
               <div className="mt-2 flex items-center gap-2.5 flex-wrap text-[13px]">
                 <span className="text-gray-700"><span className="font-semibold text-gray-900">{company.projectCount} de {company.maxProjects}</span> proyectos</span>
                 <span aria-hidden="true" className="w-24 h-1.5 rounded-full bg-[#EAE7E0] overflow-hidden">
@@ -295,7 +362,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
           {botonNuevo && (
             <button type="button" onClick={() => setNuevoOpen(true)}
               className={`min-h-[44px] px-4 rounded-[10px] text-sm font-semibold inline-flex items-center gap-2 max-sm:w-full justify-center ${blocker === 'quota' ? 'border border-gray-300 bg-white text-gray-900 hover:border-gray-400' : 'bg-gray-900 text-white hover:bg-gray-800'}`}>
-              {blocker === 'quota' ? 'Pedir más proyectos' : (<><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Nuevo proyecto</>)}
+              {blocker === 'quota' ? (quotaRequest ? 'Pedido enviado' : 'Pedir más proyectos') : (<><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Nuevo proyecto</>)}
             </button>
           )}
         </div>
@@ -337,8 +404,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))' }}>
           {visible.map(p => {
             const isActive = p.id === activeProjectId;
-            const isBusy = selectingId !== null || deleteTarget !== null || duplicatingId !== null || leavingId !== null;
-            const trabajo = selectingId === p.id ? 'Abriendo…' : duplicatingId === p.id ? 'Duplicando…' : leavingId === p.id ? 'Saliendo…' : null;
+            const isBusy = selectingId !== null || deleteTarget !== null || duplicatingId !== null || leavingId !== null || publishingId !== null;
+            const trabajo = selectingId === p.id ? 'Abriendo…' : duplicatingId === p.id ? 'Duplicando…' : leavingId === p.id ? 'Saliendo…' : publishingId === p.id ? 'Publicando…' : null;
             const pct = porcentaje(p);
             const structure = PROJECT_STRUCTURES[p.project_type];
             const units = p.unitsCount ?? 0;
@@ -352,6 +419,11 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
             const verConsultas = hasRole(p.role, 'gestor') && p.sale_mode === 'venta';
             const nuevas = verConsultas ? p.pendingLeadsCount : 0;
             const editado = `Editado ${formatRelativeTime(p.updated_at, 'es', now.getTime())}`;
+            // Borrador: si ya tiene lo mínimo, se publica desde acá (administradores); si no, qué le falta.
+            const paraPublicar = p.publishMissing ?? [];
+            const listoParaPublicar = !p.published && paraPublicar.length === 0;
+            const puedePublicar = listoParaPublicar && hasRole(p.role, 'administrador') && !company?.support;
+            const estado = listoParaPublicar ? 'Listo para publicar' : p.published && missing.length === 0 ? 'Todo cargado' : null;
             const item = 'flex items-center w-full text-left min-h-[40px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100';
             return (
               <div
@@ -364,18 +436,15 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                 <div className="relative aspect-[16/9] rounded-t-[15px] overflow-hidden flex items-center justify-center" style={p.masterplan_image ? undefined : { background: STRIPES }}>
                   {p.masterplan_image ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.masterplan_image} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                    <img {...optimizedImgProps(p.masterplan_image, PORTADA_SIZES)} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
                   ) : (
-                    <span className="text-[13px] text-gray-700 bg-white px-2.5 py-1.5 rounded-lg">Sin portada — subila para publicar</span>
+                    <span className="text-[13px] text-gray-700 bg-white px-2.5 py-1.5 rounded-lg">Sin portada</span>
                   )}
                   <div className="absolute left-3 top-3 right-14 flex flex-wrap gap-1.5">
                     <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${p.published ? 'bg-gray-900 text-white' : 'bg-white text-amber-800'}`}>
                       {p.published ? 'Publicado' : 'Borrador'}
                     </span>
                     {isActive && <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-brand-700">Abierto ahora</span>}
-                    {p.role !== 'dueño' && (
-                      <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-gray-900">{ROLE_LABELS[p.role]}</span>
-                    )}
                     {nuevas > 0 && (
                       <Link
                         // Sin precarga: una por tarjeta, cada una pasa por el proxy (sesión + acceso) aunque nadie la toque.
@@ -409,6 +478,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                   >
                     <button type="button" onClick={() => enterProject(p.id, DESTINO_TABLERO)} className={item}>Abrir tablero</button>
                     {missing.length > 0 && <button type="button" onClick={() => enterProject(p.id, DESTINO_CARGA)} className={item}>Seguir cargando</button>}
+                    {puedePublicar && <button type="button" onClick={() => handlePublish(p)} className={item}>Publicar</button>}
                     {verConsultas && <Link prefetch={false} href={`/admin/consultas?project=${encodeURIComponent(p.id)}`} onClick={() => setMenuOpenId(null)} className={item}>Ver consultas</Link>}
                     <a href={p.published ? getProjectHref(p.slug, p.customDomain) : getProjectPreviewHref(p.slug)} target="_blank" rel="noreferrer" onClick={() => setMenuOpenId(null)} className={item}>{p.published ? 'Ver sitio público' : 'Vista previa (borrador)'}</a>
                     {p.role === 'dueño' ? (
@@ -442,28 +512,46 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                           sin anidar botones (el ⋯ y "consultas nuevas" quedan por encima). */}
                       <button
                         type="button" disabled={isBusy} onClick={() => enterProject(p.id, destino)}
-                        className="block max-w-full text-left m-0 font-display text-[19px] font-semibold tracking-[-0.02em] text-gray-900 truncate outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-700 cursor-pointer"
+                        className="block max-w-full text-left m-0 font-display text-[19px] leading-snug font-semibold tracking-[-0.02em] text-gray-900 line-clamp-2 break-words outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-700 cursor-pointer"
                       >
                         {p.name}
                         <span className="sr-only">
-                          {`, ${p.published ? 'publicado' : 'borrador'}, ${p.progress.done} de ${p.progress.total} secciones listas. ${missing.length > 0 ? 'Seguir cargando' : 'Abrir'}`}
+                          {`, ${p.published ? 'publicado' : 'borrador'}, ${p.progress.done} de ${p.progress.total} listas. ${missing.length > 0 ? 'Seguir cargando' : 'Abrir'}`}
                         </span>
                       </button>
-                      <p className="m-0 mt-0.5 text-xs text-gray-600 truncate">{meta || 'Sin ubicación cargada'}</p>
+                      <p className="m-0 mt-0.5 text-xs text-gray-600 truncate" title={meta || undefined}>{meta || 'Sin ubicación cargada'}</p>
                       <p className="m-0 mt-0.5 text-xs text-gray-500 truncate">{editado}</p>
                     </div>
-                    {p.progress.total > 0 && <ProgressRing pct={pct} label={`${p.progress.done} de ${p.progress.total} secciones listas`} />}
+                    {p.progress.total > 0 && <ProgressRing pct={pct} label={`${p.progress.done} de ${p.progress.total} listas (portada y secciones)`} />}
                   </div>
                   {missing.length > 0 && (
                     <p className="m-0 text-xs text-gray-700 line-clamp-2" title={`Falta: ${enLista(missing)}`}>
                       <span className="font-semibold text-gray-900">Falta:</span> {enLista(missing)}
                     </p>
                   )}
+                  {!p.published && paraPublicar.length > 0 && (
+                    <p className="m-0 -mt-1.5 text-xs text-amber-800 line-clamp-2" title={`Para publicar: ${enLista(paraPublicar)}`}>
+                      <span className="font-semibold">Para publicar:</span> {enLista(paraPublicar)}
+                    </p>
+                  )}
+                  {/* El progreso ya lo dicen el anillo y "Falta": el pie dice si se puede publicar y adónde lleva. */}
                   <div className="mt-auto pt-3 border-t border-gray-200 flex items-center justify-between gap-3">
-                    <span className="text-xs text-gray-600 truncate">
-                      {missing.length === 0 ? 'Todo cargado' : p.progress.total > 0 ? `${p.progress.done} de ${p.progress.total} secciones` : 'Falta la portada'}
+                    <span
+                      className={`min-w-0 text-xs ${listoParaPublicar ? 'text-brand-700 font-medium' : 'text-gray-600'}`}
+                      title={estado ?? undefined}
+                    >
+                      {estado}
                     </span>
-                    <span aria-hidden="true" className="shrink-0 text-[13px] font-semibold text-gray-900">{missing.length > 0 ? 'Seguir cargando' : 'Abrir'} →</span>
+                    {puedePublicar ? (
+                      <button
+                        type="button" onClick={() => handlePublish(p)} disabled={isBusy}
+                        className="relative z-10 shrink-0 min-h-[36px] px-3 rounded-lg bg-gray-900 text-white text-[13px] font-semibold hover:bg-gray-800"
+                      >
+                        Publicar
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" className="shrink-0 text-[13px] font-semibold text-gray-900">{missing.length > 0 ? 'Seguir cargando' : 'Abrir'} →</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -473,11 +561,12 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
 
         {total === 0 && !loadError && (
           <div className="px-6 py-12 bg-white border border-gray-200 rounded-2xl flex flex-col items-center gap-3 text-center">
-            <p className="m-0 font-display text-[22px] font-semibold text-gray-900">Empezá por tu primer proyecto</p>
-            <p className="m-0 max-w-[420px] text-sm text-gray-600">Elegís qué forma tiene y le ponés nombre. La carga guiada te lleva paso a paso por lo demás.</p>
+            <p className="m-0 font-display text-[22px] font-semibold text-gray-900">{blocker === 'role' ? 'Tu empresa todavía no tiene proyectos' : 'Empezá por tu primer proyecto'}</p>
+            {blocker !== 'role' && <p className="m-0 max-w-[420px] text-sm text-gray-600">Elegís qué forma tiene y le ponés nombre. La carga guiada te lleva paso a paso por lo demás.</p>}
             {blocker === null && (
               <button type="button" onClick={() => setNuevoOpen(true)} className="mt-2 min-h-[44px] px-5 rounded-[10px] bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800">Crear el primer proyecto</button>
             )}
+            {blocker === 'role' && <p className="m-0 mt-1 text-sm font-medium text-gray-900">Los proyectos nuevos los crea un administrador de tu empresa.</p>}
           </div>
         )}
 
@@ -493,7 +582,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
 
       {nuevoOpen && blocker === 'quota' && company && (
         <Dialog open onClose={() => setNuevoOpen(false)} title="Sin cupo para proyectos nuevos" description={quotaReachedMessage(company.maxProjects)} size="md" variant="sheet">
-          <QuotaRequestForm maxProjects={company.maxProjects} />
+          <QuotaRequestForm maxProjects={company.maxProjects} initialRequest={quotaRequest} onChange={setQuotaRequest} />
         </Dialog>
       )}
       {nuevoOpen && blocker === null && (
@@ -510,7 +599,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
       <DeleteProjectModal
         project={deleteTarget}
         onClose={() => setDeleteTarget(null)}
-        onDeleted={() => { setDeleteTarget(null); load(); }}
+        onDeleted={() => { if (deleteTarget) quitar(deleteTarget.id, true); setDeleteTarget(null); }}
       />
     </m.div>
   );

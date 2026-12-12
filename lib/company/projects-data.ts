@@ -8,6 +8,8 @@ import { companyRoleToProjectRole } from '@/lib/company-roles';
 import { getWorkingCompany } from '@/lib/company/server';
 import { getActiveDomains } from '@/lib/project-domains';
 import { EMPTY_STATS, loadProjectStats } from '@/lib/company/project-stats';
+import { getPublishReadiness } from '@/lib/publish-readiness';
+import { loadPendingQuotaRequest, type QuotaRequest } from '@/lib/company/quota-request';
 
 // Columnas del listado. owner_id sirve para distinguir "los que creé".
 const PROJECT_COLUMNS = 'id, slug, name, description, location, masterplan_image, project_type, sale_mode, show_in_portfolio, published, process_gallery, before_after, created_at, updated_at, owner_id';
@@ -56,10 +58,16 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
   // Conteos de cada tarjeta (unidades, consultas nuevas, progreso) en una sola
   // llamada que cuenta en la base; en paralelo, los dominios propios activos
   // (para que "Ver sitio público" lleve ahí) y el proyecto abierto.
-  const [stats, activeDomains, activeProjectId] = await Promise.all([
+  // Con el cupo lleno, el administrador ve "Pedir más proyectos" (o "Pedido enviado"):
+  // el pedido pendiente viene con la lista, sin un pedido aparte al abrir la ventana.
+  const conPedido = company.role === 'administrador' && !mine?.support && data.length >= company.maxProjects;
+  const [stats, activeDomains, activeProjectId, quotaRequest] = await Promise.all([
     loadProjectStats(supabase, projectIds, leadProjectIds),
     getActiveDomains(supabase, projectIds),
     resolveActiveProjectId(),
+    conPedido
+      ? loadPendingQuotaRequest(company.id).catch((e) => { console.error('[loadProjects] pedido de cupo', e); return null; })
+      : Promise.resolve(null as QuotaRequest | null),
   ]);
 
   const projects = data.map(p => {
@@ -78,27 +86,47 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
       units: st.units > 0 ? [{}] : [],
       aerialSlides: st.hasAerial ? [{}] : [],
     });
-    const total = availableContentKeys.length;
     const missingKeys = availableContentKeys.filter(key => emptyKeys.has(key));
-    const done = total - missingKeys.length;
-    // "Falta: Portada y Equipo" en la tarjeta: la portada (lo único que
-    // bloquea publicar además del nombre) primero, después las secciones vacías.
+    // "Falta: Portada y Equipo" en la tarjeta: la portada primero, después las secciones
+    // vacías. La portada cuenta en el progreso: sin ella el anillo no llega a listo.
     const sectionLabel = (key: SectionKey) =>
       key === 'masterplan' && !typeConfig.hasUnitStep ? 'Vista frontal' : (SECTION_REGISTRY.find(s => s.key === key)?.label ?? key);
     const missing = [
       ...(p.masterplan_image ? [] : ['Portada']),
       ...missingKeys.map(sectionLabel),
     ];
+    const total = availableContentKeys.length + 1;
+    // Lo mínimo para publicar, con la misma regla que el botón "Publicar" del panel
+    // (las unidades cuelgan de un edificio: con alguna, también hay edificio).
+    const conUnidades = st.units > 0 ? [{}] : [];
+    const publishMissing = getPublishReadiness(
+      { name: p.name ?? '', masterplanImage: p.masterplan_image, aerialSlides: st.hasAerial ? [{}] : [], buildings: conUnidades, units: conUnidades },
+      typeConfig,
+    ).missing;
 
+    // Solo lo que usan la tarjeta y Portfolio (show_in_portfolio, owner_id): la
+    // descripción y las galerías se leen para saber si están vacías, no viajan.
     return {
-      ...p,
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      location: p.location,
+      masterplan_image: p.masterplan_image,
+      project_type: p.project_type,
+      sale_mode: p.sale_mode,
+      published: p.published,
+      show_in_portfolio: p.show_in_portfolio,
+      owner_id: p.owner_id,
+      updated_at: p.updated_at,
+      role: p.role,
       customDomain: activeDomains.get(p.id) ?? null,
       pendingLeadsCount: st.newLeads,
       unitsCount: st.units,
-      progress: { done, total },
+      progress: { done: total - missing.length, total },
       missing,
+      publishMissing,
     };
   });
 
-  return { projects, activeProjectId, company: companyInfo(projects.length) };
+  return { projects, activeProjectId, company: companyInfo(projects.length), quotaRequest };
 }

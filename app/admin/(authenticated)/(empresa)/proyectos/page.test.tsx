@@ -8,7 +8,9 @@ vi.mock('@/lib/supabase/claims', () => ({ getClaimsUser: vi.fn() }));
 vi.mock('@/lib/company/projects-data', () => ({ loadProjects: vi.fn() }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn((to: string) => { throw new Error(`NEXT_REDIRECT ${to}`); }) }));
 vi.mock('./ProyectosView', () => ({
-  default: (p: { initial: unknown; initialError?: string | null }) => <div data-testid="view" data-data={p.initial ? 'yes' : 'no'} data-error={p.initialError ?? ''} />,
+  default: (p: { initial: unknown; initialError?: string | null; initialFiltros?: unknown }) => (
+    <div data-testid="view" data-data={p.initial ? 'yes' : 'no'} data-error={p.initialError ?? ''} data-filtros={JSON.stringify(p.initialFiltros ?? null)} />
+  ),
 }));
 
 import { createClient } from '@/lib/supabase/server';
@@ -37,6 +39,11 @@ describe('ProyectosPage', () => {
     expect(loadProjects).toHaveBeenCalledTimes(1);
     expect(loadProjects).toHaveBeenCalledWith(supabase);
     expect(screen.getByTestId('view').dataset.data).toBe('yes');
+  });
+
+  it('la búsqueda, el filtro y el orden de la dirección llegan a la vista', async () => {
+    render(await ProyectosPage({ searchParams: Promise.resolve({ q: 'torre', estado: 'borradores', orden: 'nombre' }) }));
+    expect(JSON.parse(screen.getByTestId('view').dataset.filtros!)).toEqual({ q: 'torre', estado: 'draft', orden: 'nombre' });
   });
 
   it('loadProjects tira: la vista recibe initialError', async () => {

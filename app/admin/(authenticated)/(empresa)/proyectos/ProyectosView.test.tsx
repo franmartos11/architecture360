@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const toastMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn<(o: { title?: string; message: string }) => Promise<boolean>>(async () => true));
@@ -8,9 +8,15 @@ vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => toastMock }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => confirmMock }));
 vi.mock('@/lib/hard-navigate', () => ({ hardNavigate: vi.fn() }));
 import { hardNavigate } from '@/lib/hard-navigate';
-vi.mock('@/components/admin/QuotaRequestForm', () => ({ default: () => null }));
+const quotaProps = vi.hoisted(() => ({ current: null as null | { initialRequest?: unknown; onChange?: (r: unknown) => void } }));
+vi.mock('@/components/admin/QuotaRequestForm', () => ({
+  default: (p: { initialRequest?: unknown; onChange?: (r: unknown) => void }) => { quotaProps.current = p; return null; },
+}));
 vi.mock('@/components/admin/PendingInvitations', () => ({ default: () => null }));
-vi.mock('@/components/admin/DeleteProjectModal', () => ({ default: () => null }));
+vi.mock('@/components/admin/DeleteProjectModal', () => ({
+  default: (p: { project: { name: string } | null; onDeleted: () => void }) =>
+    p.project ? <button type="button" onClick={p.onDeleted}>{`Confirmar borrado de ${p.project.name}`}</button> : null,
+}));
 
 import ProyectosView, { type ProyectosInitial } from './ProyectosView';
 
@@ -29,7 +35,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
-  cleanup(); vi.unstubAllGlobals();
+  cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); quotaProps.current = null;
   toastMock.mockReset(); confirmMock.mockReset().mockResolvedValue(true); vi.mocked(hardNavigate).mockReset();
 });
 
@@ -74,6 +80,71 @@ describe('ProyectosView', () => {
   });
 
   describe('tarjeta', () => {
+    it('borrador con lo mínimo: "Listo para publicar" y el administrador lo publica desde la tarjeta', async () => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true })));
+      render(<ProyectosView initial={con([proyecto({ id: 'p1', name: 'Torre', published: false, publishMissing: [] })])} />);
+      expect(screen.getByText('Listo para publicar')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }));
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith('«Torre» quedó publicado.'));
+      expect(confirmMock.mock.calls[0][0].title).toBe('Publicar «Torre»');
+      expect(fetchMock).toHaveBeenCalledWith('/api/admin/project?projectId=p1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ published: true }) }));
+      expect(screen.getByText('Publicado')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Publicar' })).toBeNull();
+      // Sin volver a pedir la lista.
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(['/api/admin/project?projectId=p1']);
+    });
+
+    it('si el servidor no deja publicar, avisa y queda en borrador', async () => {
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'Falta la imagen principal' }), { status: 422 }));
+      render(<ProyectosView initial={con([proyecto({ id: 'p1', name: 'Torre', published: false, publishMissing: [] })])} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }));
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith('Falta la imagen principal', 'error'));
+      expect(screen.getByText('Borrador')).toBeTruthy();
+    });
+
+    it('borrador sin lo mínimo: dice qué le falta para publicar; un gestor ve el estado pero no publica', () => {
+      const { unmount } = render(<ProyectosView initial={con([proyecto({ name: 'Torre', published: false, publishMissing: ['Imagen principal (vista aérea)', 'Al menos una unidad cargada'] })])} />);
+      expect(screen.getByTitle('Para publicar: Imagen principal (vista aérea) y Al menos una unidad cargada')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Publicar' })).toBeNull();
+      unmount();
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre', published: false, publishMissing: [], role: 'gestor' })], { company: { ...initial.company!, role: 'gestor' } })} />);
+      expect(screen.getByText('Listo para publicar')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Publicar' })).toBeNull();
+      // El rol es el de la empresa: no se repite en cada tarjeta.
+      expect(screen.queryByText('Gestor')).toBeNull();
+    });
+
+    it('la portada se pide al tamaño de la tarjeta, no el original', () => {
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre', masterplan_image: '/aerial/view-1.png' })])} />);
+      const img = document.querySelector('img') as HTMLImageElement;
+      expect(img.getAttribute('src')).toContain('/_next/image?url=%2Faerial%2Fview-1.png');
+      expect(img.getAttribute('sizes')).toContain('420px');
+    });
+
+    it('borrar saca la tarjeta y descuenta el cupo, sin volver a pedir la lista', async () => {
+      render(<ProyectosView initial={con([proyecto({ id: 'a', name: 'Torre' }), proyecto({ id: 'b', name: 'Costa' })], { company: { ...initial.company!, projectCount: 2 } })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Opciones de Torre' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Eliminar proyecto' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar borrado de Torre' }));
+      expect(nombres()).toEqual(['Costa']);
+      expect(screen.getByText('1 de 5')).toBeTruthy();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('duplicar vuelve a pedir la lista sin taparla con el esqueleto', async () => {
+      let soltar: (r: Response) => void = () => {};
+      fetchMock.mockImplementation(async (url: string) => (url.endsWith('/duplicate')
+        ? new Response('{}')
+        : new Promise<Response>((r) => { soltar = r; })));
+      render(<ProyectosView initial={con([proyecto({ id: 'a', name: 'Torre' })])} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Opciones de Torre' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicar' }));
+      await waitFor(() => expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain('/api/admin/projects'));
+      expect(nombres()).toEqual(['Torre']); // la lista sigue a la vista mientras llega la nueva
+      await act(async () => soltar(new Response(JSON.stringify(con([proyecto({ id: 'a', name: 'Torre' }), proyecto({ id: 'b', name: 'Torre (copia)' })])))));
+      await waitFor(() => expect(nombres()).toContain('Torre (copia)'));
+    });
+
     it('con algo por cargar lleva a Sitio; con todo cargado, al tablero', async () => {
       fetchMock.mockImplementation(async () => new Response('{}'));
       render(<ProyectosView initial={con([
@@ -81,7 +152,8 @@ describe('ProyectosView', () => {
         proyecto({ id: 'b', name: 'B' }),
       ])} />);
       expect(screen.getByTitle('Falta: Portada, Ubicación y Equipo')).toBeTruthy();
-      expect(screen.getByText('1 de 3 secciones')).toBeTruthy();
+      // El progreso lo dicen el anillo y "Falta": el pie no lo repite.
+      expect(screen.queryByText(/de 3 secciones/)).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: /^A,/ }));
       await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/admin/sitio'));
       expect(fetchMock).toHaveBeenCalledWith('/api/admin/active-project', expect.objectContaining({ body: JSON.stringify({ projectId: 'a' }) }));
@@ -174,6 +246,16 @@ describe('ProyectosView', () => {
       expect(nombres()).toEqual(['Bosque', 'Costa', 'Álamo']);
     });
 
+    it('la búsqueda, el filtro y el orden vienen de la dirección y la acompañan al cambiar', () => {
+      render(<ProyectosView initial={lista()} initialFiltros={{ q: 'o', estado: 'published', orden: 'nombre' }} />);
+      expect(nombres()).toEqual(['Álamo', 'Costa']);
+      expect((screen.getByRole('textbox', { name: 'Buscar en mis proyectos' }) as HTMLInputElement).value).toBe('o');
+      expect(window.location.search).toBe('?q=o&estado=publicados&orden=nombre');
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Filtrar' })).getByRole('radio', { name: /^Todos/ }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en mis proyectos' }), { target: { value: '' } });
+      expect(window.location.search).toBe('?orden=nombre');
+    });
+
     it('los filtros dicen cuántos hay y la búsqueda no distingue acentos', () => {
       render(<ProyectosView initial={lista()} />);
       const filtros = screen.getByRole('radiogroup', { name: 'Filtrar' });
@@ -228,10 +310,31 @@ describe('ProyectosView', () => {
       expect(within(screen.getByRole('dialog')).getByText(/Llegaste al límite de 5 proyectos/)).toBeTruthy();
     });
 
-    it('quien no es administrador no ve el botón, y se le dice por qué', () => {
-      render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, role: 'gestor' } })} />);
+    it('quien no es administrador no ve el botón ni el cupo; sin proyectos, se le dice por qué', () => {
+      const { unmount } = render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, role: 'gestor' } })} />);
       expect(screen.queryByRole('button', { name: 'Nuevo proyecto' })).toBeNull();
-      expect(screen.getByText('Los proyectos nuevos los crea un administrador')).toBeTruthy();
+      expect(screen.queryByText('1 de 5')).toBeNull();
+      unmount();
+      render(<ProyectosView initial={con([], { company: { ...initial.company!, role: 'editor', projectCount: 0 } })} />);
+      expect(screen.getByText('Tu empresa todavía no tiene proyectos')).toBeTruthy();
+      expect(screen.getByText('Los proyectos nuevos los crea un administrador de tu empresa.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Crear el primer proyecto' })).toBeNull();
+    });
+
+    it('sin cupo y con un pedido esperando respuesta: el botón lo dice y la ventana lo recibe sin pedirlo', () => {
+      const pedido = { id: 'q1', requestedMax: 7, note: null, createdAt: '2026-12-10T10:00:00Z' };
+      render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, projectCount: 5, maxProjects: 5 }, quotaRequest: pedido })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pedido enviado' }));
+      expect(quotaProps.current?.initialRequest).toEqual(pedido);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('al mandar el pedido desde la ventana, el botón pasa a "Pedido enviado"', () => {
+      render(<ProyectosView initial={con(initial.projects, { company: { ...initial.company!, projectCount: 5, maxProjects: 5 }, quotaRequest: null })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pedir más proyectos' }));
+      expect(quotaProps.current?.initialRequest).toBeNull();
+      act(() => quotaProps.current?.onChange?.({ id: 'q2', requestedMax: 6, note: null, createdAt: '2026-12-12T10:00:00Z' }));
+      expect(screen.getByRole('button', { name: 'Pedido enviado' })).toBeTruthy();
     });
 
     it('sin proyectos: invita a crear el primero', () => {
