@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
-vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn(async () => true) }));
+const toastMock = vi.hoisted(() => vi.fn());
+const confirmMock = vi.hoisted(() => vi.fn<(o: { title?: string; message: string }) => Promise<boolean>>(async () => true));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => toastMock }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => confirmMock }));
+vi.mock('@/lib/hard-navigate', () => ({ hardNavigate: vi.fn() }));
+import { hardNavigate } from '@/lib/hard-navigate';
 vi.mock('@/components/admin/QuotaRequestForm', () => ({ default: () => null }));
 vi.mock('@/components/admin/PendingInvitations', () => ({ default: () => null }));
 vi.mock('@/components/admin/DeleteProjectModal', () => ({ default: () => null }));
@@ -13,7 +17,7 @@ import ProyectosView, { type ProyectosInitial } from './ProyectosView';
 const initial: ProyectosInitial = {
   projects: [{
     id: 'p1', slug: 'torre', name: 'Torre del Mar', location: null, masterplan_image: null, project_type: 'edificio', sale_mode: 'venta',
-    published: true, updated_at: '2026-12-01T00:00:00Z', pendingLeadsCount: 0, commentsCount: 0, role: 'administrador', progress: { done: 1, total: 3 },
+    published: true, updated_at: '2026-12-01T00:00:00Z', pendingLeadsCount: 0, role: 'dueño', progress: { done: 1, total: 3 },
   }] as unknown as ProyectosInitial['projects'],
   activeProjectId: null,
   company: { name: 'Acme', maxProjects: 5, projectCount: 1, role: 'administrador' },
@@ -24,7 +28,15 @@ beforeEach(() => {
   fetchMock = vi.fn(async () => new Response('{}'));
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup(); vi.unstubAllGlobals();
+  toastMock.mockReset(); confirmMock.mockReset().mockResolvedValue(true); vi.mocked(hardNavigate).mockReset();
+});
+
+type Row = ProyectosInitial['projects'][number];
+const proyecto = (o: Partial<Row>): Row => ({ ...initial.projects[0], missing: [], progress: { done: 3, total: 3 }, ...o } as Row);
+const con = (projects: Row[], extra: Partial<ProyectosInitial> = {}): ProyectosInitial => ({ ...initial, projects, ...extra });
+const nombres = () => screen.getAllByRole('button').filter((b) => b.className.includes('font-display')).map((b) => b.childNodes[0].textContent);
 
 describe('ProyectosView', () => {
   it('con initial pinta la lista sin pedir nada al montar', () => {
@@ -59,5 +71,125 @@ describe('ProyectosView', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('tarjeta', () => {
+    it('con algo por cargar lleva a Sitio; con todo cargado, al tablero', async () => {
+      fetchMock.mockImplementation(async () => new Response('{}'));
+      render(<ProyectosView initial={con([
+        proyecto({ id: 'a', name: 'A', missing: ['Portada', 'Ubicación', 'Equipo'], progress: { done: 1, total: 3 } }),
+        proyecto({ id: 'b', name: 'B' }),
+      ])} />);
+      expect(screen.getByTitle('Falta: Portada, Ubicación y Equipo')).toBeTruthy();
+      expect(screen.getByText('1 de 3 secciones listas')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /^A,/ }));
+      await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/admin/sitio'));
+      expect(fetchMock).toHaveBeenCalledWith('/api/admin/active-project', expect.objectContaining({ body: JSON.stringify({ projectId: 'a' }) }));
+      cleanup();
+      render(<ProyectosView initial={con([proyecto({ id: 'b', name: 'B' })])} />);
+      fireEvent.click(screen.getByRole('button', { name: /^B,/ }));
+      await waitFor(() => expect(hardNavigate).toHaveBeenLastCalledWith('/admin'));
+    });
+
+    it('si se cae la red al entrar: avisa y la lista no queda trabada', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre' })])} />);
+      const card = screen.getByRole('button', { name: /^Torre,/ }) as HTMLButtonElement;
+      fireEvent.click(card);
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith('No se pudo entrar a ese proyecto.', 'error'));
+      expect(card.disabled).toBe(false);
+      expect(hardNavigate).not.toHaveBeenCalled();
+    });
+
+    it('marca el abierto y las consultas nuevas llevan a Consultas de ese proyecto', () => {
+      render(<ProyectosView initial={con([proyecto({ id: 'p1', pendingLeadsCount: 3 })], { activeProjectId: 'p1' })} />);
+      expect(screen.getByText('Abierto ahora')).toBeTruthy();
+      const link = screen.getByRole('link', { name: '3 consultas nuevas' });
+      expect(link.getAttribute('href')).toBe('/admin/consultas?project=p1');
+    });
+
+    it('editor o proyecto solo para mostrar: sin consultas', () => {
+      render(<ProyectosView initial={con([
+        proyecto({ id: 'a', name: 'A', role: 'editor', pendingLeadsCount: 3 }),
+        proyecto({ id: 'b', name: 'B', sale_mode: 'showcase', pendingLeadsCount: 2 }),
+      ])} />);
+      expect(screen.queryByRole('link', { name: /consultas nuevas/ })).toBeNull();
+    });
+  });
+
+  describe('menú ⋯', () => {
+    it('se cierra tocando afuera o con Escape (el foco vuelve al ⋯)', () => {
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre' })])} />);
+      const btn = screen.getByRole('button', { name: 'Opciones de Torre' });
+      fireEvent.click(btn);
+      expect(screen.getByRole('button', { name: 'Abrir tablero' })).toBeTruthy();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole('button', { name: 'Abrir tablero' })).toBeNull();
+      fireEvent.click(btn);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('button', { name: 'Abrir tablero' })).toBeNull();
+      expect(document.activeElement).toBe(btn);
+    });
+
+    it('tocar adentro del menú no lo cierra antes de tiempo', () => {
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre', missing: ['Equipo'] })])} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Opciones de Torre' }));
+      const item = screen.getByRole('button', { name: 'Seguir cargando' });
+      fireEvent.pointerDown(item);
+      expect(screen.getByRole('button', { name: 'Seguir cargando' })).toBeTruthy();
+    });
+
+    it('duplicar pide confirmación con el cupo y no queda trabado si se cae la red', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre' })], { company: { ...initial.company!, projectCount: 3, maxProjects: 5 } })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Opciones de Torre' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicar' }));
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('No se pudo duplicar'), 'error'));
+      expect(confirmMock.mock.calls[0][0].message).toContain('te quedan 2');
+      expect(confirmMock.mock.calls[0][0].message).toContain('«Torre (copia)»');
+      expect((screen.getByRole('button', { name: /^Torre,/ }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('sin cupo: Duplicar no está disponible', () => {
+      render(<ProyectosView initial={con([proyecto({ name: 'Torre' })], { company: { ...initial.company!, projectCount: 5, maxProjects: 5 } })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Opciones de Torre' }));
+      expect(screen.queryByRole('button', { name: 'Duplicar' })).toBeNull();
+      expect(screen.getByText('Sin cupo: pedí más proyectos.')).toBeTruthy();
+    });
+  });
+
+  describe('buscar, filtrar y ordenar', () => {
+    const lista = () => con([
+      proyecto({ id: 'a', name: 'Bosque', published: false, updated_at: '2026-12-03T00:00:00Z', progress: { done: 1, total: 4 }, missing: ['x'] }),
+      proyecto({ id: 'b', name: 'Álamo', location: 'Córdoba', updated_at: '2026-12-01T00:00:00Z' }),
+      proyecto({ id: 'c', name: 'Costa', updated_at: '2026-12-02T00:00:00Z', progress: { done: 2, total: 4 }, missing: ['y'] }),
+    ]);
+
+    it('por defecto, los editados hace poco primero; se puede por nombre o por lo que más falta', () => {
+      render(<ProyectosView initial={lista()} />);
+      expect(nombres()).toEqual(['Bosque', 'Costa', 'Álamo']);
+      fireEvent.change(screen.getByRole('combobox', { name: 'Ordenar' }), { target: { value: 'nombre' } });
+      expect(nombres()).toEqual(['Álamo', 'Bosque', 'Costa']);
+      fireEvent.change(screen.getByRole('combobox', { name: 'Ordenar' }), { target: { value: 'falta' } });
+      expect(nombres()).toEqual(['Bosque', 'Costa', 'Álamo']);
+    });
+
+    it('los filtros dicen cuántos hay y la búsqueda no distingue acentos', () => {
+      render(<ProyectosView initial={lista()} />);
+      const filtros = screen.getByRole('radiogroup', { name: 'Filtrar' });
+      expect(within(filtros).getByRole('radio', { name: 'Borradores 1' })).toBeTruthy();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en mis proyectos' }), { target: { value: 'alamo' } });
+      expect(nombres()).toEqual(['Álamo']);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en mis proyectos' }), { target: { value: 'cordoba' } });
+      expect(nombres()).toEqual(['Álamo']);
+      expect(within(filtros).getByRole('radio', { name: 'Todos 1' })).toBeTruthy();
+    });
+  });
+
+  it('Nuevo proyecto muestra el link real (no un dominio inventado)', () => {
+    render(<ProyectosView initial={initial} />);
+    fireEvent.change(screen.getByPlaceholderText('Ej: Loteo Zona Sur'), { target: { value: 'Torre Sur' } });
+    expect(screen.getByText(/\/proyecto\/torre-sur$|^torre-sur\./)).toBeTruthy();
+    expect(screen.queryByText(/arq360/)).toBeNull();
   });
 });

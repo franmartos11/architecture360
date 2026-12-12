@@ -44,7 +44,7 @@ describe('GET /api/admin/projects', () => {
     expect(res.status).toBe(500);
   });
 
-  it('sin proyectos: no consulta leads/comentarios y devuelve lista vacía', async () => {
+  it('sin proyectos: no consulta leads ni conteos y devuelve lista vacía', async () => {
     const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ data: [] }] });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
     vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
@@ -55,18 +55,17 @@ describe('GET /api/admin/projects', () => {
     expect(supabase.from).toHaveBeenCalledTimes(1);
   });
 
-  it('con proyectos: enriquece cada uno con sus leads pendientes y comentarios, y marca el activo', async () => {
+  it('con proyectos: enriquece cada uno con sus leads pendientes y unidades, y marca el activo', async () => {
     const supabase = mockSupabase({
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }, { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01' }] }, // .from('projects') de la empresa
         { data: [{ project_id: 'project-1' }, { project_id: 'project-1' }] }, // .from('leads') status=nuevo
-        { data: [{ project_id: 'project-2' }] }, // .from('project_comments')
-        { data: [] }, // .from('buildings')
         { data: [] }, // .from('amenities')
         { data: [] }, // .from('aerial_slides')
         { data: [] }, // .from('points_of_interest')
         { data: [] }, // .from('project_collaborators')
+        { data: [{ floors: { buildings: { project_id: 'project-1' } } }, { floors: { buildings: { project_id: 'project-1' } } }] }, // .from('units') con el proyecto anidado
         { data: [{ project_id: 'project-1', hostname: 'www.torre.com' }] }, // .from('project_domains') activos
       ],
     });
@@ -80,15 +79,15 @@ describe('GET /api/admin/projects', () => {
     // typologies/location; before_after/process quedan afuera por no ser showcase).
     expect(await res.json()).toEqual({
       projects: [
-        { id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01', role: 'dueño', customDomain: 'www.torre.com', pendingLeadsCount: 2, commentsCount: 0, unitsCount: 0, progress: { done: 0, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Tipologías / unidades', 'Ubicación'] },
-        { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01', role: 'dueño', customDomain: null, pendingLeadsCount: 0, commentsCount: 1, unitsCount: 0, progress: { done: 0, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Tipologías / unidades', 'Ubicación'] },
+        { id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01', role: 'dueño', customDomain: 'www.torre.com', pendingLeadsCount: 2, unitsCount: 2, progress: { done: 1, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Ubicación'] },
+        { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01', role: 'dueño', customDomain: null, pendingLeadsCount: 0, unitsCount: 0, progress: { done: 0, total: 6 }, missing: ['Portada', 'Sobre el proyecto', 'Equipo', 'Amenidades', 'Explorar 3D', 'Tipologías / unidades', 'Ubicación'] },
       ],
       activeProjectId: 'project-1',
       company: { name: 'Acme', maxProjects: 5, projectCount: 2, role: 'administrador' },
     });
   });
 
-  const emptyCounts = [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
+  const emptyCounts = [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }]; // amenities, aerial_slides, points_of_interest, project_collaborators, units
 
   it('administrador: lista solo los proyectos de la empresa, con rol dueño', async () => {
     const supabase = mockSupabase({
@@ -113,6 +112,30 @@ describe('GET /api/admin/projects', () => {
     expect(supabase.from.mock.calls.map((c: unknown[]) => c[0])).not.toContain('project_members');
   });
 
+  it('más de 1000 filas: pagina y cuenta todas (PostgREST corta en 1000)', async () => {
+    const mil = (n: number, project_id: string) => Array.from({ length: n }, () => ({ project_id }));
+    const supabase = mockSupabase({
+      user: { id: 'user-1' },
+      results: [
+        { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }] },
+        { data: mil(1000, 'project-1') }, // leads, página 1
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, // amenities, aerial_slides, points_of_interest, project_collaborators
+        { data: Array.from({ length: 1000 }, () => ({ floors: { buildings: { project_id: 'project-1' } } })) }, // units, página 1
+        { data: mil(3, 'project-1') }, // leads, página 2
+        { data: Array.from({ length: 250 }, () => ({ floors: { buildings: { project_id: 'project-1' } } })) }, // units, página 2
+        { data: [] }, // project_domains
+      ],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+    vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+
+    const { projects } = await (await GET()).json();
+    expect(projects[0].pendingLeadsCount).toBe(1003);
+    expect(projects[0].unitsCount).toBe(1250);
+    const unitsQuery = supabase.from.mock.results[supabase.from.mock.calls.findIndex((c: unknown[]) => c[0] === 'units')].value;
+    expect(unitsQuery.in).toHaveBeenCalledWith('floors.buildings.project_id', ['project-1']);
+  });
+
   it('editor: rol editor y no consulta leads', async () => {
     asCompany('editor');
     const supabase = mockSupabase({
@@ -130,7 +153,7 @@ describe('GET /api/admin/projects', () => {
     expect(res.status).toBe(200);
     const tables = supabase.from.mock.calls.map((c: unknown[]) => c[0]);
     expect(tables).not.toContain('leads');
-    expect(tables).toContain('project_comments');
+    expect(tables).not.toContain('project_comments'); // los comentarios no se muestran: no se piden
     const body = await res.json();
     expect(body.projects[0].role).toBe('editor');
     expect(body.projects[0].pendingLeadsCount).toBe(0);
@@ -189,7 +212,7 @@ describe('GET /api/admin/projects: dominio propio', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar' }] }, // .from('projects')
-        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, // leads…collaborators
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, // leads…units
         { data: null, error: { message: "Could not find the table 'public.project_domains'" } }, // project_domains
       ],
     });
@@ -206,7 +229,7 @@ describe('GET /api/admin/projects: dominio propio', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar' }] },
-        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] },
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] },
         { data: [{ project_id: 'project-1', hostname: 'www.torre.com' }, { project_id: 'project-1', hostname: 'torre.com' }] }, // ya vienen por created_at asc
       ],
     });

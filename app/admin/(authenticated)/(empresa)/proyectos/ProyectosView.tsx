@@ -2,17 +2,19 @@
 
 import { m } from 'framer-motion';
 import { useContentIn } from '@/components/ui/Loaded';
-import { useState, useMemo, useRef, startTransition } from 'react';
+import { useState, useMemo, useRef, useEffect, useSyncExternalStore, startTransition } from 'react';
 import { PageSkeleton, SkeletonCard } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import DeleteProjectModal from '@/components/admin/DeleteProjectModal';
 import PendingInvitations from '@/components/admin/PendingInvitations';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { ROLE_LABELS, type ProjectRole } from '@/lib/project-roles';
+import { ROLE_LABELS, hasRole, type ProjectRole } from '@/lib/project-roles';
 import { formatRelativeTime } from '@/lib/relativeTime';
 import { useNow, useStaleReload } from '@/lib/use-stale-reload';
-import { getProjectHref, getProjectPreviewHref } from '@/lib/project-url';
+import { getProjectHref, getProjectPreviewHref, getProjectDisplayUrl } from '@/lib/project-url';
+import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { slugify } from '@/lib/slug';
+import { hardNavigate } from '@/lib/hard-navigate';
 import { PROJECT_STRUCTURES, PROJECT_SALE_MODES, DEFAULT_PROJECT_TYPE, DEFAULT_SALE_MODE } from '@/lib/project-types';
 import { pluralize } from '@/lib/units';
 import { screenLeadClass } from '@/components/admin/panel-ui';
@@ -34,7 +36,6 @@ export interface ProjectRow {
   customDomain?: string | null;
   updated_at: string;
   pendingLeadsCount: number;
-  commentsCount: number;
   /** Rol de quien mira en este proyecto. */
   role: ProjectRole;
   /** Id de la fila de project_members de quien mira; no existe en los proyectos propios. */
@@ -62,6 +63,23 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'draft', label: 'Borradores' },
 ];
 
+type Orden = 'editados' | 'nombre' | 'falta';
+const ORDENES: { value: Orden; label: string }[] = [
+  { value: 'editados', label: 'Editados hace poco' },
+  { value: 'nombre', label: 'Por nombre' },
+  { value: 'falta', label: 'Les falta más' },
+];
+
+const sinAcentos = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const porcentaje = (p: ProjectRow) => (p.progress.total > 0 ? Math.round((p.progress.done / p.progress.total) * 100) : 100);
+/** "Portada, Ubicación y Equipo". */
+const enLista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
+
+// Adónde lleva cada tarjeta: con algo por cargar, a Sitio (ahí están la portada y
+// las secciones vacías); con todo cargado, al tablero del proyecto.
+const DESTINO_CARGA = '/admin/sitio';
+const DESTINO_TABLERO = '/admin';
+
 // Rayas del diseño para portadas vacías / de muestra.
 const STRIPES = 'repeating-linear-gradient(135deg, #EFECE6 0 12px, #F5F3EE 12px 24px)';
 
@@ -77,6 +95,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [orden, setOrden] = useState<Orden>('editados');
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -91,6 +110,22 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   const [deleteTarget, setDeleteTarget] = useState<ProjectRow | null>(null);
   const toast = useToast();
   const confirmDialog = useConfirm();
+
+  // El menú ⋯ se cierra tocando afuera o con Escape (y el foco vuelve a su botón).
+  useEffect(() => {
+    if (!menuOpenId) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.(`[data-project-menu="${menuOpenId}"]`)) setMenuOpenId(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpenId(null);
+      document.getElementById(`menu-btn-${menuOpenId}`)?.focus();
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [menuOpenId]);
 
   // quiet: sin el esqueleto (la recarga de una página vieja deja ver la lista mientras llega).
   const fetchProjects = (quiet: boolean) => {
@@ -120,38 +155,57 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
   // "Editado hace…" con la hora del servidor en el primer render: la hidratación coincide.
   const now = useNow(renderedAt);
 
+  // false también si se cayó la red (no tira: nadie queda esperando).
   const setActiveProject = async (id: string) => {
-    const res = await fetch('/api/admin/active-project', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId: id }),
-    });
-    return res.ok;
+    try {
+      const res = await fetch('/api/admin/active-project', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: id }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   };
 
-  const enterProject = (id: string) => {
+  const enterProject = async (id: string, destino: string) => {
+    setMenuOpenId(null);
     setSelectingId(id);
-    setActiveProject(id).then(ok => {
-      if (ok) {
-        window.location.href = '/admin'; // fuerza reload para que las rutas API lean la cookie nueva
-      } else {
-        setSelectingId(null);
-        toast('No se pudo entrar a ese proyecto.', 'error');
-      }
-    });
+    if (await setActiveProject(id)) {
+      hardNavigate(destino); // fuerza reload para que las rutas API lean la cookie nueva
+      return;
+    }
+    setSelectingId(null);
+    toast('No se pudo entrar a ese proyecto.', 'error');
   };
+
+  const cupoLibre = company ? Math.max(0, company.maxProjects - company.projectCount) : 0;
 
   const handleDuplicate = async (p: ProjectRow) => {
     setMenuOpenId(null);
+    const ok = await confirmDialog({
+      title: `Duplicar «${p.name}»`,
+      message: `Se crea «${p.name} (copia)» como borrador, con todo lo cargado menos las consultas y los comentarios. `
+        + 'Las imágenes son las mismas del original: si borrás una en un proyecto, se va de los dos. '
+        + `Usa 1 proyecto de tu cupo (${cupoLibre === 1 ? 'te queda 1' : `te quedan ${cupoLibre}`}).`,
+      confirmLabel: 'Duplicar',
+    });
+    if (!ok) return;
     setDuplicatingId(p.id);
-    const res = await fetch(`/api/admin/projects/${p.id}/duplicate`, { method: 'POST' });
-    setDuplicatingId(null);
-    if (res.ok) {
-      toast('Proyecto duplicado.');
-      load();
-    } else {
-      const data = await res.json().catch(() => ({}));
-      toast(data.error ?? 'No se pudo duplicar el proyecto.', 'error');
+    try {
+      const res = await fetch(`/api/admin/projects/${p.id}/duplicate`, { method: 'POST' });
+      if (res.ok) {
+        toast(`Listo: «${p.name} (copia)» quedó como borrador.`);
+        load();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast(data.error ?? 'No se pudo duplicar el proyecto.', 'error');
+      }
+    } catch {
+      toast('No se pudo duplicar el proyecto. Revisá la conexión y probá de nuevo.', 'error');
+    } finally {
+      setDuplicatingId(null);
     }
   };
 
@@ -181,13 +235,21 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
     }
   };
 
-  const q = query.trim().toLowerCase();
-  const visible = useMemo(() => (projects ?? []).filter(p => {
-    if (q && !`${p.name} ${p.location ?? ''}`.toLowerCase().includes(q)) return false;
-    if (filter === 'draft') return !p.published;
-    if (filter === 'published') return p.published;
-    return true;
-  }), [projects, q, filter]);
+  const q = sinAcentos(query.trim());
+  const buscados = useMemo(() => (projects ?? []).filter(p => !q || sinAcentos(`${p.name} ${p.location ?? ''}`).includes(q)), [projects, q]);
+  const cuantos: Record<Filter, number> = {
+    all: buscados.length,
+    published: buscados.filter(p => p.published).length,
+    draft: buscados.filter(p => !p.published).length,
+  };
+  const visible = useMemo(() => buscados
+    .filter(p => (filter === 'draft' ? !p.published : filter === 'published' ? p.published : true))
+    .sort((a, b) => orden === 'nombre'
+      ? a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
+      : orden === 'falta'
+        ? porcentaje(a) - porcentaje(b) || a.name.localeCompare(b.name, 'es')
+        : String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? ''))),
+  [buscados, filter, orden]);
 
   if (loading) return (
     <div className="carga-guiada min-h-[calc(100vh-64px)] bg-[#F5F3EE] flex flex-wrap items-stretch">
@@ -229,10 +291,17 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
               {FILTERS.map(f => (
                 <button key={f.value} type="button" role="radio" aria-checked={filter === f.value} onClick={() => setFilter(f.value)}
                   className={`min-h-[38px] px-3 rounded-lg text-[13px] ${filter === f.value ? 'bg-white font-semibold text-gray-900 shadow-[0_1px_2px_rgba(23,25,26,0.06)]' : 'text-gray-600 hover:text-gray-900'}`}>
-                  {f.label}
+                  {f.label} <span className={filter === f.value ? 'text-gray-500' : 'text-gray-500'}>{cuantos[f.value]}</span>
                 </button>
               ))}
             </div>
+            <label className="inline-flex items-center gap-2 text-[13px] text-gray-600">
+              <span className="sr-only sm:not-sr-only">Ordenar</span>
+              <select value={orden} onChange={e => setOrden(e.target.value as Orden)} aria-label="Ordenar"
+                className="min-h-[44px] px-3 rounded-[10px] border border-gray-200 bg-white text-[13px] text-gray-900 outline-none focus:border-brand-700">
+                {ORDENES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
             {!blocker && (
               <button type="button" onClick={focusNewProject}
                 className="xl:hidden ml-auto sm:ml-0 min-h-[44px] px-4 rounded-[10px] bg-gray-900 text-white text-sm font-semibold">
@@ -251,11 +320,12 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
           </div>
         )}
 
-        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
+        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))' }}>
           {visible.map(p => {
             const isActive = p.id === activeProjectId;
             const isBusy = selectingId !== null || deleteTarget !== null || duplicatingId !== null || leavingId !== null;
-            const pct = p.progress.total > 0 ? Math.round((p.progress.done / p.progress.total) * 100) : 0;
+            const trabajo = selectingId === p.id ? 'Abriendo…' : duplicatingId === p.id ? 'Duplicando…' : leavingId === p.id ? 'Saliendo…' : null;
+            const pct = porcentaje(p);
             const structure = PROJECT_STRUCTURES[p.project_type];
             const units = p.unitsCount ?? 0;
             const meta = [
@@ -264,17 +334,18 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
               p.location,
             ].filter(Boolean).join(' · ');
             const missing = p.missing ?? [];
+            const destino = missing.length > 0 ? DESTINO_CARGA : DESTINO_TABLERO;
+            const verConsultas = hasRole(p.role, 'gestor') && p.sale_mode === 'venta';
+            const nuevas = verConsultas ? p.pendingLeadsCount : 0;
+            const editado = `Editado ${formatRelativeTime(p.updated_at, 'es', now.getTime())}`;
+            const item = 'flex items-center w-full text-left min-h-[40px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100';
             return (
               <div
                 key={p.id}
-                role="button" tabIndex={0}
-                onClick={() => { if (!isBusy) enterProject(p.id); }}
-                onKeyDown={e => { if (!isBusy && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); enterProject(p.id); } }}
-                aria-disabled={isBusy}
-                aria-label={`${p.name} — ${p.published ? 'publicado' : 'borrador'}, ${pct}% cargado`}
-                className={`group relative flex flex-col rounded-2xl bg-white overflow-visible cursor-pointer transition-shadow hover:shadow-[0_12px_32px_-14px_rgba(23,25,26,0.25)] border ${
+                aria-busy={trabajo ? true : undefined}
+                className={`group relative flex flex-col rounded-2xl bg-white transition-shadow hover:shadow-[0_12px_32px_-14px_rgba(23,25,26,0.25)] border ${
                   isActive ? 'border-brand-700' : 'border-gray-200'
-                } ${isBusy ? 'opacity-50 pointer-events-none' : ''}`}
+                } ${isBusy ? 'pointer-events-none' : ''}`}
               >
                 <div className="relative aspect-[16/9] rounded-t-[15px] overflow-hidden flex items-center justify-center" style={p.masterplan_image ? undefined : { background: STRIPES }}>
                   {p.masterplan_image ? (
@@ -283,50 +354,66 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                   ) : (
                     <span className="text-[13px] text-gray-700 bg-white px-2.5 py-1.5 rounded-lg">Sin portada — subila para publicar</span>
                   )}
-                  <div className="absolute left-3 top-3 flex gap-1.5">
+                  <div className="absolute left-3 top-3 right-14 flex flex-wrap gap-1.5">
                     <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${p.published ? 'bg-gray-900 text-white' : 'bg-white text-amber-800'}`}>
                       {p.published ? 'Publicado' : 'Borrador'}
                     </span>
+                    {isActive && <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-brand-700">Abierto ahora</span>}
                     {p.role !== 'dueño' && (
                       <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-gray-900">{ROLE_LABELS[p.role]}</span>
                     )}
-                    {p.pendingLeadsCount > 0 && (
-                      <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-700 text-white">
-                        {p.pendingLeadsCount} lead{p.pendingLeadsCount === 1 ? '' : 's'}
-                      </span>
+                    {nuevas > 0 && (
+                      <Link
+                        href={`/admin/consultas?project=${encodeURIComponent(p.id)}`}
+                        className="relative z-10 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-700 text-white hover:bg-brand-800"
+                      >
+                        {nuevas} consulta{nuevas === 1 ? '' : 's'} nueva{nuevas === 1 ? '' : 's'}
+                      </Link>
                     )}
                   </div>
                   <button
-                    type="button" aria-label={`Opciones de ${p.name}`} aria-expanded={menuOpenId === p.id}
-                    onClick={e => { e.stopPropagation(); setMenuOpenId(m => (m === p.id ? null : p.id)); }}
+                    type="button" id={`menu-btn-${p.id}`} data-project-menu={p.id}
+                    aria-label={`Opciones de ${p.name}`} aria-expanded={menuOpenId === p.id} aria-haspopup="menu"
+                    onClick={() => setMenuOpenId(m => (m === p.id ? null : p.id))}
                     disabled={isBusy}
-                    className={`absolute top-2.5 right-2.5 w-9 h-9 rounded-lg bg-white/95 text-gray-700 flex items-center justify-center hover:text-gray-900 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 ${menuOpenId === p.id ? 'lg:opacity-100' : ''}`}
+                    className={`absolute z-10 top-2.5 right-2.5 w-9 h-9 rounded-lg bg-white/95 text-gray-700 flex items-center justify-center hover:text-gray-900 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 ${menuOpenId === p.id ? 'lg:opacity-100' : ''}`}
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
                   </button>
+                  {trabajo && (
+                    <div className="absolute inset-0 z-20 bg-white/75 flex items-center justify-center">
+                      <span role="status" className="text-[13px] font-semibold text-gray-900 bg-white px-3 py-1.5 rounded-lg shadow-sm">{trabajo}</span>
+                    </div>
+                  )}
                 </div>
                 {menuOpenId === p.id && (
                   <div
-                    onClick={e => e.stopPropagation()}
-                    className="absolute top-12 right-2.5 w-[188px] bg-white border border-gray-200 rounded-xl shadow-[0_16px_34px_-14px_rgba(23,25,26,.3)] p-1.5 z-10"
+                    data-project-menu={p.id} aria-label={`Opciones de ${p.name}`}
+                    className="absolute top-12 right-2.5 w-[208px] bg-white border border-gray-200 rounded-xl shadow-[0_16px_34px_-14px_rgba(23,25,26,.3)] p-1.5 z-30"
                   >
-                    <button type="button" onClick={() => { setMenuOpenId(null); enterProject(p.id); }} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100">Seguir cargando</button>
-                    <a href={p.published ? getProjectHref(p.slug, p.customDomain) : getProjectPreviewHref(p.slug)} target="_blank" rel="noreferrer" onClick={() => setMenuOpenId(null)} className="flex items-center w-full min-h-[36px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100">{p.published ? 'Ver sitio público' : 'Vista previa (borrador)'}</a>
+                    <button type="button" onClick={() => enterProject(p.id, DESTINO_TABLERO)} className={item}>Abrir tablero</button>
+                    {missing.length > 0 && <button type="button" onClick={() => enterProject(p.id, DESTINO_CARGA)} className={item}>Seguir cargando</button>}
+                    {verConsultas && <Link href={`/admin/consultas?project=${encodeURIComponent(p.id)}`} onClick={() => setMenuOpenId(null)} className={item}>Ver consultas</Link>}
+                    <a href={p.published ? getProjectHref(p.slug, p.customDomain) : getProjectPreviewHref(p.slug)} target="_blank" rel="noreferrer" onClick={() => setMenuOpenId(null)} className={item}>{p.published ? 'Ver sitio público' : 'Vista previa (borrador)'}</a>
                     {p.role === 'dueño' ? (
                       <>
                         {/* Modo soporte: ni duplicar ni borrar (ver docs/superpowers/specs/2026-12-10-modo-soporte-design.md). */}
                         {!company?.support && (
                           <>
-                            <button type="button" onClick={() => handleDuplicate(p)} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-gray-900 hover:bg-gray-100">Duplicar</button>
+                            {cupoLibre > 0 ? (
+                              <button type="button" onClick={() => handleDuplicate(p)} className={item}>Duplicar</button>
+                            ) : (
+                              <span className="flex flex-col px-2.5 py-1.5 text-[13px] text-gray-500">Duplicar<span className="text-[11px]">Sin cupo: pedí más proyectos.</span></span>
+                            )}
                             <div className="h-px bg-gray-200 my-1 mx-1.5" />
-                            <button type="button" onClick={() => { setMenuOpenId(null); setDeleteTarget(p); }} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-red-700 hover:bg-red-50">Eliminar proyecto</button>
+                            <button type="button" onClick={() => { setMenuOpenId(null); setDeleteTarget(p); }} className={`${item} !text-red-700 hover:!bg-red-50`}>Eliminar proyecto</button>
                           </>
                         )}
                       </>
                     ) : FEATURES.perProjectMembers && p.membershipId ? (
                       <>
                         <div className="h-px bg-gray-200 my-1 mx-1.5" />
-                        <button type="button" onClick={() => handleLeave(p)} className="w-full text-left min-h-[36px] px-2.5 rounded-lg text-[13px] text-red-700 hover:bg-red-50">Salir del proyecto</button>
+                        <button type="button" onClick={() => handleLeave(p)} className={`${item} !text-red-700 hover:!bg-red-50`}>Salir del proyecto</button>
                       </>
                     ) : null}
                   </div>
@@ -335,16 +422,32 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                 <div className="p-[18px] flex flex-col gap-3 flex-1">
                   <div className="flex items-start gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="m-0 font-display text-[19px] font-semibold tracking-[-0.02em] text-gray-900 truncate">{p.name}</p>
+                      {/* El nombre es el botón de la tarjeta: su ::after la cubre entera, así se puede tocar en cualquier lado
+                          sin anidar botones (el ⋯ y "consultas nuevas" quedan por encima). */}
+                      <button
+                        type="button" disabled={isBusy} onClick={() => enterProject(p.id, destino)}
+                        className="block max-w-full text-left m-0 font-display text-[19px] font-semibold tracking-[-0.02em] text-gray-900 truncate outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-700 cursor-pointer"
+                      >
+                        {p.name}
+                        <span className="sr-only">
+                          {`, ${p.published ? 'publicado' : 'borrador'}, ${p.progress.done} de ${p.progress.total} secciones listas. ${missing.length > 0 ? 'Seguir cargando' : 'Abrir'}`}
+                        </span>
+                      </button>
                       <p className="m-0 mt-0.5 text-xs text-gray-600 truncate">{meta || 'Sin ubicación cargada'}</p>
+                      <p className="m-0 mt-0.5 text-xs text-gray-500 truncate">{editado}</p>
                     </div>
-                    {p.progress.total > 0 && <ProgressRing pct={pct} />}
+                    {p.progress.total > 0 && <ProgressRing pct={pct} label={`${p.progress.done} de ${p.progress.total} secciones listas`} />}
                   </div>
+                  {missing.length > 0 && (
+                    <p className="m-0 text-xs text-gray-700 line-clamp-2" title={`Falta: ${enLista(missing)}`}>
+                      <span className="font-semibold text-gray-900">Falta:</span> {enLista(missing)}
+                    </p>
+                  )}
                   <div className="mt-auto pt-3 border-t border-gray-200 flex items-center justify-between gap-3">
                     <span className="text-xs text-gray-600 truncate">
-                      {missing.length > 0 ? `Falta: ${missing.slice(0, 2).join(' y ')}` : `Editado ${formatRelativeTime(p.updated_at, 'es', now.getTime())}`}
+                      {missing.length === 0 ? 'Todo cargado' : p.progress.total > 0 ? `${p.progress.done} de ${p.progress.total} secciones listas` : 'Falta la portada'}
                     </span>
-                    <span className="shrink-0 text-[13px] font-semibold text-gray-900">{missing.length > 0 ? 'Seguir cargando' : 'Abrir'} →</span>
+                    <span aria-hidden="true" className="shrink-0 text-[13px] font-semibold text-gray-900">{missing.length > 0 ? 'Seguir cargando' : 'Abrir'} →</span>
                   </div>
                 </div>
               </div>
@@ -398,15 +501,19 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
 }
 
 /** Anillo de progreso de la tarjeta (diseño: 34px, trazo #37463F sobre #EAE7E0, % en el centro). */
-function ProgressRing({ pct }: { pct: number }) {
+function ProgressRing({ pct, label }: { pct: number; label: string }) {
   const C = 2 * Math.PI * 15;
   return (
-    <span className="relative w-[38px] h-[38px] shrink-0" aria-hidden="true">
+    <span className="relative w-[38px] h-[38px] shrink-0" title={label} aria-hidden="true">
       <svg width="38" height="38" viewBox="0 0 38 38" className="-rotate-90">
         <circle cx="19" cy="19" r="15" fill="none" stroke="#EAE7E0" strokeWidth="3" />
         <circle cx="19" cy="19" r="15" fill="none" stroke="#37463F" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(C * pct) / 100} ${C}`} />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-gray-900">{pct}</span>
+      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-gray-900">
+        {pct >= 100
+          ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17.5 19 7" /></svg>
+          : `${pct}%`}
+      </span>
     </span>
   );
 }
@@ -444,7 +551,13 @@ function willLoad(type: ProjectType, saleMode: ProjectSaleMode): string {
   return [...byType[type], ...tail].join(' · ');
 }
 
+// Origen del panel (para mostrar el link del proyecto); en el servidor no hay, y la
+// hidratación usa ese valor vacío antes de pasar al real.
+const sinSuscripcion = () => () => {};
+const useOrigin = () => useSyncExternalStore(sinSuscripcion, () => window.location.origin, () => '');
+
 function NewProjectPanel({ onCreated, inputRef }: { onCreated: (id: string) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+  const origin = useOrigin();
   const [form, setForm] = useState({
     name: '',
     projectType: DEFAULT_PROJECT_TYPE as ProjectType,
@@ -539,7 +652,7 @@ function NewProjectPanel({ onCreated, inputRef }: { onCreated: (id: string) => v
           className="w-full min-h-[48px] px-3.5 rounded-[10px] border border-gray-300 text-[15px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-700 placeholder:text-gray-500"
         />
         <span className="text-[11px] text-gray-500">
-          Tu link: <span className="font-medium text-brand-700 font-mono">arq360.com/{slugify(form.name) || 'mi-proyecto'}</span>
+          Tu link: <span className="font-medium text-brand-700 font-mono break-all">{getProjectDisplayUrl(slugify(form.name) || 'mi-proyecto', origin).replace(/^https?:\/\//, '')}</span>
         </span>
       </label>
 

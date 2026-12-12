@@ -7,6 +7,17 @@ import { hasRole } from '@/lib/project-roles';
 import { companyRoleToProjectRole } from '@/lib/company-roles';
 import { getWorkingCompany } from '@/lib/company/server';
 import { getActiveDomains } from '@/lib/project-domains';
+import { fetchAll } from '@/lib/supabase/fetch-all';
+
+// El proyecto de una unidad leída con floors!inner(buildings!inner(project_id)):
+// PostgREST lo anida como objeto (muchos a uno), pero sin tipos generados el
+// cliente lo infiere como lista; acá se aceptan las dos formas.
+function proyectoDeUnidad(floors: unknown): string | null {
+  const uno = <T,>(x: T | T[] | null | undefined) => (Array.isArray(x) ? x[0] : x) ?? null;
+  const floor = uno(floors as { buildings?: unknown } | { buildings?: unknown }[] | null);
+  const building = uno(floor?.buildings as { project_id?: string } | { project_id?: string }[] | null);
+  return building?.project_id ?? null;
+}
 
 // Columnas del listado. owner_id sirve para distinguir "los que creé".
 const PROJECT_COLUMNS = 'id, slug, name, description, location, masterplan_image, project_type, sale_mode, show_in_portfolio, published, process_gallery, before_after, created_at, updated_at, owner_id';
@@ -52,75 +63,41 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
   const projectIds = data.map(p => p.id);
   // Los leads solo los ve el gestor o más (RLS); para el resto no se consultan.
   const leadProjectIds = data.filter(p => hasRole(p.role, 'gestor')).map(p => p.id);
-  const pendingLeadsByProject = new Map<string, number>();
-  const commentsByProject = new Map<string, number>();
   // Para el progreso ("N de M secciones listas") de cada tarjeta — mismo
   // criterio que computeEmptySectionKeys ya usa para UN proyecto en
-  // /admin/sitio, ahora en lotes agrupados por project_id para no pagar
-  // un fetch pesado por cada proyecto de la lista.
+  // /admin/sitio, en lotes por project_id. Todo con fetchAll: PostgREST corta
+  // en 1000 filas y una empresa grande pasa ese número (unidades, sobre todo).
+  const pendingLeadsByProject = new Map<string, number>();
   const unitsByProject = new Map<string, number>();
-  const amenitiesByProject = new Map<string, number>();
-  const aerialByProject = new Map<string, number>();
-  const poiWithImageByProject = new Map<string, number>();
-  const collaboratorsByProject = new Map<string, number>();
+  const amenitiesByProject = new Set<string>();
+  const aerialByProject = new Set<string>();
+  const poiWithImageByProject = new Set<string>();
+  const collaboratorsByProject = new Set<string>();
+  const contar = (m: Map<string, number>, id: string | null | undefined) => { if (id) m.set(id, (m.get(id) ?? 0) + 1); };
 
   if (projectIds.length > 0) {
-    const [
-      { data: pendingLeads },
-      { data: comments },
-      { data: buildings },
-      { data: amenities },
-      { data: aerialSlides },
-      { data: pois },
-      { data: collaborators },
-    ] = await Promise.all([
+    const [pendingLeads, amenities, aerialSlides, pois, collaborators, units] = await Promise.all([
       leadProjectIds.length > 0
-        ? supabase.from('leads').select('project_id').in('project_id', leadProjectIds).eq('status', 'nuevo').is('discarded_at', null)
-        : Promise.resolve({ data: [] as { project_id: string | null }[] }),
-      supabase.from('project_comments').select('project_id').in('project_id', projectIds),
-      supabase.from('buildings').select('id, project_id').in('project_id', projectIds),
-      supabase.from('amenities').select('project_id').in('project_id', projectIds),
-      supabase.from('aerial_slides').select('project_id').in('project_id', projectIds),
-      supabase.from('points_of_interest').select('project_id, image').in('project_id', projectIds),
-      supabase.from('project_collaborators').select('project_id').in('project_id', projectIds).eq('status', 'accepted'),
+        ? fetchAll<{ project_id: string | null }>((from, to) => supabase.from('leads').select('id, project_id').in('project_id', leadProjectIds).eq('status', 'nuevo').is('discarded_at', null).order('id').range(from, to))
+        : Promise.resolve([]),
+      fetchAll<{ project_id: string }>((from, to) => supabase.from('amenities').select('id, project_id').in('project_id', projectIds).order('id').range(from, to)),
+      fetchAll<{ project_id: string }>((from, to) => supabase.from('aerial_slides').select('id, project_id').in('project_id', projectIds).order('id').range(from, to)),
+      fetchAll<{ project_id: string }>((from, to) => supabase.from('points_of_interest').select('id, project_id').in('project_id', projectIds).not('image', 'is', null).neq('image', '').order('id').range(from, to)),
+      fetchAll<{ project_id: string }>((from, to) => supabase.from('project_collaborators').select('id, project_id').in('project_id', projectIds).eq('status', 'accepted').order('id').range(from, to)),
+      // units cuelga de floors, que cuelga de buildings: una sola consulta con
+      // el proyecto anidado, en vez de listar pisos y pasar sus ids por la URL.
+      fetchAll<{ floors: unknown }>((from, to) => supabase.from('units')
+        .select('id, floors!inner(buildings!inner(project_id))')
+        .in('floors.buildings.project_id', projectIds)
+        .order('id').range(from, to)),
     ]);
 
-    for (const l of (pendingLeads ?? [])) {
-      if (l.project_id) pendingLeadsByProject.set(l.project_id, (pendingLeadsByProject.get(l.project_id) ?? 0) + 1);
-    }
-    for (const c of (comments ?? [])) {
-      commentsByProject.set(c.project_id, (commentsByProject.get(c.project_id) ?? 0) + 1);
-    }
-    for (const a of (amenities ?? [])) {
-      amenitiesByProject.set(a.project_id, (amenitiesByProject.get(a.project_id) ?? 0) + 1);
-    }
-    for (const s of (aerialSlides ?? [])) {
-      aerialByProject.set(s.project_id, (aerialByProject.get(s.project_id) ?? 0) + 1);
-    }
-    for (const poi of (pois ?? [])) {
-      if (poi.image) poiWithImageByProject.set(poi.project_id, (poiWithImageByProject.get(poi.project_id) ?? 0) + 1);
-    }
-    for (const c of (collaborators ?? [])) {
-      collaboratorsByProject.set(c.project_id, (collaboratorsByProject.get(c.project_id) ?? 0) + 1);
-    }
-
-    // units cuelga de floors, que cuelga de buildings — la única cadena de
-    // dependencia real acá, igual que en data/project-repository.ts.
-    const buildingIds = (buildings ?? []).map(b => b.id);
-    const projectIdByBuilding = new Map((buildings ?? []).map(b => [b.id, b.project_id as string]));
-    if (buildingIds.length > 0) {
-      const { data: floors } = await supabase.from('floors').select('id, building_id').in('building_id', buildingIds);
-      const floorIds = (floors ?? []).map(f => f.id);
-      const buildingIdByFloor = new Map((floors ?? []).map(f => [f.id, f.building_id as string]));
-      if (floorIds.length > 0) {
-        const { data: units } = await supabase.from('units').select('floor_id').in('floor_id', floorIds);
-        for (const u of (units ?? [])) {
-          const buildingId = buildingIdByFloor.get(u.floor_id);
-          const projectId = buildingId ? projectIdByBuilding.get(buildingId) : undefined;
-          if (projectId) unitsByProject.set(projectId, (unitsByProject.get(projectId) ?? 0) + 1);
-        }
-      }
-    }
+    for (const l of pendingLeads) contar(pendingLeadsByProject, l.project_id);
+    for (const u of units) contar(unitsByProject, proyectoDeUnidad(u.floors));
+    for (const a of amenities) amenitiesByProject.add(a.project_id);
+    for (const s of aerialSlides) aerialByProject.add(s.project_id);
+    for (const poi of pois) poiWithImageByProject.add(poi.project_id);
+    for (const c of collaborators) collaboratorsByProject.add(c.project_id);
   }
 
   // Dominio propio activo de cada proyecto (para que "Ver sitio público" lleve ahí).
@@ -157,7 +134,6 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
       ...p,
       customDomain: activeDomains.get(p.id) ?? null,
       pendingLeadsCount: pendingLeadsByProject.get(p.id) ?? 0,
-      commentsCount: commentsByProject.get(p.id) ?? 0,
       unitsCount: unitsByProject.get(p.id) ?? 0,
       progress: { done, total },
       missing,
