@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/require-project-access', () => ({ resolveActiveProjectId: vi.fn() }));
 vi.mock('@/lib/provision-structure', () => ({ provisionSingleUnitStructure: vi.fn() }));
 vi.mock('@/lib/company/server', async () => {
@@ -10,11 +11,15 @@ vi.mock('@/lib/company/server', async () => {
 });
 
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { getWorkingCompany } from '@/lib/company/server';
 import { resolveActiveProjectId } from '@/lib/supabase/require-project-access';
 import { provisionSingleUnitStructure } from '@/lib/provision-structure';
 import { mockSupabase, jsonRequest } from '@/lib/test-helpers/supabase-mock';
 import { GET, POST } from './route';
+
+// La base todavía sin company_project_stats: los conteos salen de las filas (la forma de antes).
+const sinFuncion = () => mockSupabase({ rpc: [{ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }] });
 
 const company = { id: 'c1', name: 'Acme', status: 'approved' as const, maxProjects: 5, role: 'administrador' as const };
 function asCompany(role: 'administrador' | 'gestor' | 'editor' = 'administrador', user = { id: 'user-1' }) {
@@ -24,6 +29,7 @@ function asCompany(role: 'administrador' | 'gestor' | 'editor' = 'administrador'
 describe('GET /api/admin/projects', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
+    vi.mocked(createAdminClient).mockReset().mockImplementation(() => sinFuncion() as never);
     vi.mocked(resolveActiveProjectId).mockReset();
     asCompany();
   });
@@ -60,13 +66,13 @@ describe('GET /api/admin/projects', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }, { id: 'project-2', name: 'Casa Roble', created_at: '2026-01-01' }] }, // .from('projects') de la empresa
+        { data: [{ project_id: 'project-1', hostname: 'www.torre.com' }] }, // .from('project_domains') activos
         { data: [{ project_id: 'project-1' }, { project_id: 'project-1' }] }, // .from('leads') status=nuevo
         { data: [] }, // .from('amenities')
         { data: [] }, // .from('aerial_slides')
         { data: [] }, // .from('points_of_interest')
         { data: [] }, // .from('project_collaborators')
         { data: [{ floors: { buildings: { project_id: 'project-1' } } }, { floors: { buildings: { project_id: 'project-1' } } }] }, // .from('units') con el proyecto anidado
-        { data: [{ project_id: 'project-1', hostname: 'www.torre.com' }] }, // .from('project_domains') activos
       ],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
@@ -94,9 +100,9 @@ describe('GET /api/admin/projects', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01', owner_id: 'user-2' }] },
+        { data: [] }, // project_domains
         { data: [{ project_id: 'project-1' }] }, // leads (gestor o más: se consultan)
         ...emptyCounts,
-        { data: [] }, // project_domains
       ],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
@@ -118,12 +124,12 @@ describe('GET /api/admin/projects', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01' }] },
+        { data: [] }, // project_domains
         { data: mil(1000, 'project-1') }, // leads, página 1
         { data: [] }, { data: [] }, { data: [] }, { data: [] }, // amenities, aerial_slides, points_of_interest, project_collaborators
         { data: Array.from({ length: 1000 }, () => ({ floors: { buildings: { project_id: 'project-1' } } })) }, // units, página 1
         { data: mil(3, 'project-1') }, // leads, página 2
         { data: Array.from({ length: 250 }, () => ({ floors: { buildings: { project_id: 'project-1' } } })) }, // units, página 2
-        { data: [] }, // project_domains
       ],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
@@ -142,8 +148,8 @@ describe('GET /api/admin/projects', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-2', name: 'Casa Roble', created_at: '2026-03-01' }] },
-        ...emptyCounts, // sin la consulta de leads
         { data: [] }, // project_domains
+        ...emptyCounts, // sin la consulta de leads
       ],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
@@ -158,6 +164,69 @@ describe('GET /api/admin/projects', () => {
     expect(body.projects[0].role).toBe('editor');
     expect(body.projects[0].pendingLeadsCount).toBe(0);
     expect(body.company.role).toBe('editor');
+  });
+
+  describe('con company_project_stats en la base', () => {
+    const stats = (rows: Record<string, unknown>[]) => {
+      const admin = mockSupabase({ rpc: [{ data: rows }] });
+      vi.mocked(createAdminClient).mockReset().mockReturnValue(admin as never);
+      return admin;
+    };
+
+    it('una sola llamada cuenta todo: no baja filas de unidades, consultas ni secciones', async () => {
+      const admin = stats([
+        { project_id: 'project-1', units: '1250', new_leads: 3, has_amenities: true, has_aerial: false, has_poi_image: true, has_collaborators: false },
+      ]);
+      const supabase = mockSupabase({
+        user: { id: 'user-1' },
+        results: [
+          { data: [{ id: 'project-1', name: 'Torre del Mar', created_at: '2026-02-01', masterplan_image: 'x.jpg' }] },
+          { data: [] }, // project_domains
+        ],
+      });
+      vi.mocked(createClient).mockResolvedValue(supabase as never);
+      vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+
+      const { projects } = await (await GET()).json();
+      expect(projects[0]).toMatchObject({ unitsCount: 1250, pendingLeadsCount: 3, missing: ['Sobre el proyecto', 'Equipo', 'Explorar 3D'] });
+      expect(supabase.from.mock.calls.map((c: unknown[]) => c[0])).toEqual(['projects', 'project_domains']);
+      expect(admin.rpc).toHaveBeenCalledWith('company_project_stats', { p_project_ids: ['project-1'], p_lead_project_ids: ['project-1'] });
+    });
+
+    it('editor: la función no cuenta consultas (sin proyectos de consultas)', async () => {
+      asCompany('editor');
+      const admin = stats([{ project_id: 'project-1', units: 2, new_leads: 0, has_amenities: false, has_aerial: false, has_poi_image: false, has_collaborators: false }]);
+      const supabase = mockSupabase({ user: { id: 'user-1' }, results: [{ data: [{ id: 'project-1', name: 'A' }] }, { data: [] }] });
+      vi.mocked(createClient).mockResolvedValue(supabase as never);
+      vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+
+      const { projects } = await (await GET()).json();
+      expect(projects[0].pendingLeadsCount).toBe(0);
+      expect(admin.rpc).toHaveBeenCalledWith('company_project_stats', { p_project_ids: ['project-1'], p_lead_project_ids: [] });
+    });
+
+    it('si la función falla por otra cosa: lo registra y cuenta con las filas', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const admin = mockSupabase({ rpc: [{ data: null, error: { code: '57014', message: 'timeout' } }] });
+      vi.mocked(createAdminClient).mockReset().mockReturnValue(admin as never);
+      const supabase = mockSupabase({
+        user: { id: 'user-1' },
+        results: [
+          { data: [{ id: 'project-1', name: 'Torre del Mar' }] },
+          { data: [] }, // project_domains
+          { data: [{ project_id: 'project-1' }] }, // leads
+          ...emptyCounts.slice(0, 4),
+          { data: [{ floors: { buildings: { project_id: 'project-1' } } }] }, // units
+        ],
+      });
+      vi.mocked(createClient).mockResolvedValue(supabase as never);
+      vi.mocked(resolveActiveProjectId).mockResolvedValue(null);
+
+      const { projects } = await (await GET()).json();
+      expect(projects[0]).toMatchObject({ pendingLeadsCount: 1, unitsCount: 1 });
+      expect(spy).toHaveBeenCalledWith('[loadProjectStats] company_project_stats', expect.objectContaining({ code: '57014' }));
+      spy.mockRestore();
+    });
   });
 
   it('sin empresa: lista vacía y company null, sin consultar proyectos', async () => {
@@ -203,6 +272,7 @@ describe('GET /api/admin/projects', () => {
 describe('GET /api/admin/projects: dominio propio', () => {
   beforeEach(() => {
     vi.mocked(createClient).mockReset();
+    vi.mocked(createAdminClient).mockReset().mockImplementation(() => sinFuncion() as never);
     vi.mocked(resolveActiveProjectId).mockReset();
     asCompany();
   });
@@ -212,8 +282,8 @@ describe('GET /api/admin/projects: dominio propio', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar' }] }, // .from('projects')
-        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, // leads…units
         { data: null, error: { message: "Could not find the table 'public.project_domains'" } }, // project_domains
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, // leads…units
       ],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);
@@ -229,8 +299,8 @@ describe('GET /api/admin/projects: dominio propio', () => {
       user: { id: 'user-1' },
       results: [
         { data: [{ id: 'project-1', name: 'Torre del Mar' }] },
-        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] },
         { data: [{ project_id: 'project-1', hostname: 'www.torre.com' }, { project_id: 'project-1', hostname: 'torre.com' }] }, // ya vienen por created_at asc
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] },
       ],
     });
     vi.mocked(createClient).mockResolvedValue(supabase as never);

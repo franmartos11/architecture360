@@ -4080,3 +4080,37 @@ $$;
 
 revoke all on function company_member_accounts(uuid) from public, anon, authenticated;
 grant execute on function company_member_accounts(uuid) to service_role;
+
+-- ─── Conteos de las tarjetas de "Mis proyectos" ───────────────────────
+-- Unidades, consultas nuevas y si cada proyecto tiene amenities, imágenes
+-- aéreas, puntos de interés con foto y colaboradores, contados en la base: la
+-- página bajaba todas esas filas (las unidades de a 1000) solo para contarlas.
+-- Las consultas se cuentan solo en p_lead_project_ids (gestor en adelante).
+-- Solo el service role la puede ejecutar; el código le pasa los proyectos que
+-- la sesión ya leyó de su empresa.
+create or replace function company_project_stats(p_project_ids uuid[], p_lead_project_ids uuid[])
+returns table (
+  project_id uuid,
+  units bigint,
+  new_leads bigint,
+  has_amenities boolean,
+  has_aerial boolean,
+  has_poi_image boolean,
+  has_collaborators boolean
+)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select
+    p.id,
+    (select count(*) from units u join floors f on f.id = u.floor_id join buildings b on b.id = f.building_id where b.project_id = p.id),
+    case when p.id = any(p_lead_project_ids)
+      then (select count(*) from leads l where l.project_id = p.id and l.status = 'nuevo' and l.discarded_at is null)
+      else 0 end,
+    exists (select 1 from amenities a where a.project_id = p.id),
+    exists (select 1 from aerial_slides s where s.project_id = p.id),
+    exists (select 1 from points_of_interest poi where poi.project_id = p.id and poi.image is not null and poi.image <> ''),
+    exists (select 1 from project_collaborators c where c.project_id = p.id and c.status = 'accepted')
+  from unnest(p_project_ids) as p(id)
+$$;
+
+revoke all on function company_project_stats(uuid[], uuid[]) from public, anon, authenticated;
+grant execute on function company_project_stats(uuid[], uuid[]) to service_role;

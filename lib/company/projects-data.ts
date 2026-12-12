@@ -7,17 +7,7 @@ import { hasRole } from '@/lib/project-roles';
 import { companyRoleToProjectRole } from '@/lib/company-roles';
 import { getWorkingCompany } from '@/lib/company/server';
 import { getActiveDomains } from '@/lib/project-domains';
-import { fetchAll } from '@/lib/supabase/fetch-all';
-
-// El proyecto de una unidad leída con floors!inner(buildings!inner(project_id)):
-// PostgREST lo anida como objeto (muchos a uno), pero sin tipos generados el
-// cliente lo infiere como lista; acá se aceptan las dos formas.
-function proyectoDeUnidad(floors: unknown): string | null {
-  const uno = <T,>(x: T | T[] | null | undefined) => (Array.isArray(x) ? x[0] : x) ?? null;
-  const floor = uno(floors as { buildings?: unknown } | { buildings?: unknown }[] | null);
-  const building = uno(floor?.buildings as { project_id?: string } | { project_id?: string }[] | null);
-  return building?.project_id ?? null;
-}
+import { EMPTY_STATS, loadProjectStats } from '@/lib/company/project-stats';
 
 // Columnas del listado. owner_id sirve para distinguir "los que creé".
 const PROJECT_COLUMNS = 'id, slug, name, description, location, masterplan_image, project_type, sale_mode, show_in_portfolio, published, process_gallery, before_after, created_at, updated_at, owner_id';
@@ -63,47 +53,17 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
   const projectIds = data.map(p => p.id);
   // Los leads solo los ve el gestor o más (RLS); para el resto no se consultan.
   const leadProjectIds = data.filter(p => hasRole(p.role, 'gestor')).map(p => p.id);
-  // Para el progreso ("N de M secciones listas") de cada tarjeta — mismo
-  // criterio que computeEmptySectionKeys ya usa para UN proyecto en
-  // /admin/sitio, en lotes por project_id. Todo con fetchAll: PostgREST corta
-  // en 1000 filas y una empresa grande pasa ese número (unidades, sobre todo).
-  const pendingLeadsByProject = new Map<string, number>();
-  const unitsByProject = new Map<string, number>();
-  const amenitiesByProject = new Set<string>();
-  const aerialByProject = new Set<string>();
-  const poiWithImageByProject = new Set<string>();
-  const collaboratorsByProject = new Set<string>();
-  const contar = (m: Map<string, number>, id: string | null | undefined) => { if (id) m.set(id, (m.get(id) ?? 0) + 1); };
-
-  if (projectIds.length > 0) {
-    const [pendingLeads, amenities, aerialSlides, pois, collaborators, units] = await Promise.all([
-      leadProjectIds.length > 0
-        ? fetchAll<{ project_id: string | null }>((from, to) => supabase.from('leads').select('id, project_id').in('project_id', leadProjectIds).eq('status', 'nuevo').is('discarded_at', null).order('id').range(from, to))
-        : Promise.resolve([]),
-      fetchAll<{ project_id: string }>((from, to) => supabase.from('amenities').select('id, project_id').in('project_id', projectIds).order('id').range(from, to)),
-      fetchAll<{ project_id: string }>((from, to) => supabase.from('aerial_slides').select('id, project_id').in('project_id', projectIds).order('id').range(from, to)),
-      fetchAll<{ project_id: string }>((from, to) => supabase.from('points_of_interest').select('id, project_id').in('project_id', projectIds).not('image', 'is', null).neq('image', '').order('id').range(from, to)),
-      fetchAll<{ project_id: string }>((from, to) => supabase.from('project_collaborators').select('id, project_id').in('project_id', projectIds).eq('status', 'accepted').order('id').range(from, to)),
-      // units cuelga de floors, que cuelga de buildings: una sola consulta con
-      // el proyecto anidado, en vez de listar pisos y pasar sus ids por la URL.
-      fetchAll<{ floors: unknown }>((from, to) => supabase.from('units')
-        .select('id, floors!inner(buildings!inner(project_id))')
-        .in('floors.buildings.project_id', projectIds)
-        .order('id').range(from, to)),
-    ]);
-
-    for (const l of pendingLeads) contar(pendingLeadsByProject, l.project_id);
-    for (const u of units) contar(unitsByProject, proyectoDeUnidad(u.floors));
-    for (const a of amenities) amenitiesByProject.add(a.project_id);
-    for (const s of aerialSlides) aerialByProject.add(s.project_id);
-    for (const poi of pois) poiWithImageByProject.add(poi.project_id);
-    for (const c of collaborators) collaboratorsByProject.add(c.project_id);
-  }
-
-  // Dominio propio activo de cada proyecto (para que "Ver sitio público" lleve ahí).
-  const activeDomains = await getActiveDomains(supabase, projectIds);
+  // Conteos de cada tarjeta (unidades, consultas nuevas, progreso) en una sola
+  // llamada que cuenta en la base; en paralelo, los dominios propios activos
+  // (para que "Ver sitio público" lleve ahí) y el proyecto abierto.
+  const [stats, activeDomains, activeProjectId] = await Promise.all([
+    loadProjectStats(supabase, projectIds, leadProjectIds),
+    getActiveDomains(supabase, projectIds),
+    resolveActiveProjectId(),
+  ]);
 
   const projects = data.map(p => {
+    const st = stats.get(p.id) ?? EMPTY_STATS;
     const typeConfig = getProjectTypeConfig(p.project_type, p.sale_mode);
     const availableContentKeys = SECTION_REGISTRY
       .map(s => s.key)
@@ -112,11 +72,11 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
       description: p.description ?? '',
       beforeAfter: p.before_after ?? [],
       processGallery: p.process_gallery ?? [],
-      collaborators: collaboratorsByProject.has(p.id) ? [{}] : [],
-      amenities: amenitiesByProject.has(p.id) ? [{}] : [],
-      pointsOfInterest: poiWithImageByProject.has(p.id) ? [{ image: 'x' }] : [],
-      units: unitsByProject.has(p.id) ? [{}] : [],
-      aerialSlides: aerialByProject.has(p.id) ? [{}] : [],
+      collaborators: st.hasCollaborators ? [{}] : [],
+      amenities: st.hasAmenities ? [{}] : [],
+      pointsOfInterest: st.hasPoiImage ? [{ image: 'x' }] : [],
+      units: st.units > 0 ? [{}] : [],
+      aerialSlides: st.hasAerial ? [{}] : [],
     });
     const total = availableContentKeys.length;
     const missingKeys = availableContentKeys.filter(key => emptyKeys.has(key));
@@ -133,13 +93,12 @@ export async function loadProjects(supabase: SupabaseClient<any, any, any>) {
     return {
       ...p,
       customDomain: activeDomains.get(p.id) ?? null,
-      pendingLeadsCount: pendingLeadsByProject.get(p.id) ?? 0,
-      unitsCount: unitsByProject.get(p.id) ?? 0,
+      pendingLeadsCount: st.newLeads,
+      unitsCount: st.units,
       progress: { done, total },
       missing,
     };
   });
 
-  const activeProjectId = await resolveActiveProjectId();
   return { projects, activeProjectId, company: companyInfo(projects.length) };
 }

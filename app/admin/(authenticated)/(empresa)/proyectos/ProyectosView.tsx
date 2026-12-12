@@ -378,6 +378,8 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                     )}
                     {nuevas > 0 && (
                       <Link
+                        // Sin precarga: una por tarjeta, cada una pasa por el proxy (sesión + acceso) aunque nadie la toque.
+                        prefetch={false}
                         href={`/admin/consultas?project=${encodeURIComponent(p.id)}`}
                         className="relative z-10 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-700 text-white hover:bg-brand-800"
                       >
@@ -407,7 +409,7 @@ export default function ProyectosView({ initial, initialError = null, renderedAt
                   >
                     <button type="button" onClick={() => enterProject(p.id, DESTINO_TABLERO)} className={item}>Abrir tablero</button>
                     {missing.length > 0 && <button type="button" onClick={() => enterProject(p.id, DESTINO_CARGA)} className={item}>Seguir cargando</button>}
-                    {verConsultas && <Link href={`/admin/consultas?project=${encodeURIComponent(p.id)}`} onClick={() => setMenuOpenId(null)} className={item}>Ver consultas</Link>}
+                    {verConsultas && <Link prefetch={false} href={`/admin/consultas?project=${encodeURIComponent(p.id)}`} onClick={() => setMenuOpenId(null)} className={item}>Ver consultas</Link>}
                     <a href={p.published ? getProjectHref(p.slug, p.customDomain) : getProjectPreviewHref(p.slug)} target="_blank" rel="noreferrer" onClick={() => setMenuOpenId(null)} className={item}>{p.published ? 'Ver sitio público' : 'Vista previa (borrador)'}</a>
                     {p.role === 'dueño' ? (
                       <>
