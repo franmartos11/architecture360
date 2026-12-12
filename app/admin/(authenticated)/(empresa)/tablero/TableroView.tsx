@@ -14,8 +14,9 @@ import { UNANSWERED_ALERT_DAYS, waLink } from '@/lib/company-dashboard';
 import { fmtDuracion } from '@/lib/response-times';
 
 // Tablero de la empresa (administradores y gestores): lo urgente primero, la
-// semana, de dónde llegan las consultas, el embudo del visitante a la venta y cada proyecto.
-// Cada fila lleva al proyecto, que se sigue manejando desde /admin/proyectos.
+// semana, de dónde llegan las consultas, el embudo de la consulta a la venta, el
+// tiempo de respuesta y cada proyecto. El período (arriba) vale para todo lo que
+// cuenta "en el período"; lo de hoy y lo pendiente es siempre al día de hoy.
 
 type Range = TableroRange;
 type Visit = TableroVisit;
@@ -33,8 +34,19 @@ const fmtInt = (n: number) => n.toLocaleString('es-AR');
 const pctOf = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
 const fmtStepDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: AR_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+// "mié, 16 dic, 10:00": reloj de 24 h, así entra en la columna angosta sin cortarse.
 const fmtVisit = (iso: string) =>
-  new Date(iso).toLocaleString('es-AR', { timeZone: AR_TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  new Date(iso).toLocaleString('es-AR', { timeZone: AR_TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const fmtHour = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { timeZone: AR_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// "Sábado 12 de diciembre" (la fecha del encabezado).
+const fmtToday = (key: string) => {
+  const s = new Date(`${key}T12:00:00Z`).toLocaleDateString('es-AR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+/** Visitas de lo que queda de la semana que se listan (en el celular, las primeras 3). */
+const WEEK_LIST = 5;
+const WEEK_LIST_MOBILE = 3;
+const LATER_LIST = 3;
 const dayLabel = (key: string) => {
   const d = new Date(`${key}T12:00:00Z`);
   return {
@@ -49,6 +61,7 @@ const IconPhone = () => <svg {...iconProps}><path d="M5 4h4l2 5-2.5 1.5a11 11 0 
 const IconMail = () => <svg {...iconProps}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
 
 const openBtn = 'inline-flex items-center justify-center min-h-[44px] sm:min-h-9 px-3 rounded-lg border border-gray-200 bg-white text-[13px] font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-60 transition-colors';
+const sinResponderLink = 'inline-flex items-center min-h-[44px] sm:min-h-0 rounded-md hover:ring-1 hover:ring-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700';
 const linkBtn = 'inline-flex items-center min-h-[44px] sm:min-h-0 text-left font-semibold text-gray-900 hover:underline disabled:opacity-60';
 
 // El servidor entrega el tablero ya armado (initialData); acá solo se vuelve a pedir
@@ -104,21 +117,32 @@ export default function TableroView({ initialData, initialError = null, rendered
   const t = data?.totals;
   const todayVisits = data ? data.weekVisits.filter((v) => dayKey(v.start) === data.week.today) : [];
 
+  // Lo que queda de la semana, sin las de hoy (esas están en "Para hacer hoy") ni las de días que ya pasaron.
+  const restOfWeek = data ? data.weekVisits.filter((v) => dayKey(v.start) > data.week.today) : [];
   const weekIds = new Set(data?.weekVisits.map((v) => v.id));
-  const later = data ? data.upcoming.filter((v) => !weekIds.has(v.id)) : [];
+  const later = data ? data.upcoming.filter((v) => !weekIds.has(v.id)).slice(0, LATER_LIST) : [];
+  const failed = new Set(data?.visitorsFailed ?? []);
 
   // Cada visita lleva a la agenda de visitas de la empresa.
-  const visitRow = (v: Visit, label: string) => (
-    <li key={v.id}>
-      <a href="/admin/visitas" className="flex items-center justify-between gap-3 py-2.5 min-h-[44px] -mx-2 px-2 rounded-lg hover:bg-gray-50">
+  const visitRow = (v: Visit, label: string, className = '') => (
+    <li key={v.id} className={className}>
+      <Link href="/admin/visitas" className="flex items-center justify-between gap-3 py-2.5 min-h-[44px] -mx-2 px-2 rounded-lg hover:bg-gray-50">
         <span className="min-w-0 flex flex-col">
-          <span className="text-sm font-medium text-gray-900 truncate">{label}</span>
+          <span className="text-sm font-medium text-gray-900">{label}</span>
           <span className="text-[13px] text-gray-600 truncate">{v.projectName}{v.name ? ` · ${v.name}` : ''}</span>
         </span>
-        <Badge tone={v.status === 'confirmada' ? 'ok' : 'neutral'}>{v.status === 'confirmada' ? 'Confirmada' : 'Agendada'}</Badge>
-      </a>
+        <span className="shrink-0"><Badge tone={v.status === 'confirmada' ? 'ok' : 'neutral'}>{v.status === 'confirmada' ? 'Confirmada' : 'Agendada'}</Badge></span>
+      </Link>
     </li>
   );
+
+  // "Sin responder" lleva a Consultas con ese filtro (proyecto o responsable).
+  const sinResponder = (n: number, href: string) => n > 0
+    ? <Link href={href} aria-label={`${fmtInt(n)} sin responder: ver en Consultas`} className={sinResponderLink}><Badge tone="new">{fmtInt(n)}</Badge></Link>
+    : <Badge tone="neutral">0</Badge>;
+  const respHref = (userId: string | null) => `/admin/consultas?status=nuevo&responsable=${userId ?? 'sin'}`;
+  const projHref = (id: string) => `/admin/consultas?status=nuevo&project=${id}`;
+  const visitorsCell = (p: { id: string; visitors: number }) => (failed.has(p.id) ? <span title="No se pudieron leer los visitantes de este proyecto">—</span> : fmtInt(p.visitors));
 
   return (
     <div className="min-h-[calc(100vh-var(--app-bar-h))] bg-[#F5F3EE]">
@@ -127,12 +151,17 @@ export default function TableroView({ initialData, initialError = null, rendered
           size="screen"
           hideTitle
           title="Tablero"
-          description={data ? `${data.company.name} · ${data.company.projectCount} de ${data.company.maxProjects} proyectos del cupo` : undefined}
+          description={data ? `${fmtToday(data.week.today)} · ${data.company.name}` : undefined}
           actions={data && (
-            <button type="button" onClick={() => setScheduling(true)} className={btnPrimary}>
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-              Agendar visita
-            </button>
+            <>
+              <div className="[&_button]:min-h-[44px] sm:[&_button]:min-h-[36px]">
+                <SegmentedTabs<Range> label="Período" value={range} options={RANGES} onChange={setRange} />
+              </div>
+              <button type="button" onClick={() => setScheduling(true)} className={btnPrimary}>
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+                Agendar visita
+              </button>
+            </>
           )}
         />
 
@@ -141,156 +170,174 @@ export default function TableroView({ initialData, initialError = null, rendered
 
         {data && t && (
           <>
-            <div className="flex flex-wrap gap-5 items-start">
-              {/* Lo urgente primero */}
-              <div className="flex-[999_1_600px] min-w-0 w-full lg:w-auto">
-                <Card padded={false}>
-                  <div className="border-b border-gray-100 px-4 sm:px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex flex-col gap-0.5 min-w-0">
+            {/* Dos columnas en escritorio (izquierda: para hacer y embudo; derecha: semana y origen).
+                En el celular las columnas se disuelven (contents) y el orden lo da order-*. */}
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+              <div className="contents lg:flex lg:flex-col lg:gap-5 lg:flex-1 lg:min-w-0">
+                {/* Lo urgente primero */}
+                <div className="order-1 min-w-0">
+                  <Card padded={false}>
+                    <div className="border-b border-gray-100 px-4 sm:px-5 py-4 flex flex-col gap-0.5">
                       <h2 className="m-0 text-[15px] font-semibold text-gray-900">Para hacer hoy</h2>
                       <p className="m-0 text-[13px] text-gray-600">Lo urgente primero: cada consulta sin respuesta se enfría.</p>
                     </div>
-                    {t.uncontacted > 0 && <Badge tone="new">{fmtInt(t.uncontacted)} {t.uncontacted === 1 ? 'pendiente' : 'pendientes'}</Badge>}
-                  </div>
 
-                  <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
-                    Responder y seguir <span className="tabular-nums">{fmtInt(data.attentionTotal)}</span>
-                    {data.attentionTotal > data.attention.length && (
-                      <Link href="/admin/consultas" className="ml-auto inline-flex items-center min-h-[44px] sm:min-h-0 normal-case tracking-normal text-[13px] font-semibold text-brand-700 hover:underline">
-                        Ver todas
-                      </Link>
-                    )}
-                  </div>
-                  {data.attention.length === 0 && <p className="m-0 px-4 sm:px-5 py-4 text-sm text-gray-600 border-b border-gray-100">No hay consultas para responder ni próximos pasos vencidos.</p>}
-                  <ul className="m-0 p-0 list-none">
-                    {data.attention.map((l) => {
-                      const wa = waLink(l.phone);
-                      const meta = [l.projectName, l.unitName, sourceLabel(l.source)].filter(Boolean).join(' · ');
-                      return (
-                        <li key={l.id} className="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-gray-100">
-                          <Avatar name={l.name} email={l.email} tone="amber" />
-                          <Link href={`/admin/consultas?consulta=${l.id}`} className="flex-1 min-w-0 sm:min-w-[220px] flex flex-col gap-px">
-                            <span className="text-sm font-medium text-gray-900 break-words">
-                              {l.name || 'Sin nombre'}
-                              {(l.phone || l.email) && <span className="font-normal text-gray-500"> · {[l.phone, l.email].filter(Boolean).join(' · ')}</span>}
-                            </span>
-                            <span className="text-[13px] text-gray-600 break-words">{meta}</span>
-                            {(l.nextStep || l.nextStepAt) && (
-                              <span className="text-[13px] text-gray-800 break-words">
-                                {l.nextStep ?? 'Próximo paso'}
-                                {l.nextStepAt && (
-                                  <span className={l.nextStepAt < data.week.today ? 'font-medium text-red-700' : 'text-gray-600'}> · {l.nextStepAt < data.week.today ? 'venció el ' : 'para el '}{fmtStepDay(l.nextStepAt)}</span>
-                                )}
-                              </span>
-                            )}
-                          </Link>
-                          <Badge tone={l.ageDays >= UNANSWERED_ALERT_DAYS ? 'danger' : 'neutral'} dot={l.ageDays >= UNANSWERED_ALERT_DAYS}>
-                            {l.ageDays === 0 ? 'Hoy' : `${l.ageDays} ${l.ageDays === 1 ? 'día' : 'días'}`}
-                          </Badge>
-                          <div className="flex items-center gap-1.5">
-                            {wa && <IconButton label="WhatsApp" href={wa}><IconWhatsApp /></IconButton>}
-                            {l.phone && <IconButton label="Llamar" href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}><IconPhone /></IconButton>}
-                            {l.email && <IconButton label="Escribir mail" href={`mailto:${l.email}`}><IconMail /></IconButton>}
-                            <Link href={`/admin/consultas?consulta=${l.id}`} className={openBtn}>Abrir</Link>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-
-                  <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
-                    Visitas de hoy <span className="tabular-nums">{fmtInt(todayVisits.length)}</span>
-                  </div>
-                  {todayVisits.length === 0
-                    ? <p className="m-0 px-4 sm:px-5 py-3 text-sm text-gray-600">No hay visitas para hoy.</p>
-                    : <ul className="m-0 px-4 sm:px-5 list-none divide-y divide-gray-100">{todayVisits.map((v) => visitRow(v, fmtVisit(v.start)))}</ul>}
-                </Card>
-              </div>
-
-              <div className="flex-[1_1_320px] min-w-0 w-full lg:w-auto flex flex-col gap-5">
-                <Card padded={false}>
-                  <div className="px-4 sm:px-5 py-4"><CardHeader title="Esta semana" /></div>
-                  <div className="px-4 sm:px-5 pb-4 flex flex-col gap-3">
-                    <div className="grid grid-cols-7 gap-1">
-                      {data.week.days.map((d) => {
-                        const { weekday, day } = dayLabel(d);
-                        const n = data.weekVisits.filter((v) => dayKey(v.start) === d).length;
-                        const today = d === data.week.today;
+                    <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
+                      Responder y seguir <span className="tabular-nums">{fmtInt(data.attentionTotal)}</span>
+                      {data.attentionTotal > data.attention.length && (
+                        <Link href="/admin/consultas" className="ml-auto inline-flex items-center min-h-[44px] sm:min-h-0 normal-case tracking-normal text-[13px] font-semibold text-brand-700 hover:underline">
+                          Ver todas
+                        </Link>
+                      )}
+                    </div>
+                    {data.attention.length === 0 && <p className="m-0 px-4 sm:px-5 py-4 text-sm text-gray-600 border-b border-gray-100">No hay consultas para responder ni próximos pasos vencidos.</p>}
+                    <ul className="m-0 p-0 list-none">
+                      {data.attention.map((l) => {
+                        const wa = waLink(l.phone);
+                        const meta = [l.projectName, l.unitName, sourceLabel(l.source)].filter(Boolean).join(' · ');
                         return (
-                          <div key={d} className={`flex flex-col items-center gap-0.5 rounded-lg py-2 border ${today ? 'border-brand-700 bg-brand-50' : 'border-gray-200'}`}>
-                            <span className="text-[11px] text-gray-600">{weekday}</span>
-                            <span className="text-sm font-semibold text-gray-900 tabular-nums">{day}</span>
-                            <span className={`text-[11px] tabular-nums ${n > 0 ? 'font-semibold text-brand-700' : 'text-gray-400'}`}>{n > 0 ? n : '·'}</span>
+                          <li key={l.id} className="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-gray-100">
+                            <Avatar name={l.name} email={l.email} tone="amber" />
+                            <Link href={`/admin/consultas?consulta=${l.id}`} className="flex-1 min-w-0 sm:min-w-[220px] flex flex-col gap-px">
+                              <span className="text-sm font-medium text-gray-900 break-words">
+                                {l.name || 'Sin nombre'}
+                                {(l.phone || l.email) && <span className="font-normal text-gray-500"> · {[l.phone, l.email].filter(Boolean).join(' · ')}</span>}
+                              </span>
+                              <span className="text-[13px] text-gray-600 break-words">{meta}</span>
+                              <span className="text-[13px] text-gray-600 break-words">
+                                {l.assignedName ? <>A cargo de <span className="text-gray-800">{l.assignedName}</span></> : 'Sin responsable'}
+                              </span>
+                              {(l.nextStep || l.nextStepAt) && (
+                                <span className="text-[13px] text-gray-800 break-words">
+                                  {l.nextStep ?? 'Próximo paso'}
+                                  {l.nextStepAt && (
+                                    <span className={l.nextStepAt < data.week.today ? 'font-medium text-red-700' : 'text-gray-600'}> · {l.nextStepAt < data.week.today ? 'venció el ' : 'para el '}{fmtStepDay(l.nextStepAt)}</span>
+                                  )}
+                                </span>
+                              )}
+                            </Link>
+                            <Badge tone={l.ageDays >= UNANSWERED_ALERT_DAYS ? 'danger' : 'neutral'} dot={l.ageDays >= UNANSWERED_ALERT_DAYS}>
+                              {l.ageDays === 0 ? 'Hoy' : `${l.ageDays} ${l.ageDays === 1 ? 'día' : 'días'}`}
+                            </Badge>
+                            <div className="flex items-center gap-1.5">
+                              {wa && <IconButton label="WhatsApp" href={wa}><IconWhatsApp /></IconButton>}
+                              {l.phone && <IconButton label="Llamar" href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}><IconPhone /></IconButton>}
+                              {l.email && <IconButton label="Escribir mail" href={`mailto:${l.email}`}><IconMail /></IconButton>}
+                              <Link href={`/admin/consultas?consulta=${l.id}`} className={openBtn}>Abrir</Link>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
+                      Visitas de hoy <span className="tabular-nums">{fmtInt(todayVisits.length)}</span>
+                    </div>
+                    {todayVisits.length === 0
+                      ? <p className="m-0 px-4 sm:px-5 py-3 text-sm text-gray-600">No hay visitas para hoy.</p>
+                      : <ul className="m-0 px-4 sm:px-5 list-none divide-y divide-gray-100">{todayVisits.map((v) => visitRow(v, fmtHour(v.start)))}</ul>}
+                  </Card>
+                </div>
+
+                <div className="order-4 min-w-0">
+                  <Card padded={false}>
+                    <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex flex-col gap-0.5">
+                      <h2 className="m-0 text-[15px] font-semibold text-gray-900">De la consulta a la venta</h2>
+                      <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · dónde se pierden las consultas en el camino.</p>
+                    </div>
+                    <div className="px-4 sm:px-5 py-4 flex flex-col gap-3.5">
+                      {data.funnel.map((s, i) => {
+                        const prev = i > 0 ? data.funnel[i - 1].count : 0;
+                        const hint = i > 0 ? `${prev > 0 ? Math.round((s.count / prev) * 100) : 0} % del paso anterior` : '';
+                        return (
+                          <div key={s.key} className="grid grid-cols-[1fr_auto] sm:grid-cols-[130px_1fr_48px_150px] items-center gap-x-3 gap-y-1">
+                            <span className="text-sm text-gray-900">{s.label}</span>
+                            <span className="sm:order-3 text-sm font-semibold text-gray-900 tabular-nums text-right">{fmtInt(s.count)}</span>
+                            <div className="col-span-2 sm:col-span-1 sm:order-2"><ProgressBar value={s.pct} max={100} /></div>
+                            <span className="col-span-2 sm:col-span-1 sm:order-4 text-xs text-gray-600">{hint}</span>
                           </div>
                         );
                       })}
+                      <p data-visitantes="" className="m-0 border-t border-gray-100 pt-3 text-[13px] text-gray-600">
+                        {t.visitors > 0
+                          ? <>{fmtInt(t.visitors)} {t.visitors === 1 ? 'visitante' : 'visitantes'} del sitio · {fmtInt(t.fromSite)} {t.fromSite === 1 ? 'consultó' : 'consultaron'} desde el sitio ({Math.min(100, Math.round((t.fromSite / t.visitors) * 100))} %)</>
+                          : 'Todavía no hay visitantes del sitio en este período.'}
+                        {failed.size > 0 && <> · No se pudieron leer los visitantes de {failed.size === 1 ? 'un proyecto' : `${failed.size} proyectos`}.</>}
+                      </p>
                     </div>
-                    {data.weekVisits.length === 0
-                      ? <p className="m-0 text-[13px] text-gray-600">Sin visitas agendadas esta semana.</p>
-                      : <ul className="m-0 p-0 list-none divide-y divide-gray-100">{data.weekVisits.map((v) => visitRow(v, `${fmtVisit(v.start)}`))}</ul>}
-                    {later.length > 0 && (
-                      <div className="flex flex-col gap-1 border-t border-gray-100 pt-3">
-                        <h3 className="m-0 text-xs font-medium uppercase tracking-[0.04em] text-gray-500">Más adelante</h3>
-                        <ul className="m-0 p-0 list-none divide-y divide-gray-100">{later.map((v) => visitRow(v, fmtVisit(v.start)))}</ul>
-                      </div>
-                    )}
-                    <p className="m-0 text-xs text-gray-500">{fmtInt(t.upcomingVisits)} {t.upcomingVisits === 1 ? 'visita próxima' : 'visitas próximas'} · {fmtInt(t.visitsDone)} {t.visitsDone === 1 ? 'realizada' : 'realizadas'} en el período</p>
-                  </div>
-                </Card>
+                  </Card>
+                </div>
+              </div>
 
-                <Card padded={false}>
-                  <div className="px-4 sm:px-5 py-4 flex flex-col gap-0.5">
-                    <h2 className="m-0 text-[15px] font-semibold text-gray-900">De dónde llegan las consultas</h2>
-                    <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · {fmtInt(t.leads)} {t.leads === 1 ? 'consulta' : 'consultas'}</p>
-                  </div>
-                  <div className="px-4 sm:px-5 pb-5">
-                    {data.origenes.length === 0
-                      ? <p className="m-0 text-[13px] text-gray-600">Todavía no llegaron consultas en este período.</p>
-                      : (
-                        <ul aria-label="Consultas por origen" className="m-0 p-0 list-none flex flex-col gap-3">
-                          {data.origenes.map((o) => (
-                            <li key={o.label} className="flex flex-col gap-1.5">
-                              <div className="flex items-baseline justify-between gap-3">
-                                <span className="text-sm text-gray-900">{o.label}</span>
-                                <span className="text-[13px] text-gray-600 tabular-nums">
-                                  <span className="font-semibold text-gray-900">{fmtInt(o.count)}</span> · {pctOf(o.count, t.leads)} %
-                                </span>
-                              </div>
-                              <ProgressBar value={o.count} max={t.leads} />
-                            </li>
-                          ))}
-                        </ul>
+              <div className="contents lg:flex lg:flex-col lg:gap-5 lg:w-[340px] lg:shrink-0">
+                <div className="order-2 min-w-0">
+                  <Card padded={false}>
+                    <div className="px-4 sm:px-5 py-4"><CardHeader title="Esta semana" /></div>
+                    <div className="px-4 sm:px-5 pb-4 flex flex-col gap-3">
+                      <div className="grid grid-cols-7 gap-1">
+                        {data.week.days.map((d) => {
+                          const { weekday, day } = dayLabel(d);
+                          const n = data.weekVisits.filter((v) => dayKey(v.start) === d).length;
+                          const today = d === data.week.today;
+                          return (
+                            <div key={d} className={`flex flex-col items-center gap-0.5 rounded-lg py-2 border ${today ? 'border-brand-700 bg-brand-50' : 'border-gray-200'}`}>
+                              <span className="text-[11px] text-gray-600">{weekday}</span>
+                              <span className="text-sm font-semibold text-gray-900 tabular-nums">{day}</span>
+                              <span className={`text-[11px] tabular-nums ${n > 0 ? 'font-semibold text-brand-700' : 'text-gray-400'}`}>{n > 0 ? n : '·'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {restOfWeek.length === 0
+                        ? <p className="m-0 text-[13px] text-gray-600">{data.weekVisits.length === 0 ? 'Sin visitas agendadas esta semana.' : 'No quedan más visitas esta semana.'}</p>
+                        : (
+                          <ul aria-label="Lo que queda de la semana" className="m-0 p-0 list-none divide-y divide-gray-100">
+                            {restOfWeek.slice(0, WEEK_LIST).map((v, i) => visitRow(v, fmtVisit(v.start), i >= WEEK_LIST_MOBILE ? 'hidden sm:block' : ''))}
+                          </ul>
+                        )}
+                      {later.length > 0 && (
+                        <div className="hidden sm:flex flex-col gap-1 border-t border-gray-100 pt-3">
+                          <h3 className="m-0 text-xs font-medium uppercase tracking-[0.04em] text-gray-500">Más adelante</h3>
+                          <ul className="m-0 p-0 list-none divide-y divide-gray-100">{later.map((v) => visitRow(v, fmtVisit(v.start)))}</ul>
+                        </div>
                       )}
-                  </div>
-                </Card>
+                      <div className="flex items-center justify-between gap-3 flex-wrap border-t border-gray-100 pt-3">
+                        <p className="m-0 text-xs text-gray-500">{fmtInt(t.upcomingVisits)} {t.upcomingVisits === 1 ? 'visita próxima' : 'visitas próximas'} · {fmtInt(t.visitsDone)} {t.visitsDone === 1 ? 'realizada' : 'realizadas'} en el período</p>
+                        <Link href="/admin/visitas" className="inline-flex items-center min-h-[44px] sm:min-h-0 text-[13px] font-semibold text-brand-700 hover:underline">Ver agenda</Link>
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+
+                <div className="order-3 min-w-0">
+                  <Card padded={false}>
+                    <div className="px-4 sm:px-5 py-4 flex flex-col gap-0.5">
+                      <h2 className="m-0 text-[15px] font-semibold text-gray-900">De dónde llegan las consultas</h2>
+                      <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · {fmtInt(t.leads)} {t.leads === 1 ? 'consulta' : 'consultas'}</p>
+                    </div>
+                    <div className="px-4 sm:px-5 pb-5">
+                      {data.origenes.length === 0
+                        ? <p className="m-0 text-[13px] text-gray-600">Todavía no llegaron consultas en este período.</p>
+                        : (
+                          <ul aria-label="Consultas por origen" className="m-0 p-0 list-none flex flex-col gap-3">
+                            {data.origenes.map((o) => (
+                              <li key={o.label} className="flex flex-col gap-1.5">
+                                <div className="flex items-baseline justify-between gap-3">
+                                  <span className="text-sm text-gray-900">{o.label}</span>
+                                  <span className="text-[13px] text-gray-600 tabular-nums">
+                                    <span className="font-semibold text-gray-900">{fmtInt(o.count)}</span> · {pctOf(o.count, t.leads)} %
+                                  </span>
+                                </div>
+                                <ProgressBar value={o.count} max={t.leads} />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                    </div>
+                  </Card>
+                </div>
               </div>
             </div>
-
-            <Card padded={false}>
-              <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <h2 className="m-0 text-[15px] font-semibold text-gray-900">Del visitante a la venta</h2>
-                  <p className="m-0 text-[13px] text-gray-600">Dónde se pierde la gente en el camino.</p>
-                </div>
-                <div className="[&_button]:min-h-[44px] sm:[&_button]:min-h-[36px]">
-                  <SegmentedTabs<Range> label="Período" value={range} options={RANGES} onChange={setRange} />
-                </div>
-              </div>
-              <div className="px-4 sm:px-5 py-4 flex flex-col gap-3.5">
-                {data.funnel.map((s, i) => {
-                  const prev = i > 0 ? data.funnel[i - 1].count : 0;
-                  const hint = i > 0 ? `${prev > 0 ? Math.round((s.count / prev) * 100) : 0} % del paso anterior` : '';
-                  return (
-                    <div key={s.key} className="grid grid-cols-[1fr_auto] sm:grid-cols-[160px_1fr_56px_170px] items-center gap-x-3 gap-y-1">
-                      <span className="text-sm text-gray-900">{s.label}</span>
-                      <span className="sm:order-3 text-sm font-semibold text-gray-900 tabular-nums text-right">{fmtInt(s.count)}</span>
-                      <div className="col-span-2 sm:col-span-1 sm:order-2"><ProgressBar value={s.pct} max={100} /></div>
-                      <span className="col-span-2 sm:col-span-1 sm:order-4 text-xs text-gray-600">{hint}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
 
             {data.respuesta && (
               <Card padded={false}>
@@ -315,16 +362,16 @@ export default function TableroView({ initialData, initialError = null, rendered
                       { key: 'respondidas', header: 'Respondidas', className: 'tabular-nums', cell: (f) => (f.userId ? fmtInt(f.respondidas) : '—') },
                       { key: 'mediana', header: 'Tiempo típico', className: 'tabular-nums', cell: (f) => (f.medianaMs !== null ? fmtDuracion(f.medianaMs) : '—') },
                       { key: 'dia', header: 'En el día', className: 'tabular-nums', cell: (f) => (f.respondidas ? `${Math.round((f.enElDia / f.respondidas) * 100)} %` : '—') },
-                      { key: 'sin', header: 'Sin responder', cell: (f) => <Badge tone={f.sinResponder > 0 ? 'new' : 'neutral'}>{fmtInt(f.sinResponder)}</Badge> },
+                      { key: 'sin', header: 'Sin responder', cell: (f) => sinResponder(f.sinResponder, respHref(f.userId)) },
                     ]}
                     card={(f) => (
                       <div className="rounded-xl border border-gray-200 bg-white p-3.5 flex flex-col gap-2.5">
                         <span className={`text-sm font-semibold ${f.userId ? 'text-gray-900' : 'text-gray-600'}`}>{f.name}</span>
-                        <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+                        <dl className="m-0 grid grid-cols-2 items-center gap-x-3 gap-y-1.5 text-[13px]">
                           {f.userId && <><dt className="text-gray-600">Respondidas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(f.respondidas)}</dd></>}
                           {f.medianaMs !== null && <><dt className="text-gray-600">Tiempo típico</dt><dd className="m-0 text-right tabular-nums">{fmtDuracion(f.medianaMs)}</dd></>}
                           {f.respondidas > 0 && <><dt className="text-gray-600">En el día</dt><dd className="m-0 text-right tabular-nums">{Math.round((f.enElDia / f.respondidas) * 100)} %</dd></>}
-                          <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right"><Badge tone={f.sinResponder > 0 ? 'new' : 'neutral'}>{fmtInt(f.sinResponder)}</Badge></dd>
+                          <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right">{sinResponder(f.sinResponder, respHref(f.userId))}</dd>
                         </dl>
                       </div>
                     )}
@@ -355,9 +402,9 @@ export default function TableroView({ initialData, initialError = null, rendered
                         </span>
                       ),
                     },
-                    { key: 'visitors', header: 'Visitantes', className: 'tabular-nums', cell: (p) => fmtInt(p.visitors) },
+                    { key: 'visitors', header: 'Visitantes', className: 'tabular-nums', cell: visitorsCell },
                     { key: 'leads', header: 'Consultas', className: 'tabular-nums', cell: (p) => fmtInt(p.leads) },
-                    { key: 'uncontacted', header: 'Sin responder', cell: (p) => <Badge tone={p.uncontacted > 0 ? 'new' : 'neutral'}>{fmtInt(p.uncontacted)}</Badge> },
+                    { key: 'uncontacted', header: 'Sin responder', cell: (p) => sinResponder(p.uncontacted, projHref(p.id)) },
                     { key: 'visits', header: 'Visitas', className: 'tabular-nums', cell: (p) => fmtInt(p.upcomingVisits) },
                     {
                       key: 'sold', header: 'Vendidas', className: 'min-w-[140px]',
@@ -374,10 +421,10 @@ export default function TableroView({ initialData, initialError = null, rendered
                         </button>
                         {!p.published && <Badge>Borrador</Badge>}
                       </div>
-                      <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
-                        <dt className="text-gray-600">Visitantes</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.visitors)}</dd>
+                      <dl className="m-0 grid grid-cols-2 items-center gap-x-3 gap-y-1.5 text-[13px]">
+                        <dt className="text-gray-600">Visitantes</dt><dd className="m-0 text-right tabular-nums">{visitorsCell(p)}</dd>
                         <dt className="text-gray-600">Consultas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.leads)}</dd>
-                        <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right"><Badge tone={p.uncontacted > 0 ? 'new' : 'neutral'}>{fmtInt(p.uncontacted)}</Badge></dd>
+                        <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right">{sinResponder(p.uncontacted, projHref(p.id))}</dd>
                         <dt className="text-gray-600">Visitas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.upcomingVisits)}</dd>
                         <dt className="text-gray-600">Vendidas</dt><dd className="m-0 text-right tabular-nums">{p.unitsTotal ? `${fmtInt(p.unitsSold)} / ${fmtInt(p.unitsTotal)}` : 'Sin unidades'}</dd>
                       </dl>

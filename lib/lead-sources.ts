@@ -14,6 +14,14 @@ export const SOURCE_LABELS: Record<string, string> = {
   manual: 'Carga manual',
 };
 
+/** Orígenes que son el sitio del proyecto (chat y formularios): los que salen de un visitante. */
+const SITE_SOURCES = new Set(['chat_web', 'sitio', 'web', 'home_contact_form', 'form_modal']);
+
+/** La consulta llegó desde el sitio (no por WhatsApp ni cargada a mano). */
+export function isSiteSource(source: string | null | undefined): boolean {
+  return !!source && SITE_SOURCES.has(source);
+}
+
 /** Cómo sigue "Consultó por el proyecto…" según el origen. */
 const ORIGIN_PHRASES: Record<string, string> = {
   whatsapp_bot: 'desde WhatsApp',

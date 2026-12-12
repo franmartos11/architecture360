@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SOURCE_LABELS, arrivalText, sourceLabel, sourceOrigin } from './lead-sources';
+import { SOURCE_LABELS, arrivalText, sourceLabel, sourceOrigin, isSiteSource } from './lead-sources';
 
 describe('lead-sources', () => {
   it('nombres cortos de cada origen, incluida la carga manual', () => {
@@ -33,5 +33,12 @@ describe('lead-sources', () => {
     expect(arrivalText('manual')).toBe('Cargada a mano');
     expect(arrivalText('form_modal')).toBe('Llegó por el formulario del sitio');
     expect(arrivalText(null)).toBe('Llegó la consulta');
+  });
+});
+
+describe('isSiteSource', () => {
+  it('chat y formularios del sitio sí; WhatsApp, carga manual, desconocido y vacío no', () => {
+    for (const s of ['chat_web', 'sitio', 'web', 'home_contact_form', 'form_modal']) expect(isSiteSource(s)).toBe(true);
+    for (const s of ['whatsapp_bot', 'manual', 'instagram', '', null, undefined]) expect(isSiteSource(s)).toBe(false);
   });
 });

@@ -26,8 +26,12 @@ export interface TableroData extends CompanyDashboardNumbers {
   attention: {
     id: string; projectId: string; projectName: string; name: string | null; unitName: string | null; source: string | null;
     phone: string | null; email: string | null; createdAt: string; ageDays: number; assignedTo: string | null;
+    /** Nombre de quien la tiene a cargo; null si no tiene responsable. */
+    assignedName: string | null;
     nextStep: string | null; nextStepAt: string | null;
   }[];
+  /** Proyectos cuyos visitantes no se pudieron leer: el tablero carga igual, con 0 y un aviso. */
+  visitorsFailed: string[];
   /** Cuántas hay en total para hacer (la lista muestra hasta 8). */
   attentionTotal: number;
   upcoming: TableroVisit[];
@@ -74,6 +78,7 @@ export async function loadTablero(
       ...base,
       ...buildCompanyDashboard({ projects, visitorsByProject: new Map(), leadsInRange: [], uncontacted: [], upcomingVisits: [], visitsDone: 0, units: [] }),
       origenes: [],
+      visitorsFailed: [],
       attention: [],
       attentionTotal: 0,
       upcoming: [],
@@ -83,12 +88,20 @@ export async function loadTablero(
   }
 
   // Visitantes: la función de métricas de cada proyecto, con la sesión (exige gestor en adelante).
+  // Si falla la de un proyecto, ese queda en 0 y marcado: el resto del tablero carga igual.
   const supabase = await createClient();
+  const visitorsFailed: string[] = [];
   const visitorsPromise = Promise.all(
     ids.map(async (id) => {
-      const { data, error } = await supabase.rpc('site_metrics_summary', { p_project_id: id, p_since: since });
-      if (error) throw error;
-      return [id, Number((data as { visitors?: unknown } | null)?.visitors) || 0] as const;
+      try {
+        const { data, error } = await supabase.rpc('site_metrics_summary', { p_project_id: id, p_since: since });
+        if (error) throw error;
+        return [id, Number((data as { visitors?: unknown } | null)?.visitors) || 0] as const;
+      } catch (e) {
+        console.error('[tablero] visitantes de', id, e);
+        visitorsFailed.push(id);
+        return [id, 0] as const;
+      }
     }),
   );
 
@@ -218,6 +231,7 @@ export async function loadTablero(
     ...base,
     ...numbers,
     origenes: countOrigins(leadsInRange),
+    visitorsFailed: ids.filter((id) => visitorsFailed.includes(id)),
     attention: mergeAttention(overdueRes.data ?? [], oldestRes.data ?? [], LIST).map((l) => ({
       id: l.id as string,
       projectId: l.project_id as string,
@@ -230,6 +244,7 @@ export async function loadTablero(
       createdAt: l.created_at as string,
       ageDays: leadAgeDays(l.created_at as string, now),
       assignedTo: (l.assigned_to as string | null) ?? null,
+      assignedName: l.assigned_to ? memberName.get(l.assigned_to as string) ?? 'Alguien que ya no está' : null,
       nextStep: (l.next_step as string | null) ?? null,
       nextStepAt: (l.next_step_at as string | null) ?? null,
     })),

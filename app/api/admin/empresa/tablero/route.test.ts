@@ -88,8 +88,9 @@ describe('GET /api/admin/empresa/tablero', () => {
     expect(body.totals).toMatchObject({ leads: 2, uncontacted: 1, upcomingVisits: 1, visitsDone: 2, visitors: 40, units: { total: 2, sold: 1, available: 1, reserved: 0 } });
     expect(body.totals.soldValue).toEqual([{ currency: 'USD', amount: 100 }]);
     expect(body.funnel.map((f: { key: string; count: number; pct: number }) => [f.key, f.count, f.pct])).toEqual([
-      ['visitors', 40, 100], ['leads', 2, 5], ['contacted', 1, 3], ['negotiation', 1, 3], ['closed', 1, 3],
+      ['leads', 2, 100], ['contacted', 1, 50], ['negotiation', 1, 50], ['closed', 1, 50],
     ]);
+    expect(body.visitorsFailed).toEqual([]);
     expect(body.attention).toEqual([
       expect.objectContaining({ id: 'l1', projectId: 'p1', projectName: 'Torre I', name: 'Juan', unitName: '3B', source: 'sitio', phone: '+54 9 11 5555-1234', email: 'j@x.com', createdAt: '2026-12-09T10:00:00Z', ageDays: expect.any(Number), assignedTo: 'user-9', nextStep: 'Llamar', nextStepAt: '2026-12-09' }),
     ]);

@@ -1,5 +1,5 @@
 import { normalizarTelefono } from '@/lib/whatsapp-bot/reglas';
-import { sourceLabel } from '@/lib/lead-sources';
+import { isSiteSource, sourceLabel } from '@/lib/lead-sources';
 
 // Tablero de la empresa: suma lo de todos sus proyectos (consultas, visitas,
 // visitantes y unidades). Puro: la ruta /api/admin/empresa/tablero junta las
@@ -23,12 +23,12 @@ export const LEAD_STAGE_LABEL_ONE: Record<LeadStage, string> = {
   cerrado: 'Venta cerrada',
 };
 
-export type FunnelKey = 'visitors' | 'leads' | 'contacted' | 'negotiation' | 'closed';
+export type FunnelKey = 'leads' | 'contacted' | 'negotiation' | 'closed';
 export interface FunnelStep {
   key: FunnelKey;
   label: string;
   count: number;
-  /** Porcentaje del primer paso (visitantes), entero. 0 si el primero es 0. */
+  /** Porcentaje del primer paso (consultas), entero. 0 si no hay consultas. */
   pct: number;
 }
 
@@ -53,6 +53,8 @@ export interface CompanyDashboardNumbers {
     upcomingVisits: number;
     visitsDone: number;
     visitors: number;
+    /** Consultas del período que llegaron desde el sitio (chat o formulario). */
+    fromSite: number;
     units: { total: number; available: number; reserved: number; sold: number };
     soldValue: { currency: string; amount: number }[];
   };
@@ -64,7 +66,7 @@ export interface CompanyDashboardInput {
   projects: { id: string; name: string; slug: string; published: boolean }[];
   visitorsByProject: Map<string, number>;
   /** Consultas creadas en el período. */
-  leadsInRange: { project_id: string; status: string | null }[];
+  leadsInRange: { project_id: string; status: string | null; source?: string | null }[];
   /** Consultas sin contactar (status nuevo), de cualquier fecha. */
   uncontacted: { project_id: string }[];
   /** Visitas agendadas o confirmadas que todavía no terminaron. */
@@ -81,11 +83,15 @@ const countBy = <T,>(rows: T[], key: (r: T) => string) => {
 
 const STAGE_RANK: Record<string, number> = { nuevo: 0, contactado: 1, negociacion: 2, cerrado: 3 };
 
-/** Embudo del visitante a la venta. Cada paso cuenta las consultas que llegaron hasta ahí o más lejos. */
-export function buildFunnel(visitors: number, leadsInRange: { status: string | null }[]): FunnelStep[] {
+/**
+ * Embudo de la consulta a la venta. Cada paso cuenta las consultas que llegaron
+ * hasta ahí o más lejos. Empieza en las consultas y no en los visitantes del
+ * sitio: las de WhatsApp o cargadas a mano no pasan por el sitio, y el paso
+ * podía dar más del 100 %.
+ */
+export function buildFunnel(leadsInRange: { status: string | null }[]): FunnelStep[] {
   const reached = (rank: number) => leadsInRange.filter((l) => l.status !== null && (STAGE_RANK[l.status] ?? -1) >= rank).length;
   const raw: { key: FunnelKey; label: string; count: number }[] = [
-    { key: 'visitors', label: 'Visitantes del sitio', count: visitors },
     { key: 'leads', label: 'Consultas', count: leadsInRange.length },
     { key: 'contacted', label: 'Contactadas', count: reached(1) },
     { key: 'negotiation', label: 'En negociación', count: reached(2) },
@@ -224,10 +230,11 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): CompanyDash
       upcomingVisits: input.upcomingVisits.length,
       visitsDone: input.visitsDone,
       visitors,
+      fromSite: input.leadsInRange.filter((l) => isSiteSource(l.source)).length,
       units: { total: inventory.total, available: inventory.available, reserved: inventory.reserved, sold: inventory.sold },
       soldValue: inventory.soldValue,
     },
-    funnel: buildFunnel(visitors, input.leadsInRange),
+    funnel: buildFunnel(input.leadsInRange),
     projects,
   };
 }

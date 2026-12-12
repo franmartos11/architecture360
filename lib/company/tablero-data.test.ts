@@ -111,6 +111,26 @@ describe('loadTablero', () => {
     expect(admin.from.mock.results[0].value.select).toHaveBeenCalledWith(expect.stringContaining('source'));
   });
 
+  it('si fallan los visitantes de un proyecto, el tablero carga igual y lo marca', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(companyProjects).mockResolvedValue([P1, { ...P1, id: 'p2', name: 'B' }]);
+    setup(queue({ data: [] }), [{ data: { visitors: 7 } }, { data: null, error: { message: 'timeout' } }]);
+    const data = await loadTablero(company, { range: '30' });
+    expect(data.visitorsFailed).toEqual(['p2']);
+    expect(data.totals.visitors).toBe(7);
+    expect(data.projects.find((p) => p.id === 'p2')!.visitors).toBe(0);
+    spy.mockRestore();
+  });
+
+  it('para hacer: cada consulta con el nombre de su responsable', async () => {
+    const row = (id: string, assigned: string | null) => ({ id, project_id: 'p1', name: id, unit_name: null, source: null, phone: null, email: null, created_at: '2026-12-10T10:00:00Z', assigned_to: assigned, next_step: null, next_step_at: null });
+    const q = queue({ data: [] });
+    q[2] = { data: [row('l1', 'u1'), row('l2', null), row('l3', 'u-viejo')] };
+    setup(q);
+    const data = await loadTablero(company, { range: '30' });
+    expect(data.attention.map((a) => [a.id, a.assignedName])).toEqual([['l1', 'Agustín'], ['l2', null], ['l3', 'Alguien que ya no está']]);
+  });
+
   it('empresa sin proyectos: todo en cero', async () => {
     vi.mocked(companyProjects).mockResolvedValue([]);
     setup([]);

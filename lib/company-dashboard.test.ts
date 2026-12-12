@@ -12,8 +12,8 @@ describe('buildCompanyDashboard', () => {
       projects,
       visitorsByProject: new Map([['p1', 100], ['p2', 50]]),
       leadsInRange: [
-        { project_id: 'p1', status: 'nuevo' },
-        { project_id: 'p1', status: 'contactado' },
+        { project_id: 'p1', status: 'nuevo', source: 'chat_web' },
+        { project_id: 'p1', status: 'contactado', source: 'whatsapp_bot' },
         { project_id: 'p1', status: 'cerrado' },
         { project_id: 'p2', status: 'negociacion' },
         { project_id: 'p2', status: 'raro' },
@@ -38,15 +38,15 @@ describe('buildCompanyDashboard', () => {
       upcomingVisits: 1,
       visitsDone: 4,
       visitors: 150,
+      fromSite: 1,
       units: { total: 6, available: 1, reserved: 1, sold: 4 },
       soldValue: [{ currency: 'ARS', amount: 9000000 }, { currency: 'USD', amount: 150000 }],
     });
     expect(d.funnel.map((f) => [f.key, f.count, f.pct])).toEqual([
-      ['visitors', 150, 100],
-      ['leads', 5, 3],
-      ['contacted', 3, 2],
-      ['negotiation', 2, 1],
-      ['closed', 1, 1],
+      ['leads', 5, 100],
+      ['contacted', 3, 60],
+      ['negotiation', 2, 40],
+      ['closed', 1, 20],
     ]);
     expect(d.projects).toEqual([
       { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true, visitors: 100, leads: 3, uncontacted: 2, upcomingVisits: 0, unitsSold: 2, unitsTotal: 3 },
@@ -72,25 +72,20 @@ describe('buildCompanyDashboard', () => {
 });
 
 describe('buildFunnel', () => {
-  it('pct relativo al primer paso, entero', () => {
-    const f = buildFunnel(200, [
+  it('arranca en las consultas; pct relativo a ellas, entero', () => {
+    const f = buildFunnel([
       { status: 'nuevo' },
       { status: 'contactado' },
       { status: 'negociacion' },
     ]);
-    expect(f.map((s) => s.pct)).toEqual([100, 2, 1, 1, 0]);
-    expect(f[2].count).toBe(2); // contactadas incluye negociación y cerradas
+    expect(f.map((s) => s.key)).toEqual(['leads', 'contacted', 'negotiation', 'closed']);
+    expect(f.map((s) => s.pct)).toEqual([100, 67, 33, 0]);
+    expect(f[1].count).toBe(2); // contactadas incluye negociación y cerradas
   });
 
-  it('sin visitantes: todos los pct en 0, sin NaN ni Infinity', () => {
-    const f = buildFunnel(0, [{ status: 'nuevo' }]);
-    expect(f.every((s) => s.pct === 0)).toBe(true);
-    expect(f[1].count).toBe(1);
-  });
-
-  it('con 0 consultas', () => {
-    const f = buildFunnel(50, []);
-    expect(f.map((s) => s.pct)).toEqual([100, 0, 0, 0, 0]);
+  it('con 0 consultas: todos los pct en 0, sin NaN ni Infinity', () => {
+    const f = buildFunnel([]);
+    expect(f.every((s) => s.pct === 0 && s.count === 0)).toBe(true);
   });
 });
 

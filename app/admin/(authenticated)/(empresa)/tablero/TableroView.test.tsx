@@ -13,11 +13,11 @@ const data = (name: string, range: '7' | '30' | 'all' = '30'): TableroData => ({
   range,
   company: { name, maxProjects: 8, projectCount: 1 },
   week: { days: ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'], today: '2026-12-10' },
-  totals: { leads: 3, conversion: null, uncontacted: 1, upcomingVisits: 0, visitsDone: 0, visitors: 5, units: { total: 2, available: 1, reserved: 0, sold: 1 }, soldValue: [] },
+  totals: { leads: 3, conversion: null, uncontacted: 1, upcomingVisits: 0, visitsDone: 0, visitors: 5, fromSite: 2, units: { total: 2, available: 1, reserved: 0, sold: 1 }, soldValue: [] },
   funnel: [],
   projects: [{ id: 'p1', name: 'Torre I', slug: 't', published: true, visitors: 5, leads: 3, uncontacted: 1, upcomingVisits: 0, unitsTotal: 2, unitsSold: 1 }],
   origenes: [{ label: 'WhatsApp', count: 2 }, { label: 'Sin origen', count: 1 }],
-  attention: [], attentionTotal: 0, upcoming: [], weekVisits: [],
+  attention: [], attentionTotal: 0, upcoming: [], weekVisits: [], visitorsFailed: [],
 } as unknown as TableroData);
 
 class RO { observe() {} unobserve() {} disconnect() {} }
@@ -33,7 +33,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('TableroView', () => {
   it('con initialData pinta sin pedir nada al montar', () => {
     render(<TableroView initialData={data('Acme')} />);
-    expect(screen.getByText(/Acme · 1 de 8/)).toBeTruthy();
+    expect(screen.getByText(/Jueves 10 de diciembre · Acme/)).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -73,7 +73,7 @@ describe('TableroView', () => {
     render(<TableroView initialData={data('Acme')} renderedAt={Date.now() - 60_000} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/admin/empresa/tablero?range=30');
-    expect(await screen.findByText(/Acme · 1 de 8/)).toBeTruthy();
+    expect(await screen.findByText(/Jueves 10 de diciembre · Acme/)).toBeTruthy();
   });
 
   it('recién armada en el servidor: no pide nada', async () => {
@@ -107,5 +107,78 @@ describe('TableroView', () => {
     render(<TableroView initialData={data('Acme')} />);
     expect(screen.queryByRole('heading', { name: 'Tiempo de respuesta' })).toBeNull();
   });
-});
 
+  it('el período está arriba, en el encabezado, y el encabezado dice la fecha de hoy', () => {
+    render(<TableroView initialData={data('Acme')} />);
+    expect(screen.getByText('Jueves 10 de diciembre · Acme')).toBeTruthy();
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
+    expect(screen.queryByText(/proyectos del cupo/)).toBeNull();
+  });
+
+  it('embudo: arranca en Consultas y los visitantes van aparte, sin pasar del 100 %', () => {
+    const d = {
+      ...data('Acme'),
+      totals: { ...data('Acme').totals, visitors: 10, fromSite: 30 },
+      funnel: [{ key: 'leads', label: 'Consultas', count: 40, pct: 100 }, { key: 'contacted', label: 'Contactadas', count: 10, pct: 25 }],
+      visitorsFailed: ['p9'],
+    } as TableroData;
+    render(<TableroView initialData={d} />);
+    expect(screen.queryByText('Visitantes del sitio')).toBeNull();
+    expect(screen.getByText('25 % del paso anterior')).toBeTruthy();
+    const line = document.querySelector('[data-visitantes]')!.textContent!;
+    expect(line).toContain('10 visitantes del sitio · 30 consultaron desde el sitio (100 %)');
+    expect(line).toContain('No se pudieron leer los visitantes de un proyecto');
+  });
+
+  it('proyecto sin visitantes leídos: "—" en su fila', () => {
+    render(<TableroView initialData={{ ...data('Acme'), visitorsFailed: ['p1'] } as TableroData} />);
+    const row = screen.getAllByText('Torre I')[0].closest('tr')!;
+    expect(row.textContent).toContain('—');
+  });
+
+  it('"Sin responder" lleva a Consultas filtrada por proyecto y por responsable', () => {
+    const d = {
+      ...data('Acme'),
+      respuesta: { respondidas: 0, medianaMs: null, filas: [
+        { userId: 'u1', name: 'Agustín', respondidas: 0, medianaMs: null, enElDia: 0, sinResponder: 2 },
+        { userId: null, name: 'Sin asignar', respondidas: 0, medianaMs: null, enElDia: 0, sinResponder: 4 },
+      ] },
+    } as TableroData;
+    render(<TableroView initialData={d} />);
+    const hrefs = screen.getAllByRole('link', { name: /sin responder: ver en Consultas/ }).map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain('/admin/consultas?status=nuevo&project=p1');
+    expect(hrefs).toContain('/admin/consultas?status=nuevo&responsable=u1');
+    expect(hrefs).toContain('/admin/consultas?status=nuevo&responsable=sin');
+  });
+
+  it('para hacer: un solo número y el responsable de cada consulta', () => {
+    const lead = { id: 'l1', projectId: 'p1', projectName: 'Torre I', name: 'Ana', unitName: null, source: null, phone: null, email: null, createdAt: '2026-12-09T10:00:00Z', ageDays: 1, nextStep: null, nextStepAt: null };
+    const d = {
+      ...data('Acme'),
+      attention: [{ ...lead, assignedTo: 'u1', assignedName: 'Agustín' }, { ...lead, id: 'l2', name: 'Beto', assignedTo: null, assignedName: null }],
+      attentionTotal: 2,
+    } as TableroData;
+    render(<TableroView initialData={d} />);
+    expect(screen.queryByText(/pendientes?$/)).toBeNull();
+    expect(screen.getByText(/A cargo de/).textContent).toBe('A cargo de Agustín');
+    expect(screen.getByText('Sin responsable')).toBeTruthy();
+  });
+
+  it('esta semana: solo lo que queda (sin hoy ni días pasados), hasta 5', () => {
+    const v = (id: string, start: string) => ({ id, projectId: 'p1', projectName: 'Torre I', name: id, start, status: 'agendada' });
+    const d = {
+      ...data('Acme'),
+      weekVisits: [
+        v('pasada', '2026-12-08T13:00:00Z'), v('hoy', '2026-12-10T13:00:00Z'),
+        v('a', '2026-12-11T13:00:00Z'), v('b', '2026-12-11T15:00:00Z'), v('c', '2026-12-12T13:00:00Z'),
+        v('d', '2026-12-12T15:00:00Z'), v('e', '2026-12-13T13:00:00Z'), v('f', '2026-12-13T15:00:00Z'),
+      ],
+    } as TableroData;
+    render(<TableroView initialData={d} />);
+    const items = screen.getByRole('list', { name: 'Lo que queda de la semana' }).querySelectorAll('li');
+    expect([...items].map((li) => li.textContent!.split('·')[1]?.trim().replace(/Agendada$/, ''))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(items[0].textContent).toContain('vie, 11 dic, 10:00');
+    expect(items[3].className).toContain('hidden sm:block');
+    expect(screen.getByRole('link', { name: 'Ver agenda' }).getAttribute('href')).toBe('/admin/visitas');
+  });
+});
