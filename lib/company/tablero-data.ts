@@ -11,6 +11,7 @@ import { fetchAll } from '@/lib/supabase/fetch-all';
 import { leadUnitName } from '@/lib/lead-display';
 import { loadEquipo } from '@/lib/company/equipo-data';
 import { tiemposDeRespuesta, type FilaRespuesta } from '@/lib/response-times';
+import { contarEnLaBase, contarVisitantes, countCierres, type ConteosPeriodo } from '@/lib/company/tablero-counts';
 import { loadPrimerosPasos } from '@/lib/company/primeros-pasos-data';
 import type { PrimerosPasos } from '@/lib/company/primeros-pasos';
 
@@ -23,8 +24,6 @@ const DAY = 86_400_000;
 const POR_CERRAR_DIAS = 30;
 const ATTENTION_COLUMNS = 'id, project_id, name, status, unit_name, source, phone, email, created_at, assigned_to, next_step, next_step_at';
 const VISIT_COLUMNS = 'id, project_id, nombre, inicio, fin, estado';
-/** El cambio de etapa que cerró una venta (lib/lead-events.ts escribe "Etapa: X → Cerrado"). */
-const A_CERRADO = '%→ Cerrado';
 
 export type TableroRange = '7' | '30' | 'all';
 export interface TableroVisit { id: string; projectId: string; projectName: string; name: string | null; start: string; end: string; status: string }
@@ -82,9 +81,48 @@ function countLeads(admin: ReturnType<typeof createAdminClient>, ids: string[], 
   return admin.from('leads').select('id', { count: 'exact', head: true }).in('project_id', ids).is('discarded_at', null).gte('created_at', desde).lt('created_at', hasta);
 }
 
-/** Ventas que se cerraron en [desde, hasta): los cambios de etapa a Cerrado, solo la cuenta. */
-function countCierres(admin: ReturnType<typeof createAdminClient>, ids: string[], desde: string, hasta: string) {
-  return admin.from('lead_events').select('id', { count: 'exact', head: true }).in('project_id', ids).eq('kind', 'etapa').like('body', A_CERRADO).gte('created_at', desde).lt('created_at', hasta);
+/**
+ * Los conteos del período bajando las filas y contándolas acá: la forma de antes,
+ * si la base todavía no tiene company_tablero_counts / company_response_times.
+ */
+async function contarConFilas(admin: ReturnType<typeof createAdminClient>, ids: string[], since: string, nowIso: string): Promise<ConteosPeriodo> {
+  const [leadsInRange, uncontacted, upcomingVisits, unitRows, etapaEvents] = await Promise.all([
+    fetchAll<{ id: string; project_id: string; status: string | null; source: string | null; created_at: string }>((from, to) =>
+      admin.from('leads').select('id, project_id, status, source, created_at').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
+    ),
+    fetchAll<{ project_id: string; assigned_to: string | null }>((from, to) =>
+      admin.from('leads').select('project_id, assigned_to').in('project_id', ids).is('discarded_at', null).eq('status', 'nuevo').order('created_at').range(from, to),
+    ),
+    fetchAll<{ project_id: string }>((from, to) =>
+      admin.from('wa_visitas').select('project_id').in('project_id', ids).in('estado', ['agendada', 'confirmada']).gte('fin', nowIso).order('inicio').range(from, to),
+    ),
+    // Unidades: cuelgan de floors → buildings → projects. Una sola consulta con join interno.
+    fetchAll<UnitRow>((from, to) =>
+      admin
+        .from('units')
+        .select('status, floors!inner(buildings!inner(project_id))')
+        .in('floors.buildings.project_id', ids)
+        .order('id')
+        .range(from, to) as unknown as PromiseLike<{ data: UnitRow[] | null; error: unknown }>,
+    ),
+    // Cambios de etapa desde el comienzo del período (los de consultas que llegaron antes se descartan al
+    // calcular el tiempo de respuesta; los que pasan a Cerrado son las ventas cerradas en el período).
+    fetchAll<{ lead_id: string; user_id: string | null; created_at: string; body: string | null }>((from, to) =>
+      admin.from('lead_events').select('lead_id, user_id, created_at, body').in('project_id', ids).eq('kind', 'etapa').gte('created_at', since).order('created_at').range(from, to),
+    ),
+  ]);
+  const one1 = <T,>(rows: T[]) => rows.map((r) => ({ ...r, n: 1 }));
+  return {
+    leads: one1(leadsInRange),
+    uncontacted: one1(uncontacted),
+    upcomingVisits: one1(upcomingVisits),
+    units: unitRows.flatMap((u) => {
+      const projectId = unitProject(u);
+      return projectId ? [{ projectId, status: u.status, n: 1 }] : [];
+    }),
+    respuesta: tiemposDeRespuesta(leadsInRange, etapaEvents, uncontacted),
+    cerradas: etapaEvents.filter((e) => (e.body ?? '').endsWith('→ Cerrado')).length,
+  };
 }
 
 type Opts = {
@@ -153,38 +191,41 @@ export async function loadTablero(company: MyCompany, opts: Opts & { soloPeriodo
   // Lo de hoy: no se lee si solo se pidió el período.
   const hoy = <T,>(q: () => PromiseLike<T>): PromiseLike<T> | Promise<null> => (solo ? Promise.resolve(null) : q());
 
-  // Visitantes: la función de métricas de cada proyecto, con la sesión (exige gestor en adelante).
-  // Si falla la de un proyecto, ese queda en 0 y marcado: el resto del tablero carga igual.
-  const supabase = await createClient();
+  // Visitantes: todos en una llamada (company_site_visitors). Sin la función, la de métricas de
+  // cada proyecto, con la sesión (exige gestor en adelante); si falla la de un proyecto, ese
+  // queda en 0 y marcado: el resto del tablero carga igual.
   const visitorsFailed: string[] = [];
-  const visitorsPromise = Promise.all(
-    ids.map(async (id) => {
-      try {
-        const { data, error } = await supabase.rpc('site_metrics_summary', { p_project_id: id, p_since: since });
-        if (error) throw error;
-        return [id, Number((data as { visitors?: unknown } | null)?.visitors) || 0] as const;
-      } catch (e) {
-        console.error('[tablero] visitantes de', id, e);
-        visitorsFailed.push(id);
-        return [id, 0] as const;
-      }
-    }),
-  );
+  const visitantesUnoPorUno = async () => {
+    const supabase = await createClient();
+    return new Map(await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const { data, error } = await supabase.rpc('site_metrics_summary', { p_project_id: id, p_since: since });
+          if (error) throw error;
+          return [id, Number((data as { visitors?: unknown } | null)?.visitors) || 0] as const;
+        } catch (e) {
+          console.error('[tablero] visitantes de', id, e);
+          visitorsFailed.push(id);
+          return [id, 0] as const;
+        }
+      }),
+    ));
+  };
+  const visitorsPromise = contarVisitantes(admin, ids, since).then((m) => m ?? visitantesUnoPorUno());
+  // Consultas, sin responder, visitas próximas, unidades, tiempo de respuesta y ventas
+  // cerradas: contados en la base; sin las funciones, bajando las filas.
+  const conteosPromise = contarEnLaBase(admin, ids, since, nowIso).then((c) => c ?? contarConFilas(admin, ids, since, nowIso));
 
   const [
     visitors,
-    leadsInRange,
-    uncontacted,
+    conteos,
     oldestRes,
     overdueRes,
     vencidosRes,
     paraHoyRes,
-    upcomingVisits,
     laterRes,
     weekRes,
     visitsDoneRes,
-    unitRows,
-    etapaEvents,
     porCerrarRes,
     porCerrarCountRes,
     prevLeadsRes,
@@ -192,12 +233,7 @@ export async function loadTablero(company: MyCompany, opts: Opts & { soloPeriodo
     equipo,
   ] = await Promise.all([
     visitorsPromise,
-    fetchAll<{ id: string; project_id: string; status: string | null; source: string | null; created_at: string }>((from, to) =>
-      admin.from('leads').select('id, project_id, status, source, created_at').in('project_id', ids).is('discarded_at', null).gte('created_at', since).order('created_at').range(from, to),
-    ),
-    fetchAll<{ project_id: string; assigned_to: string | null }>((from, to) =>
-      admin.from('leads').select('project_id, assigned_to').in('project_id', ids).is('discarded_at', null).eq('status', 'nuevo').order('created_at').range(from, to),
-    ),
+    conteosPromise,
     // Para hacer: las más viejas sin responder…
     hoy(() => admin
       .from('leads')
@@ -219,9 +255,6 @@ export async function loadTablero(company: MyCompany, opts: Opts & { soloPeriodo
     // Cuántas tienen el paso vencido y cuántas para hoy: los mismos filtros de Consultas (cualquier etapa).
     hoy(() => admin.from('leads').select('id', { count: 'exact', head: true }).in('project_id', ids).is('discarded_at', null).lt('next_step_at', week.today)),
     hoy(() => admin.from('leads').select('id', { count: 'exact', head: true }).in('project_id', ids).is('discarded_at', null).eq('next_step_at', week.today)),
-    fetchAll<{ project_id: string }>((from, to) =>
-      admin.from('wa_visitas').select('project_id').in('project_id', ids).in('estado', ['agendada', 'confirmada']).gte('fin', nowIso).order('inicio').range(from, to),
-    ),
     // Más adelante: las primeras después de esta semana (las de la semana ya están en su lista).
     hoy(() => admin
       .from('wa_visitas')
@@ -246,19 +279,6 @@ export async function loadTablero(company: MyCompany, opts: Opts & { soloPeriodo
       .in('project_id', ids)
       .eq('estado', 'realizada')
       .gte('inicio', since),
-    fetchAll<UnitRow>((from, to) =>
-      admin
-        .from('units')
-        .select('status, floors!inner(buildings!inner(project_id))')
-        .in('floors.buildings.project_id', ids)
-        .order('id')
-        .range(from, to) as unknown as PromiseLike<{ data: UnitRow[] | null; error: unknown }>,
-    ),
-    // Cambios de etapa desde el comienzo del período (los de consultas que llegaron antes se descartan al
-    // calcular el tiempo de respuesta; los que pasan a Cerrado son las ventas cerradas en el período).
-    fetchAll<{ lead_id: string; user_id: string | null; created_at: string; body: string | null }>((from, to) =>
-      admin.from('lead_events').select('lead_id, user_id, created_at, body').in('project_id', ids).eq('kind', 'etapa').gte('created_at', since).order('created_at').range(from, to),
-    ),
     // Visitas por cerrar: terminaron (fin < ahora) y nadie las marcó como realizadas o "no vino".
     hoy(() => admin
       .from('wa_visitas')
@@ -283,25 +303,18 @@ export async function loadTablero(company: MyCompany, opts: Opts & { soloPeriodo
   ]);
   for (const r of [oldestRes, overdueRes, vencidosRes, paraHoyRes, laterRes, weekRes, visitsDoneRes, porCerrarRes, porCerrarCountRes, prevLeadsRes, prevClosedRes]) if (r?.error) throw r.error;
 
-  // Unidades: cuelgan de floors → buildings → projects. Una sola consulta con join interno
-  // (acotada a los proyectos de la empresa), en paralelo con el resto.
-  const units = unitRows.flatMap((u) => {
-    const projectId = unitProject(u);
-    return projectId ? [{ projectId, status: u.status }] : [];
-  });
-
   const numbers = buildCompanyDashboard({
     projects,
-    visitorsByProject: new Map(visitors),
-    leadsInRange,
-    uncontacted,
-    upcomingVisits,
+    visitorsByProject: visitors,
+    leadsInRange: conteos.leads,
+    uncontacted: conteos.uncontacted,
+    upcomingVisits: conteos.upcomingVisits,
     visitsDone: visitsDoneRes.count ?? 0,
-    units,
+    units: conteos.units,
   });
 
   // Tiempo de respuesta: de todas las del período, y las sin responder de hoy por responsable.
-  const tiempos = tiemposDeRespuesta(leadsInRange, etapaEvents, uncontacted);
+  const tiempos = conteos.respuesta;
   const memberName = new Map(equipo.members.map((m) => [m.userId, m.name]));
   const respuesta = {
     ...tiempos,
@@ -311,9 +324,9 @@ export async function loadTablero(company: MyCompany, opts: Opts & { soloPeriodo
   const periodo: TableroPeriodo = {
     range,
     ...numbers,
-    origenes: countOrigins(leadsInRange),
+    origenes: countOrigins(conteos.leads),
     visitorsFailed: ids.filter((id) => visitorsFailed.includes(id)),
-    cerradas: etapaEvents.filter((e) => (e.body ?? '').endsWith('→ Cerrado')).length,
+    cerradas: conteos.cerradas,
     previo: prevLeadsRes && prevClosedRes ? { leads: prevLeadsRes.count ?? 0, closed: prevClosedRes.count ?? 0 } : null,
     respuesta,
   };

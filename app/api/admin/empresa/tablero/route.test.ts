@@ -20,8 +20,12 @@ const company = (role: string, status = 'approved', support: unknown = null) => 
 const denied = (status: number) => ({ response: NextResponse.json({ error: 'x' }, { status }) });
 const get = (range = '30', extra = '') => GET(new Request(`http://localhost/api/admin/empresa/tablero?range=${range}${extra}`));
 
-function setup(results: MockResult[], rpc: MockResult[] = []) {
-  const admin = mockSupabase({ results });
+// Sin las funciones de conteo de la base (visitantes, conteos, tiempos): cuenta bajando las
+// filas, que se piden después de lo de hoy y del período anterior. Las funciones tienen sus
+// tests en lib/company/tablero-data.test.ts.
+const sin = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+function setup(results: MockResult[], rpc: MockResult[] = [], adminRpc: MockResult[] = [sin, sin, sin]) {
+  const admin = mockSupabase({ results, rpc: adminRpc });
   const session = mockSupabase({ rpc });
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
   vi.mocked(createClient).mockResolvedValue(session as never);
@@ -65,19 +69,19 @@ describe('GET /api/admin/empresa/tablero', () => {
     const { admin, session } = setup(
       [
         { data: [{ id: 'p1', name: 'Torre I', slug: 'torre-i', published: true }] }, // projects
-        { data: [{ project_id: 'p1', status: 'nuevo' }, { project_id: 'p1', status: 'cerrado' }] }, // leads del período
-        { data: [{ project_id: 'p1' }] }, // sin contactar
         { data: [{ id: 'l1', project_id: 'p1', name: 'Juan', unit_name: '3B', source: 'sitio', phone: '+54 9 11 5555-1234', email: 'j@x.com', created_at: '2026-12-09T10:00:00Z', assigned_to: 'user-9', next_step: 'Llamar', next_step_at: '2026-12-09' }] }, // sin responder, las más viejas
         { data: [{ id: 'l1', project_id: 'p1', name: 'Juan', unit_name: '3B', source: 'sitio', phone: '+54 9 11 5555-1234', email: 'j@x.com', created_at: '2026-12-09T10:00:00Z', assigned_to: 'user-9', next_step: 'Llamar', next_step_at: '2026-12-09' }] }, // próximo paso vencido
         { count: 1 }, { count: 0 }, // con el paso vencido y para hoy
-        { data: [{ project_id: 'p1' }] }, // visitas próximas
         { data: [{ id: 'v1', project_id: 'p1', nombre: 'Ana', inicio: '2026-12-30T14:00:00Z', fin: '2026-12-30T15:00:00Z', estado: 'confirmada' }] }, // más adelante
         { data: [{ id: 'v2', project_id: 'p1', nombre: 'Beto', inicio: '2026-12-11T14:00:00Z', fin: '2026-12-11T15:00:00Z', estado: 'agendada' }] }, // de la semana
         { count: 2 }, // realizadas
-        { data: [{ floors: { buildings: { project_id: 'p1' } }, status: 'sold' }, { floors: { buildings: { project_id: 'p1' } }, status: 'available' }] }, // units (join interno)
-        { data: [] }, // cambios de etapa (tiempo de respuesta)
         { data: [] }, { count: 0 }, // visitas por cerrar
         { count: 0 }, { count: 0 }, // período anterior: consultas y ventas cerradas
+        { data: [{ project_id: 'p1', status: 'nuevo' }, { project_id: 'p1', status: 'cerrado' }] }, // leads del período
+        { data: [{ project_id: 'p1' }] }, // sin contactar
+        { data: [{ project_id: 'p1' }] }, // visitas próximas
+        { data: [{ floors: { buildings: { project_id: 'p1' } }, status: 'sold' }, { floors: { buildings: { project_id: 'p1' } }, status: 'available' }] }, // units (join interno)
+        { data: [] }, // cambios de etapa (tiempo de respuesta)
       ],
       [{ data: { visitors: 40 } }],
     );
@@ -105,24 +109,24 @@ describe('GET /api/admin/empresa/tablero', () => {
 
     // Proyectos acotados a la empresa de quien pide; visitantes con la sesión.
     expect(admin.from.mock.results[0].value.eq).toHaveBeenCalledWith('company_id', 'c1');
-    expect(admin.from.mock.results[1].value.in).toHaveBeenCalledWith('project_id', ['p1']);
-    // Las descartadas no cuentan: ni en el período, ni sin contactar, ni para hacer.
-    for (const i of [1, 2, 3, 4, 5, 6]) expect(admin.from.mock.results[i].value.is).toHaveBeenCalledWith('discarded_at', null);
+    expect(admin.from.mock.results[12].value.in).toHaveBeenCalledWith('project_id', ['p1']);
+    // Las descartadas no cuentan: ni para hacer, ni en el período, ni sin contactar.
+    for (const i of [1, 2, 3, 4, 12, 13]) expect(admin.from.mock.results[i].value.is).toHaveBeenCalledWith('discarded_at', null);
     // Para hacer: las más viejas sin responder…
-    const oldest = admin.from.mock.results[3].value;
+    const oldest = admin.from.mock.results[1].value;
     expect(oldest.eq).toHaveBeenCalledWith('status', 'nuevo');
     expect(oldest.order).toHaveBeenCalledWith('created_at', { ascending: true });
     expect(oldest.limit).toHaveBeenCalledWith(8);
     // …y las del próximo paso para hoy (hora Argentina) o antes, la más vencida primero.
-    const overdue = admin.from.mock.results[4].value;
+    const overdue = admin.from.mock.results[2].value;
     expect(overdue.lte).toHaveBeenCalledWith('next_step_at', body.week.today);
     expect(overdue.order).toHaveBeenCalledWith('next_step_at', { ascending: true });
     expect(overdue.limit).toHaveBeenCalledWith(8);
     // Vencidos y para hoy: head counts con los filtros de Consultas.
-    const vencidos = admin.from.mock.results[5].value;
+    const vencidos = admin.from.mock.results[3].value;
     expect(vencidos.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
     expect(vencidos.lt).toHaveBeenCalledWith('next_step_at', body.week.today);
-    expect(admin.from.mock.results[6].value.eq).toHaveBeenCalledWith('next_step_at', body.week.today);
+    expect(admin.from.mock.results[4].value.eq).toHaveBeenCalledWith('next_step_at', body.week.today);
     // La misma consulta en las dos listas aparece una vez.
     expect(body.attention).toHaveLength(1);
     expect(body.pasos).toEqual({ vencidos: 1, paraHoy: 0 });
@@ -137,14 +141,13 @@ describe('GET /api/admin/empresa/tablero', () => {
     setup(
       [
         { data: [{ id: 'p1', name: 'Torre I', slug: 't', published: true }] },
-        { data: [] }, { data: [] },
         { data: Array.from({ length: 8 }, (_, i) => row(`n${i}`)) }, // sin responder, las más viejas
         { data: [row('vencida', { status: 'contactado', created_at: '2026-12-01T10:00:00Z', next_step: 'Mandar planos', next_step_at: '2026-12-02' })] },
         { count: 23 }, { count: 0 }, // vencidos y para hoy
-        { data: [] }, { data: [] }, { data: [] }, { count: 0 }, { data: [] },
-        { data: [] }, // cambios de etapa (tiempo de respuesta)
+        { data: [] }, { data: [] }, { count: 0 }, // más adelante, semana, realizadas
         { data: [] }, { count: 0 }, // visitas por cerrar
         { count: 0 }, { count: 0 }, // período anterior: consultas y ventas cerradas
+        { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, // conteos con las filas
       ],
       [{ data: { visitors: 0 } }],
     );

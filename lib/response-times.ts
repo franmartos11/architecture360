@@ -6,7 +6,10 @@
 
 export interface LeadLlegada { id: string; created_at: string }
 export interface EventoEtapa { lead_id: string; user_id: string | null; created_at: string }
-export interface Pendiente { assigned_to: string | null }
+/** Las que siguen en Nuevo, con su responsable; con `n`, la fila vale por n (vienen contadas de la base). */
+export interface Pendiente { assigned_to: string | null; n?: number }
+/** Lo medido de una persona: cuántas respondió, su tiempo típico y cuántas en el día. */
+export interface Medida { respondidas: number; medianaMs: number | null; enElDia: number }
 
 export interface FilaRespuesta {
   /** null: las sin asignar (solo cuentan en "sin responder"). */
@@ -51,30 +54,38 @@ export function tiemposDeRespuesta(leads: LeadLlegada[], eventos: EventoEtapa[],
     if (!antes || e.created_at < antes.created_at) primero.set(e.lead_id, e);
   }
 
-  const porPersona = new Map<string | null, { tiempos: number[]; sinResponder: number }>();
-  const de = (id: string | null) => {
-    let p = porPersona.get(id);
-    if (!p) porPersona.set(id, (p = { tiempos: [], sinResponder: 0 }));
-    return p;
-  };
+  const tiemposDe = new Map<string, number[]>();
   const todos: number[] = [];
   for (const [leadId, e] of primero) {
     const ms = Math.max(0, Date.parse(e.created_at) - (llegada.get(leadId) as number));
     todos.push(ms);
-    if (e.user_id) de(e.user_id).tiempos.push(ms);
+    if (e.user_id) {
+      if (!tiemposDe.has(e.user_id)) tiemposDe.set(e.user_id, []);
+      tiemposDe.get(e.user_id)!.push(ms);
+    }
   }
-  for (const p of pendientes) de(p.assigned_to).sinResponder += 1;
+  const medidas = new Map<string, Medida>(
+    [...tiemposDe].map(([userId, t]) => [userId, { respondidas: t.length, medianaMs: mediana(t), enElDia: t.filter((x) => x <= DIA_MS).length }]),
+  );
+  return { filas: filasDeRespuesta(medidas, pendientes), respondidas: todos.length, medianaMs: mediana(todos) };
+}
 
-  const filas: FilaRespuesta[] = [...porPersona].map(([userId, p]) => ({
-    userId,
-    respondidas: p.tiempos.length,
-    medianaMs: mediana(p.tiempos),
-    enElDia: p.tiempos.filter((t) => t <= DIA_MS).length,
-    sinResponder: p.sinResponder,
-  }));
+/**
+ * Una fila por persona: lo medido de cada una (`medidas`, sea calculado acá o en la
+ * base) más sus sin responder de hoy; "sin asignar" (null) solo con sus pendientes.
+ */
+export function filasDeRespuesta(medidas: Map<string, Medida>, pendientes: Pendiente[]): FilaRespuesta[] {
+  const por = new Map<string | null, Medida & { sinResponder: number }>();
+  for (const [userId, m] of medidas) por.set(userId, { ...m, sinResponder: 0 });
+  for (const p of pendientes) {
+    const fila = por.get(p.assigned_to) ?? { respondidas: 0, medianaMs: null, enElDia: 0, sinResponder: 0 };
+    fila.sinResponder += p.n ?? 1;
+    por.set(p.assigned_to, fila);
+  }
+  const filas: FilaRespuesta[] = [...por].map(([userId, f]) => ({ userId, ...f }));
   // Las personas primero (más respondidas arriba); "sin asignar" al final.
   filas.sort((a, b) => (a.userId === null ? 1 : b.userId === null ? -1 : b.respondidas - a.respondidas || b.sinResponder - a.sinResponder));
-  return { filas, respondidas: todos.length, medianaMs: mediana(todos) };
+  return filas;
 }
 
 /** "12 min", "3 h", "1,5 días": para leer de un vistazo, no al minuto. */

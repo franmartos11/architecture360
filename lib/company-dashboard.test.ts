@@ -66,6 +66,24 @@ describe('buildCompanyDashboard', () => {
   });
 });
 
+describe('conteos ya agrupados (n)', () => {
+  it('cada fila vale por su n: totales, proyectos, embudo y orígenes', () => {
+    const d = buildCompanyDashboard({
+      projects,
+      visitorsByProject: new Map(),
+      leadsInRange: [{ project_id: 'p1', status: 'nuevo', source: 'chat_web', n: 3 }, { project_id: 'p2', status: 'cerrado', source: null, n: 2 }],
+      uncontacted: [{ project_id: 'p1', n: 4 }],
+      upcomingVisits: [{ project_id: 'p2', n: 2 }],
+      visitsDone: 0,
+      units: [{ projectId: 'p1', status: 'sold', n: 5 }, { projectId: 'p1', status: 'available', n: 10 }],
+    });
+    expect(d.totals).toMatchObject({ leads: 5, uncontacted: 4, upcomingVisits: 2, fromSite: 3 });
+    expect(d.projects[0]).toMatchObject({ leads: 3, uncontacted: 4, unitsSold: 5, unitsTotal: 15 });
+    expect(d.funnel.map((f) => f.count)).toEqual([5, 2, 2, 2]);
+    expect(countOrigins([{ source: 'whatsapp_bot', n: 4 }, { source: null, n: 6 }])).toEqual([{ label: 'WhatsApp', count: 4 }, { label: 'Sin origen', count: 6 }]);
+  });
+});
+
 describe('buildFunnel', () => {
   it('arranca en las consultas; pct relativo a ellas, entero', () => {
     const f = buildFunnel([

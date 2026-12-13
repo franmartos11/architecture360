@@ -4301,6 +4301,97 @@ grant execute on function company_member_loads(uuid[], date) to service_role;
 -- Equipo muestra "Reenviada hace X" en vez de "Enviada hace X".
 alter table company_invitations add column if not exists last_sent_at timestamptz;
 
+-- ─── Conteos del Tablero ─────────────────────────────────────────────
+-- El Tablero bajaba todas las filas para contarlas: las consultas del período
+-- (con "Todo", todas), las sin responder, las visitas próximas, las unidades y
+-- los cambios de etapa; y los visitantes salían de la función de métricas
+-- completa de cada proyecto, una llamada por proyecto. Ahora tres funciones
+-- cuentan en la base. Solo el service role las puede ejecutar; el código les
+-- pasa los proyectos que ya leyó de la empresa de quien pide.
+
+-- Visitantes distintos de cada proyecto desde p_since (solo los que tienen).
+create or replace function company_site_visitors(p_project_ids uuid[], p_since timestamptz)
+returns table (project_id uuid, visitors bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select e.project_id, count(distinct e.visitor_id)
+  from site_events e
+  where e.project_id = any(p_project_ids) and e.created_at >= p_since
+  group by e.project_id
+$$;
+
+revoke all on function company_site_visitors(uuid[], timestamptz) from public, anon, authenticated;
+grant execute on function company_site_visitors(uuid[], timestamptz) to service_role;
+
+-- Una fila por cosa contada (kind), por proyecto:
+--   consulta:      las del período sin descartar; k1 = etapa, k2 = origen
+--   sin_responder: en Nuevo sin descartar, de cualquier fecha; k1 = responsable
+--   visita:        agendadas o confirmadas que no terminaron (fin >= p_now)
+--   unidad:        k1 = estado
+--   cierre:        ventas cerradas en el período (cambio de etapa a Cerrado:
+--                  lib/lead-events.ts escribe "Etapa: X → Cerrado")
+create or replace function company_tablero_counts(p_project_ids uuid[], p_since timestamptz, p_now timestamptz)
+returns table (kind text, project_id uuid, k1 text, k2 text, n bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select 'consulta', l.project_id, l.status, l.source, count(*)
+  from leads l
+  where l.project_id = any(p_project_ids) and l.discarded_at is null and l.created_at >= p_since
+  group by l.project_id, l.status, l.source
+  union all
+  select 'sin_responder', l.project_id, l.assigned_to::text, null, count(*)
+  from leads l
+  where l.project_id = any(p_project_ids) and l.discarded_at is null and l.status = 'nuevo'
+  group by l.project_id, l.assigned_to
+  union all
+  select 'visita', v.project_id, null, null, count(*)
+  from wa_visitas v
+  where v.project_id = any(p_project_ids) and v.estado in ('agendada', 'confirmada') and v.fin >= p_now
+  group by v.project_id
+  union all
+  select 'unidad', b.project_id, u.status, null, count(*)
+  from units u join floors f on f.id = u.floor_id join buildings b on b.id = f.building_id
+  where b.project_id = any(p_project_ids)
+  group by b.project_id, u.status
+  union all
+  select 'cierre', e.project_id, null, null, count(*)
+  from lead_events e
+  where e.project_id = any(p_project_ids) and e.kind = 'etapa' and e.body like '%→ Cerrado'
+    and e.created_at >= p_since and e.created_at < p_now
+  group by e.project_id
+$$;
+
+revoke all on function company_tablero_counts(uuid[], timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function company_tablero_counts(uuid[], timestamptz, timestamptz) to service_role;
+
+-- Tiempo de respuesta de las consultas del período (sin descartar): la respuesta
+-- es el primer cambio de etapa, y se le cuenta a quien lo hizo (lib/response-times.ts
+-- hace lo mismo con las filas). Una fila por persona (user_id null: el bot o
+-- alguien que ya no está) y una con el total (total = true). mediana_ms es la
+-- mediana en milisegundos; en_el_dia, las respondidas en 24 h o menos.
+create or replace function company_response_times(p_project_ids uuid[], p_since timestamptz)
+returns table (user_id uuid, total boolean, respondidas bigint, mediana_ms double precision, en_el_dia bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with primero as (
+    select distinct on (e.lead_id)
+      e.user_id,
+      greatest(0, extract(epoch from (e.created_at - l.created_at)) * 1000)::double precision as ms
+    from leads l
+    join lead_events e on e.lead_id = l.id and e.kind = 'etapa'
+    where l.project_id = any(p_project_ids) and l.discarded_at is null and l.created_at >= p_since
+    order by e.lead_id, e.created_at
+  )
+  select
+    p.user_id,
+    grouping(p.user_id) = 1,
+    count(*),
+    percentile_cont(0.5) within group (order by p.ms),
+    count(*) filter (where p.ms <= 86400000)
+  from primero p
+  group by grouping sets ((p.user_id), ())
+$$;
+
+revoke all on function company_response_times(uuid[], timestamptz) from public, anon, authenticated;
+grant execute on function company_response_times(uuid[], timestamptz) to service_role;
+
 -- ═══ Prueba de 30 días (2026-12-12) ═════════════════════════════════════
 -- Spec: docs/superpowers/specs/2026-12-12-prueba-30-dias-design.md
 -- Quien entra sin empresa puede empezar una prueba de 30 días sin pasar por

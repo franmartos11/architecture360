@@ -70,24 +70,31 @@ export interface CompanyDashboardNumbers {
   projects: DashboardProjectRow[];
 }
 
+/**
+ * Las filas pueden venir sueltas o ya contadas: con `n`, la fila vale por n
+ * (company_tablero_counts agrupa en la base; sin la función, una fila por cosa).
+ */
 export interface CompanyDashboardInput {
   projects: { id: string; name: string; slug: string; published: boolean }[];
   visitorsByProject: Map<string, number>;
   /** Consultas creadas en el período. */
-  leadsInRange: { project_id: string; status: string | null; source?: string | null }[];
+  leadsInRange: { project_id: string; status: string | null; source?: string | null; n?: number }[];
   /** Consultas sin contactar (status nuevo), de cualquier fecha. */
-  uncontacted: { project_id: string }[];
+  uncontacted: { project_id: string; n?: number }[];
   /** Visitas agendadas o confirmadas que todavía no terminaron. */
-  upcomingVisits: { project_id: string }[];
+  upcomingVisits: { project_id: string; n?: number }[];
   visitsDone: number;
-  units: { projectId: string; status: string }[];
+  units: { projectId: string; status: string; n?: number }[];
 }
 
+// Cada fila cuenta `n` (los conteos que ya vienen agrupados de la base) o 1 (una fila suelta).
+const weight = (r: unknown) => (r as { n?: number }).n ?? 1;
 const countBy = <T,>(rows: T[], key: (r: T) => string) => {
   const m = new Map<string, number>();
-  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + 1);
+  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + weight(r));
   return m;
 };
+const total = (rows: unknown[]) => rows.reduce<number>((sum, r) => sum + weight(r), 0);
 
 const STAGE_RANK: Record<string, number> = { nuevo: 0, contactado: 1, negociacion: 2, cerrado: 3 };
 
@@ -97,10 +104,10 @@ const STAGE_RANK: Record<string, number> = { nuevo: 0, contactado: 1, negociacio
  * sitio: las de WhatsApp o cargadas a mano no pasan por el sitio, y el paso
  * podía dar más del 100 %.
  */
-export function buildFunnel(leadsInRange: { status: string | null }[]): FunnelStep[] {
-  const reached = (rank: number) => leadsInRange.filter((l) => l.status !== null && (STAGE_RANK[l.status] ?? -1) >= rank).length;
+export function buildFunnel(leadsInRange: { status: string | null; n?: number }[]): FunnelStep[] {
+  const reached = (rank: number) => total(leadsInRange.filter((l) => l.status !== null && (STAGE_RANK[l.status] ?? -1) >= rank));
   const raw: { key: FunnelKey; label: string; count: number }[] = [
-    { key: 'leads', label: 'Consultas', count: leadsInRange.length },
+    { key: 'leads', label: 'Consultas', count: total(leadsInRange) },
     { key: 'contacted', label: 'Contactadas', count: reached(1) },
     { key: 'negotiation', label: 'En negociación', count: reached(2) },
     { key: 'closed', label: 'Venta cerrada', count: reached(3) },
@@ -125,7 +132,7 @@ export interface OrigenCount { label: string; count: number }
  * con el mismo nombre (sitio / web) suman juntos. De más a menos; "Sin origen"
  * siempre al final.
  */
-export function countOrigins(leads: { source: string | null }[]): OrigenCount[] {
+export function countOrigins(leads: { source: string | null; n?: number }[]): OrigenCount[] {
   const by = countBy(leads, (l) => sourceLabel(l.source) ?? SIN_ORIGEN);
   return [...by.entries()]
     .map(([label, count]) => ({ label, count }))
@@ -210,16 +217,16 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): CompanyDash
   }));
 
   const visitors = projects.reduce((n, p) => n + p.visitors, 0);
-  const leads = input.leadsInRange.length;
+  const leads = total(input.leadsInRange);
 
   return {
     totals: {
       leads,
-      uncontacted: input.uncontacted.length,
-      upcomingVisits: input.upcomingVisits.length,
+      uncontacted: total(input.uncontacted),
+      upcomingVisits: total(input.upcomingVisits),
       visitsDone: input.visitsDone,
       visitors,
-      fromSite: input.leadsInRange.filter((l) => isSiteSource(l.source)).length,
+      fromSite: total(input.leadsInRange.filter((l) => isSiteSource(l.source))),
     },
     funnel: buildFunnel(input.leadsInRange),
     projects,
