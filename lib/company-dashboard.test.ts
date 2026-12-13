@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCompanyDashboard, buildFunnel, cambioPct, countOrigins, summarizeInventory, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
+import { buildCompanyDashboard, buildFunnel, cambioPct, countOrigins, weekBounds, leadAgeDays, waLink, mergeAttention, UNANSWERED_ALERT_DAYS } from './company-dashboard';
 
 const projects = [
   { id: 'p1', name: 'Torre I', slug: 'torre-i', published: true },
@@ -22,25 +22,22 @@ describe('buildCompanyDashboard', () => {
       upcomingVisits: [{ project_id: 'p2' }],
       visitsDone: 4,
       units: [
-        { projectId: 'p1', status: 'sold', price: 100000, currency: 'USD' },
-        { projectId: 'p1', status: 'sold', price: 50000, currency: 'USD' },
-        { projectId: 'p1', status: 'reserved', price: 70000, currency: 'USD' },
-        { projectId: 'p2', status: 'sold', price: 9000000, currency: 'ARS' },
-        { projectId: 'p2', status: 'sold', price: null, currency: 'USD' },
-        { projectId: 'p2', status: 'available', price: 1, currency: 'USD' },
+        { projectId: 'p1', status: 'sold' },
+        { projectId: 'p1', status: 'sold' },
+        { projectId: 'p1', status: 'reserved' },
+        { projectId: 'p2', status: 'sold' },
+        { projectId: 'p2', status: 'sold' },
+        { projectId: 'p2', status: 'available' },
       ],
     });
 
     expect(d.totals).toEqual({
       leads: 5,
-      conversion: 5 / 150,
       uncontacted: 3,
       upcomingVisits: 1,
       visitsDone: 4,
       visitors: 150,
       fromSite: 1,
-      units: { total: 6, available: 1, reserved: 1, sold: 4 },
-      soldValue: [{ currency: 'ARS', amount: 9000000 }, { currency: 'USD', amount: 150000 }],
     });
     expect(d.funnel.map((f) => [f.key, f.count, f.pct])).toEqual([
       ['leads', 5, 100],
@@ -54,7 +51,7 @@ describe('buildCompanyDashboard', () => {
     ]);
   });
 
-  it('sin visitantes la conversión es null y sin datos todo en cero', () => {
+  it('sin datos todo en cero', () => {
     const d = buildCompanyDashboard({
       projects,
       visitorsByProject: new Map(),
@@ -64,9 +61,7 @@ describe('buildCompanyDashboard', () => {
       visitsDone: 0,
       units: [],
     });
-    expect(d.totals.conversion).toBeNull();
     expect(d.totals.leads).toBe(0);
-    expect(d.totals.soldValue).toEqual([]);
     expect(d.projects[0]).toMatchObject({ visitors: 0, leads: 0, unitsTotal: 0 });
   });
 });
@@ -86,17 +81,6 @@ describe('buildFunnel', () => {
   it('con 0 consultas: todos los pct en 0, sin NaN ni Infinity', () => {
     const f = buildFunnel([]);
     expect(f.every((s) => s.pct === 0 && s.count === 0)).toBe(true);
-  });
-});
-
-describe('summarizeInventory', () => {
-  it('cuenta por estado y suma lo vendido por moneda', () => {
-    const s = summarizeInventory([
-      { projectId: 'a', status: 'sold', price: 10, currency: 'USD' },
-      { projectId: 'a', status: 'reserved', price: 5, currency: 'USD' },
-      { projectId: 'a', status: 'available', price: 5, currency: null },
-    ]);
-    expect(s).toEqual({ total: 3, available: 1, reserved: 1, sold: 1, soldValue: [{ currency: 'USD', amount: 10 }] });
   });
 });
 

@@ -58,15 +58,13 @@ export interface DashboardProjectRow {
 export interface CompanyDashboardNumbers {
   totals: {
     leads: number;
-    conversion: number | null;
+    /** Sin responder (en Nuevo), de cualquier fecha. */
     uncontacted: number;
     upcomingVisits: number;
     visitsDone: number;
     visitors: number;
     /** Consultas del período que llegaron desde el sitio (chat o formulario). */
     fromSite: number;
-    units: { total: number; available: number; reserved: number; sold: number };
-    soldValue: { currency: string; amount: number }[];
   };
   funnel: FunnelStep[];
   projects: DashboardProjectRow[];
@@ -82,7 +80,7 @@ export interface CompanyDashboardInput {
   /** Visitas agendadas o confirmadas que todavía no terminaron. */
   upcomingVisits: { project_id: string }[];
   visitsDone: number;
-  units: { projectId: string; status: string; price: number | null; currency: string | null }[];
+  units: { projectId: string; status: string }[];
 }
 
 const countBy = <T,>(rows: T[], key: (r: T) => string) => {
@@ -109,31 +107,6 @@ export function buildFunnel(leadsInRange: { status: string | null }[]): FunnelSt
   ];
   const first = raw[0].count;
   return raw.map((s) => ({ ...s, pct: first > 0 ? Math.round((s.count / first) * 100) : 0 }));
-}
-
-export interface InventorySummary {
-  total: number;
-  available: number;
-  reserved: number;
-  sold: number;
-  soldValue: { currency: string; amount: number }[];
-}
-
-export function summarizeInventory(units: CompanyDashboardInput['units']): InventorySummary {
-  const soldValue = new Map<string, number>();
-  for (const u of units) {
-    if (u.status !== 'sold' || u.price === null || !Number.isFinite(Number(u.price))) continue;
-    const currency = u.currency || 'USD';
-    soldValue.set(currency, (soldValue.get(currency) ?? 0) + Number(u.price));
-  }
-  const n = (status: string) => units.filter((u) => u.status === status).length;
-  return {
-    total: units.length,
-    available: n('available'),
-    reserved: n('reserved'),
-    sold: n('sold'),
-    soldValue: [...soldValue.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, amount })),
-  };
 }
 
 /** Cambio contra el período anterior: "+20 %", "−15 %", "igual"; sin base (antes 0), null. */
@@ -238,19 +211,15 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): CompanyDash
 
   const visitors = projects.reduce((n, p) => n + p.visitors, 0);
   const leads = input.leadsInRange.length;
-  const inventory = summarizeInventory(input.units);
 
   return {
     totals: {
       leads,
-      conversion: visitors > 0 ? leads / visitors : null,
       uncontacted: input.uncontacted.length,
       upcomingVisits: input.upcomingVisits.length,
       visitsDone: input.visitsDone,
       visitors,
       fromSite: input.leadsInRange.filter((l) => isSiteSource(l.source)).length,
-      units: { total: inventory.total, available: inventory.available, reserved: inventory.reserved, sold: inventory.sold },
-      soldValue: inventory.soldValue,
     },
     funnel: buildFunnel(input.leadsInRange),
     projects,

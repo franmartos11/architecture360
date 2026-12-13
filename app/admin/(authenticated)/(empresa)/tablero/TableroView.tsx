@@ -9,7 +9,7 @@ import PrimerosPasos from '@/components/admin/PrimerosPasos';
 import { Avatar, Badge, Card, CardHeader, IconButton, PageHeader, ProgressBar, SegmentedTabs, btnPrimary } from '@/components/admin/panel-ui';
 import { openProject as openProjectAndGo } from '@/lib/open-project';
 import { sourceLabel } from '@/lib/lead-sources';
-import type { TableroData, TableroRange, TableroVisit } from '@/lib/company/tablero-data';
+import type { TableroData, TableroPeriodo, TableroRange, TableroVisit } from '@/lib/company/tablero-data';
 import { useStaleReload } from '@/lib/use-stale-reload';
 import { UNANSWERED_ALERT_DAYS, cambioPct, waLink } from '@/lib/company-dashboard';
 import { fmtDuracion } from '@/lib/response-times';
@@ -49,7 +49,7 @@ const PREV_TEXT: Record<Range, string> = { '7': 'los 7 días anteriores', '30': 
 /** Visitas de lo que queda de la semana que se listan (en el celular, las primeras 3). */
 const WEEK_LIST = 5;
 const WEEK_LIST_MOBILE = 3;
-const LATER_LIST = 3;
+const DAY_MS = 86_400_000;
 const dayLabel = (key: string) => {
   const d = new Date(`${key}T12:00:00Z`);
   return {
@@ -65,12 +65,13 @@ const IconMail = () => <svg {...iconProps}><rect x="3" y="5" width="18" height="
 
 const openBtn = 'inline-flex items-center justify-center min-h-[44px] sm:min-h-9 px-3 rounded-lg border border-gray-200 bg-white text-[13px] font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-60 transition-colors';
 const sinResponderLink = 'inline-flex items-center min-h-[44px] sm:min-h-0 rounded-md hover:ring-1 hover:ring-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700';
+const pasoLink = 'inline-flex items-center min-h-[44px] sm:min-h-0 rounded-md hover:ring-1 hover:ring-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700';
 const linkBtn = 'inline-flex items-center min-h-[44px] sm:min-h-0 text-left font-semibold text-gray-900 hover:underline disabled:opacity-60';
 
 // El servidor entrega el tablero ya armado (initialData); acá solo se vuelve a pedir
-// al cambiar el período, después de agendar una visita, o al volver
-// con atrás/adelante a una página vieja (renderedAt). Un initialData nuevo no pisa
-// lo que el usuario eligió.
+// al cambiar el período (solo lo que depende de él), después de agendar una visita,
+// o al volver con atrás/adelante a una página vieja (renderedAt). Un initialData
+// nuevo no pisa lo que el usuario eligió.
 export default function TableroView({ initialData, initialError = null, renderedAt }: {
   initialData: TableroData | null;
   initialError?: string | null;
@@ -86,25 +87,37 @@ export default function TableroView({ initialData, initialError = null, rendered
   // Visita que se está marcando (Se hizo / No vino).
   const [closingVisit, setClosingVisit] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  // Qué período ya está pintado: el que vino del servidor, y después el último pedido.
-  const loadedKey = useRef<string>(initialData?.range ?? '30');
+  // Lo último que se pidió (o vino del servidor): período y recarga.
+  const pedido = useRef({ range: initialData?.range ?? '30', reload: 0 });
   useStaleReload(renderedAt, () => setReload((n) => n + 1));
 
   useEffect(() => {
-    if (reload === 0 && range === loadedKey.current) return;
-    loadedKey.current = range;
+    const antes = pedido.current;
+    if (antes.range === range && antes.reload === reload) return;
+    // Solo cambió el período: se pide lo que depende de él y se suma a lo que ya está.
+    const soloPeriodo = antes.reload === reload;
+    pedido.current = { range, reload };
     let cancelled = false;
-    const qs = new URLSearchParams({ range });
+    const qs = new URLSearchParams({ range, ...(soloPeriodo ? { parte: 'periodo' } : {}) });
+    // Si no se pudo cambiar el período, la pestaña vuelve al que está pintado (los números y la pestaña coinciden).
+    const fallo = (msg: string) => {
+      if (cancelled) return;
+      if (soloPeriodo) {
+        pedido.current = { range: antes.range, reload };
+        setRange(antes.range);
+      }
+      setLoadError(msg);
+    };
     fetch(`/api/admin/empresa/tablero?${qs}`)
       .then(async (res) => {
         if (res.status === 401) { window.location.href = '/admin/login'; return; }
         const body = await res.json().catch(() => ({}));
         if (cancelled) return;
-        if (!res.ok) { setLoadError(body.error ?? 'No se pudo cargar el tablero.'); return; }
-        setData(body);
+        if (!res.ok) { fallo(body.error ?? 'No se pudo cargar el tablero.'); return; }
+        setData((d) => (soloPeriodo && d ? { ...d, ...(body as TableroPeriodo) } : (body as TableroData)));
         setLoadError('');
       })
-      .catch(() => { if (!cancelled) setLoadError('No se pudo cargar el tablero. Probá de nuevo en un rato.'); });
+      .catch(() => fallo('No se pudo cargar el tablero. Probá de nuevo en un rato.'));
     return () => { cancelled = true; };
   }, [range, reload]);
 
@@ -119,13 +132,25 @@ export default function TableroView({ initialData, initialError = null, rendered
     }
   };
 
-  // Marca una visita que ya pasó: sale de la lista enseguida y se vuelve a pedir el
-  // tablero (cambian "realizadas" y el total). Si falla, vuelve a la lista.
+  // Marca una visita que ya pasó: sale de la lista enseguida y se actualiza acá lo que
+  // cambia (realizadas del período, la semana). Solo se vuelve a pedir el tablero si hay
+  // más por cerrar que no se ven. Si falla, todo vuelve como estaba.
   const closeVisit = async (v: Visit, estado: 'realizada' | 'no_vino') => {
     if (!data) return;
     const before = data;
+    const hayMas = data.porCerrarTotal > data.porCerrar.length;
+    const enPeriodo = data.range === 'all' || Date.parse(v.start) >= Date.parse(data.now) - Number(data.range) * DAY_MS;
     setClosingVisit(v.id);
-    setData({ ...data, porCerrar: data.porCerrar.filter((x) => x.id !== v.id), porCerrarTotal: Math.max(0, data.porCerrarTotal - 1) });
+    setData({
+      ...data,
+      porCerrar: data.porCerrar.filter((x) => x.id !== v.id),
+      porCerrarTotal: Math.max(0, data.porCerrarTotal - 1),
+      totals: { ...data.totals, visitsDone: data.totals.visitsDone + (estado === 'realizada' && enPeriodo ? 1 : 0) },
+      // En la semana: la realizada sigue contando en su día; la que no vino, no.
+      weekVisits: estado === 'realizada'
+        ? data.weekVisits.map((x) => (x.id === v.id ? { ...x, status: 'realizada' } : x))
+        : data.weekVisits.filter((x) => x.id !== v.id),
+    });
     try {
       const res = await fetch(`/api/admin/whatsapp-bot/visitas/${v.id}`, {
         method: 'PATCH',
@@ -137,9 +162,9 @@ export default function TableroView({ initialData, initialError = null, rendered
         throw new Error(body && typeof body.error === 'string' && body.error.trim() ? body.error : 'No se pudo marcar la visita.');
       }
       toast(estado === 'realizada' ? 'Visita marcada como realizada.' : 'Visita marcada como "no vino".', 'success');
-      setReload((n) => n + 1);
+      if (hayMas) setReload((n) => n + 1);
     } catch (e) {
-      setData((d) => (d === null ? d : { ...d, porCerrar: before.porCerrar, porCerrarTotal: before.porCerrarTotal }));
+      setData((d) => (d === null ? d : { ...d, porCerrar: before.porCerrar, porCerrarTotal: before.porCerrarTotal, totals: { ...d.totals, visitsDone: before.totals.visitsDone }, weekVisits: before.weekVisits }));
       toast(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : 'No se pudo marcar la visita.', 'error');
     } finally {
       setClosingVisit(null);
@@ -147,12 +172,18 @@ export default function TableroView({ initialData, initialError = null, rendered
   };
 
   const t = data?.totals;
-  const todayVisits = data ? data.weekVisits.filter((v) => dayKey(v.start) === data.week.today) : [];
+  // El período de los números que se ven (la pestaña puede ir adelante mientras carga el nuevo).
+  const shown: Range = data?.range ?? range;
+  const cargando = !!data && range !== data.range;
+  // Las de hoy que todavía no terminaron, y las que ya se marcaron como hechas; las que
+  // terminaron sin marcar están en "Visitas por cerrar".
+  const todayVisits = data
+    ? data.weekVisits.filter((v) => dayKey(v.start) === data.week.today && (v.status === 'realizada' || Date.parse(v.end) > Date.parse(data.now)))
+    : [];
 
   // Lo que queda de la semana, sin las de hoy (esas están en "Para hacer hoy") ni las de días que ya pasaron.
-  const restOfWeek = data ? data.weekVisits.filter((v) => dayKey(v.start) > data.week.today) : [];
-  const weekIds = new Set(data?.weekVisits.map((v) => v.id));
-  const later = data ? data.upcoming.filter((v) => !weekIds.has(v.id)).slice(0, LATER_LIST) : [];
+  const restOfWeek = data ? data.weekVisits.filter((v) => dayKey(v.start) > data.week.today && v.status !== 'realizada') : [];
+  const later = data?.later ?? [];
   const failed = new Set(data?.visitorsFailed ?? []);
 
   // Cada visita lleva a la agenda de visitas de la empresa.
@@ -163,7 +194,7 @@ export default function TableroView({ initialData, initialError = null, rendered
           <span className="text-sm font-medium text-gray-900">{label}</span>
           <span className="text-[13px] text-gray-600 truncate">{v.projectName}{v.name ? ` · ${v.name}` : ''}</span>
         </span>
-        <span className="shrink-0"><Badge tone={v.status === 'confirmada' ? 'ok' : 'neutral'}>{v.status === 'confirmada' ? 'Confirmada' : 'Agendada'}</Badge></span>
+        <span className="shrink-0"><Badge tone={v.status === 'confirmada' ? 'ok' : 'neutral'}>{v.status === 'confirmada' ? 'Confirmada' : v.status === 'realizada' ? 'Se hizo' : 'Agendada'}</Badge></span>
       </Link>
     </li>
   );
@@ -202,7 +233,7 @@ export default function TableroView({ initialData, initialError = null, rendered
         {!data && !loadError && <p className="m-0 text-sm text-gray-600">Cargando…</p>}
 
         {data && t && (
-          <>
+          <div aria-busy={cargando || undefined} className={`flex flex-col gap-5 transition-opacity ${cargando ? 'opacity-60' : ''}`}>
             {/* Dos columnas en escritorio (izquierda: para hacer y embudo; derecha: semana y origen).
                 En el celular las columnas se disuelven (contents) y el orden lo da order-*. */}
             <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
@@ -215,12 +246,21 @@ export default function TableroView({ initialData, initialError = null, rendered
                       <p className="m-0 text-[13px] text-gray-600">Lo urgente primero: cada consulta sin respuesta se enfría.</p>
                     </div>
 
-                    <div className="px-4 sm:px-5 pt-2.5 pb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
-                      Responder y seguir <span className="tabular-nums">{fmtInt(data.attentionTotal)}</span>
-                      {data.attentionTotal > data.attention.length && (
-                        <Link href="/admin/consultas" className="ml-auto inline-flex items-center min-h-[44px] sm:min-h-0 normal-case tracking-normal text-[13px] font-semibold text-brand-700 hover:underline">
-                          Ver todas
-                        </Link>
+                    {/* Cuántas hay de cada cosa, cada una al filtro de Consultas que muestra exactamente esas. */}
+                    <div className="px-4 sm:px-5 py-2 flex items-center gap-x-3 gap-y-1 flex-wrap text-xs font-medium uppercase tracking-[0.04em] text-gray-500 bg-gray-50 border-b border-gray-100">
+                      Responder y seguir
+                      {(t.uncontacted > 0 || data.pasos.vencidos > 0 || data.pasos.paraHoy > 0) && (
+                        <span className="sm:ml-auto flex items-center gap-1.5 flex-wrap normal-case tracking-normal">
+                          {t.uncontacted > 0 && (
+                            <Link href="/admin/consultas?status=nuevo" className={sinResponderLink}><Badge tone="new">{fmtInt(t.uncontacted)} sin responder</Badge></Link>
+                          )}
+                          {data.pasos.vencidos > 0 && (
+                            <Link href="/admin/consultas?paso=vencido" className={pasoLink}><Badge tone="danger">{fmtInt(data.pasos.vencidos)} con paso vencido</Badge></Link>
+                          )}
+                          {data.pasos.paraHoy > 0 && (
+                            <Link href="/admin/consultas?paso=hoy" className={sinResponderLink}><Badge tone="warn">{fmtInt(data.pasos.paraHoy)} para hoy</Badge></Link>
+                          )}
+                        </span>
                       )}
                     </div>
                     {data.attention.length === 0 && <p className="m-0 px-4 sm:px-5 py-4 text-sm text-gray-600 border-b border-gray-100">No hay consultas para responder ni próximos pasos vencidos.</p>}
@@ -228,10 +268,24 @@ export default function TableroView({ initialData, initialError = null, rendered
                       {data.attention.map((l) => {
                         const wa = waLink(l.phone);
                         const meta = [l.projectName, l.unitName, sourceLabel(l.source)].filter(Boolean).join(' · ');
+                        // Sin responder: cuánto hace que llegó. Ya respondida: está por el próximo paso.
+                        const sinResp = l.status === 'nuevo';
+                        const vencido = l.nextStepAt !== null && l.nextStepAt < data.week.today;
+                        const estado = sinResp ? (
+                          <Badge tone={l.ageDays >= UNANSWERED_ALERT_DAYS ? 'danger' : 'new'} dot={l.ageDays >= UNANSWERED_ALERT_DAYS}>
+                            Sin responder · {l.ageDays === 0 ? 'hoy' : `${l.ageDays} ${l.ageDays === 1 ? 'día' : 'días'}`}
+                          </Badge>
+                        ) : (
+                          <Badge tone={vencido ? 'danger' : 'warn'} dot={vencido}>{vencido ? 'Paso vencido' : 'Paso para hoy'}</Badge>
+                        );
                         return (
-                          <li key={l.id} className="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-gray-100">
+                          <li key={l.id} className="flex items-start sm:items-center gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-gray-100">
                             <Avatar name={l.name} email={l.email} tone="amber" />
-                            <Link href={`/admin/consultas?consulta=${l.id}`} className="flex-1 min-w-0 sm:min-w-[220px] flex flex-col gap-px">
+                            {/* En el celular el texto toma la línea entera (la pastilla y los botones bajan): si no, con
+                                pastilla y botones cortos, entraban en la misma línea y el texto quedaba de una letra de ancho. */}
+                            <Link href={`/admin/consultas?consulta=${l.id}`} className="flex-1 min-w-[calc(100%-3.5rem)] sm:min-w-[220px] flex flex-col gap-px">
+                              {/* En el celular el estado va arriba del nombre: abajo solo entran los botones. */}
+                              <span className="sm:hidden mb-1">{estado}</span>
                               <span className="text-sm font-medium text-gray-900 break-words">
                                 {l.name || 'Sin nombre'}
                                 {(l.phone || l.email) && <span className="font-normal text-gray-500"> · {[l.phone, l.email].filter(Boolean).join(' · ')}</span>}
@@ -244,19 +298,21 @@ export default function TableroView({ initialData, initialError = null, rendered
                                 <span className="text-[13px] text-gray-800 break-words">
                                   {l.nextStep ?? 'Próximo paso'}
                                   {l.nextStepAt && (
-                                    <span className={l.nextStepAt < data.week.today ? 'font-medium text-red-700' : 'text-gray-600'}> · {l.nextStepAt < data.week.today ? 'venció el ' : 'para el '}{fmtStepDay(l.nextStepAt)}</span>
+                                    <span className={vencido ? 'font-medium text-red-700' : 'text-gray-600'}>
+                                      {' · '}{vencido ? `venció el ${fmtStepDay(l.nextStepAt)}` : l.nextStepAt === data.week.today ? 'para hoy' : `para el ${fmtStepDay(l.nextStepAt)}`}
+                                    </span>
                                   )}
                                 </span>
                               )}
                             </Link>
-                            <Badge tone={l.ageDays >= UNANSWERED_ALERT_DAYS ? 'danger' : 'neutral'} dot={l.ageDays >= UNANSWERED_ALERT_DAYS}>
-                              {l.ageDays === 0 ? 'Hoy' : `${l.ageDays} ${l.ageDays === 1 ? 'día' : 'días'}`}
-                            </Badge>
-                            <div className="flex items-center gap-1.5">
-                              {wa && <IconButton label="WhatsApp" href={wa}><IconWhatsApp /></IconButton>}
-                              {l.phone && <IconButton label="Llamar" href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}><IconPhone /></IconButton>}
-                              {l.email && <IconButton label="Escribir mail" href={`mailto:${l.email}`}><IconMail /></IconButton>}
-                              <Link href={`/admin/consultas?consulta=${l.id}`} className={openBtn}>Abrir</Link>
+                            <div className="w-full sm:w-auto pl-11 sm:pl-0 flex items-center gap-3">
+                              <span className="hidden sm:inline-flex">{estado}</span>
+                              <div className="flex items-center gap-1.5">
+                                {wa && <IconButton label="WhatsApp" href={wa}><IconWhatsApp /></IconButton>}
+                                {l.phone && <IconButton label="Llamar" href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}><IconPhone /></IconButton>}
+                                {l.email && <IconButton label="Escribir mail" href={`mailto:${l.email}`}><IconMail /></IconButton>}
+                                <Link href={`/admin/consultas?consulta=${l.id}`} className={openBtn}>Abrir</Link>
+                              </div>
                             </div>
                           </li>
                         );
@@ -307,7 +363,7 @@ export default function TableroView({ initialData, initialError = null, rendered
                   <Card padded={false}>
                     <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex flex-col gap-0.5">
                       <h2 className="m-0 text-[15px] font-semibold text-gray-900">De la consulta a la venta</h2>
-                      <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · dónde se pierden las consultas en el camino.</p>
+                      <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[shown]} · dónde se pierden las consultas en el camino.</p>
                     </div>
                     <div className="px-4 sm:px-5 py-4 flex flex-col gap-3.5">
                       {data.funnel.map((s, i) => {
@@ -323,14 +379,15 @@ export default function TableroView({ initialData, initialError = null, rendered
                         );
                       })}
                       {data.previo && (() => {
-                        const closedNow = data.funnel.find((f) => f.key === 'closed')?.count ?? 0;
+                        // Ventas: las que se cerraron dentro de cada período. Contar las consultas de cada período que hoy
+                        // están cerradas ponía en desventaja al actual (las anteriores tuvieron más tiempo para cerrarse).
                         const items = [
                           { label: 'consultas', ahora: t.leads, antes: data.previo.leads },
-                          { label: 'ventas cerradas', ahora: closedNow, antes: data.previo.closed },
+                          { label: 'ventas cerradas', ahora: data.cerradas, antes: data.previo.closed },
                         ];
                         return (
                           <p data-previo="" className="m-0 border-t border-gray-100 pt-3 text-[13px] text-gray-600">
-                            Contra {PREV_TEXT[range]}:{' '}
+                            Contra {PREV_TEXT[shown]}:{' '}
                             {items.map((it, i) => {
                               const c = cambioPct(it.ahora, it.antes);
                               return (
@@ -400,7 +457,7 @@ export default function TableroView({ initialData, initialError = null, rendered
                   <Card padded={false}>
                     <div className="px-4 sm:px-5 py-4 flex flex-col gap-0.5">
                       <h2 className="m-0 text-[15px] font-semibold text-gray-900">De dónde llegan las consultas</h2>
-                      <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · {fmtInt(t.leads)} {t.leads === 1 ? 'consulta' : 'consultas'}</p>
+                      <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[shown]} · {fmtInt(t.leads)} {t.leads === 1 ? 'consulta' : 'consultas'}</p>
                     </div>
                     <div className="px-4 sm:px-5 pb-5">
                       {data.origenes.length === 0
@@ -431,7 +488,7 @@ export default function TableroView({ initialData, initialError = null, rendered
                 <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3 flex-wrap">
                   <div className="flex flex-col gap-0.5 min-w-0">
                     <h2 className="m-0 text-[15px] font-semibold text-gray-900">Tiempo de respuesta</h2>
-                    <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · desde que llega hasta que alguien la pasa de Nuevo · sin responder: al día de hoy</p>
+                    <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[shown]} · cuánto tardan en sacar una consulta de Nuevo</p>
                   </div>
                   {data.respuesta.medianaMs !== null && (
                     <p className="m-0 text-[13px] text-gray-600">
@@ -449,19 +506,27 @@ export default function TableroView({ initialData, initialError = null, rendered
                       { key: 'respondidas', header: 'Respondidas', className: 'tabular-nums', cell: (f) => (f.userId ? fmtInt(f.respondidas) : '—') },
                       { key: 'mediana', header: 'Tiempo típico', className: 'tabular-nums', cell: (f) => (f.medianaMs !== null ? fmtDuracion(f.medianaMs) : '—') },
                       { key: 'dia', header: 'En el día', className: 'tabular-nums', cell: (f) => (f.respondidas ? `${Math.round((f.enElDia / f.respondidas) * 100)} %` : '—') },
-                      { key: 'sin', header: 'Sin responder', cell: (f) => sinResponder(f.sinResponder, respHref(f.userId)) },
+                      { key: 'sin', header: 'Sin responder hoy', cell: (f) => sinResponder(f.sinResponder, respHref(f.userId)) },
                     ]}
-                    card={(f) => (
-                      <div className="rounded-xl border border-gray-200 bg-white p-3.5 flex flex-col gap-2.5">
-                        <span className={`text-sm font-semibold ${f.userId ? 'text-gray-900' : 'text-gray-600'}`}>{f.name}</span>
-                        <dl className="m-0 grid grid-cols-2 items-center gap-x-3 gap-y-1.5 text-[13px]">
-                          {f.userId && <><dt className="text-gray-600">Respondidas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(f.respondidas)}</dd></>}
-                          {f.medianaMs !== null && <><dt className="text-gray-600">Tiempo típico</dt><dd className="m-0 text-right tabular-nums">{fmtDuracion(f.medianaMs)}</dd></>}
-                          {f.respondidas > 0 && <><dt className="text-gray-600">En el día</dt><dd className="m-0 text-right tabular-nums">{Math.round((f.enElDia / f.respondidas) * 100)} %</dd></>}
-                          <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right">{sinResponder(f.sinResponder, respHref(f.userId))}</dd>
-                        </dl>
-                      </div>
-                    )}
+                    // En el celular, una fila compacta por persona (antes, una tarjeta de 5 renglones).
+                    card={(f) => {
+                      const detalle = [
+                        f.userId ? `${fmtInt(f.respondidas)} ${f.respondidas === 1 ? 'respondida' : 'respondidas'}` : null,
+                        f.medianaMs !== null ? `típico ${fmtDuracion(f.medianaMs)}` : null,
+                        f.respondidas > 0 ? `${Math.round((f.enElDia / f.respondidas) * 100)} % en el día` : null,
+                      ].filter(Boolean).join(' · ');
+                      return (
+                        <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-3 flex items-center justify-between gap-3">
+                          <span className="min-w-0 flex flex-col gap-0.5">
+                            <span className={`text-sm font-semibold ${f.userId ? 'text-gray-900' : 'text-gray-600'}`}>{f.name}</span>
+                            <span className="text-[13px] text-gray-600">{detalle || (f.userId ? 'Ninguna respondida en el período' : 'Consultas sin responsable')}</span>
+                          </span>
+                          {f.sinResponder > 0 && (
+                            <Link href={respHref(f.userId)} className={`${sinResponderLink} shrink-0`}><Badge tone="new">{fmtInt(f.sinResponder)} sin responder</Badge></Link>
+                          )}
+                        </div>
+                      );
+                    }}
                   />
                 </div>
               </Card>
@@ -470,7 +535,7 @@ export default function TableroView({ initialData, initialError = null, rendered
             <Card padded={false}>
               <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex flex-col gap-0.5">
                 <h2 className="m-0 text-[15px] font-semibold text-gray-900">Proyectos</h2>
-                <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[range]} · sin responder, visitas próximas y vendidas: al día de hoy</p>
+                <p className="m-0 text-[13px] text-gray-600">{RANGE_TEXT[shown]} · visitantes y consultas del período; lo demás, al día de hoy</p>
               </div>
               <div className="sm:px-1">
                 <ResponsiveTable
@@ -492,7 +557,7 @@ export default function TableroView({ initialData, initialError = null, rendered
                     { key: 'visitors', header: 'Visitantes', className: 'tabular-nums', cell: visitorsCell },
                     { key: 'leads', header: 'Consultas', className: 'tabular-nums', cell: (p) => fmtInt(p.leads) },
                     { key: 'uncontacted', header: 'Sin responder', cell: (p) => sinResponder(p.uncontacted, projHref(p.id)) },
-                    { key: 'visits', header: 'Visitas', className: 'tabular-nums', cell: (p) => fmtInt(p.upcomingVisits) },
+                    { key: 'visits', header: 'Visitas próximas', className: 'tabular-nums', cell: (p) => fmtInt(p.upcomingVisits) },
                     {
                       key: 'sold', header: 'Vendidas', className: 'min-w-[140px]',
                       cell: (p) => p.unitsTotal
@@ -500,27 +565,33 @@ export default function TableroView({ initialData, initialError = null, rendered
                         : <span className="text-[13px] text-gray-500">Sin unidades</span>,
                     },
                   ]}
+                  // En el celular, compacta: nombre, los números en una línea y lo vendido (antes, 6 renglones).
                   card={(p) => (
-                    <div className="rounded-xl border border-gray-200 bg-white p-3.5 flex flex-col gap-2.5">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-3 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <button type="button" disabled={opening !== null} onClick={() => openProject(p.id, '/admin', `proyecto-${p.id}`)} className={linkBtn}>
                           {opening === `proyecto-${p.id}` ? 'Abriendo…' : p.name}
                         </button>
                         {!p.published && <Badge>Borrador</Badge>}
+                        {p.uncontacted > 0 && (
+                          <Link href={projHref(p.id)} className={`${sinResponderLink} ml-auto`}><Badge tone="new">{fmtInt(p.uncontacted)} sin responder</Badge></Link>
+                        )}
                       </div>
-                      <dl className="m-0 grid grid-cols-2 items-center gap-x-3 gap-y-1.5 text-[13px]">
-                        <dt className="text-gray-600">Visitantes</dt><dd className="m-0 text-right tabular-nums">{visitorsCell(p)}</dd>
-                        <dt className="text-gray-600">Consultas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.leads)}</dd>
-                        <dt className="text-gray-600">Sin responder</dt><dd className="m-0 text-right">{sinResponder(p.uncontacted, projHref(p.id))}</dd>
-                        <dt className="text-gray-600">Visitas</dt><dd className="m-0 text-right tabular-nums">{fmtInt(p.upcomingVisits)}</dd>
-                        <dt className="text-gray-600">Vendidas</dt><dd className="m-0 text-right tabular-nums">{p.unitsTotal ? `${fmtInt(p.unitsSold)} / ${fmtInt(p.unitsTotal)}` : 'Sin unidades'}</dd>
-                      </dl>
+                      <p className="m-0 text-[13px] text-gray-600">
+                        {failed.has(p.id) ? '—' : fmtInt(p.visitors)} visitantes · {fmtInt(p.leads)} {p.leads === 1 ? 'consulta' : 'consultas'} · {fmtInt(p.upcomingVisits)} {p.upcomingVisits === 1 ? 'visita próxima' : 'visitas próximas'}
+                      </p>
+                      {p.unitsTotal > 0 && (
+                        <span className="flex items-center gap-2 text-[13px] text-gray-700">
+                          <span className="w-20"><ProgressBar value={p.unitsSold} max={p.unitsTotal} /></span>
+                          <span className="tabular-nums">{fmtInt(p.unitsSold)} / {fmtInt(p.unitsTotal)} vendidas</span>
+                        </span>
+                      )}
                     </div>
                   )}
                 />
               </div>
             </Card>
-          </>
+          </div>
         )}
       </main>
       {data && (
