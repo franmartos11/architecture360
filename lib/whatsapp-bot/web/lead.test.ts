@@ -19,7 +19,7 @@ const calif = (p: Partial<CalificacionLead>): CalificacionLead => ({
 
 const datos: DatosAvisoWeb = {
   telefono: '+54 9 11 2233-4455', email: 'Ana@Mail.com', nombre: 'Ana', unidades: ['4B', '5A'],
-  resumen: 'Quiere visitar el sábado', conversacionId: 'c-web', visitorId: 'v1', ref: 'perez-prop',
+  resumen: 'Quiere visitar el sábado', conversacionId: 'c-web', visitorId: 'v1', ref: 'perez-prop', locale: 'es',
 };
 
 describe('buscarLeadWeb', () => {
@@ -65,7 +65,7 @@ describe('planearLeadWeb', () => {
       fila: {
         status: 'nuevo', source: 'chat_web', method: 'chat', phone: '5491122334455', name: 'Ana',
         email: 'Ana@Mail.com', unit_name: '4B, 5A', message: 'Quiere visitar el sábado',
-        wa_conversacion_id: 'c-web', visitor_id: 'v1', ref: 'perez-prop', calificacion: c,
+        wa_conversacion_id: 'c-web', visitor_id: 'v1', ref: 'perez-prop', locale: 'es', calificacion: c,
       },
     });
   });
@@ -141,5 +141,16 @@ describe('planearLeadWeb', () => {
     if (r.tipo !== 'insert') throw new Error('insert esperado');
     expect(r.fila.phone).toBeNull();
     expect(r.fila.email).toBe('Ana@Mail.com');
+  });
+
+  it('el lead nuevo guarda el idioma', () => {
+    const plan = planearLeadWeb(null, { ...datos, locale: 'en' }, ahora);
+    expect(plan.tipo === 'insert' && plan.fila.locale).toBe('en');
+  });
+
+  it('completar un lead existente no le cambia el idioma', () => {
+    const plan = planearLeadWeb(lead({ id: 'x' }), { ...datos, locale: 'en' }, ahora);
+    expect(plan.tipo).toBe('update');
+    expect(plan.tipo === 'update' && 'locale' in plan.cambios).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
 import type { CalificacionLead, Lead } from '@/types';
 import { mezclarCalificacion, textoCalificacion } from './calificacion';
 import { normalizarTelefono } from './reglas';
+import { marcaIdioma } from '@/lib/lead-locale';
+import type { Locale } from '@/lib/i18n/locales';
 
 export type DatosAviso = {
   telefono: string;
@@ -112,6 +114,8 @@ export function textoAviso(i: {
   resumen: string;
   urlChat: string;
   calificacion?: CalificacionLead;
+  /** Idioma del comprador: el aviso sigue en castellano pero marca si habla otro. */
+  idioma?: Locale;
 }): string {
   const web = i.canal === 'web';
   const contacto = web
@@ -121,6 +125,8 @@ export function textoAviso(i: {
     `🔥 Cliente interesado${web ? ' (chat del sitio)' : ''} – ${i.proyecto}`,
     `${i.nombre?.trim() || 'Sin nombre'} · ${contacto}`,
   ];
+  const marca = marcaIdioma(i.idioma ?? 'es');
+  if (marca) lineas.push(`🌐 ${marca}`);
   if (i.calificacion) lineas.push(textoCalificacion(i.calificacion));
   if (i.unidadesTexto.length) lineas.push(`Le interesa: ${i.unidadesTexto.join('; ')}`);
   lineas.push(i.resumen);

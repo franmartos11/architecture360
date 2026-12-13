@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Pill } from '@/components/project-landing/ui';
 import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
 import { readAttribution } from '@/lib/analytics/client-state';
-import { useT } from '@/lib/i18n/client';
+import { useLocale, useT } from '@/lib/i18n/client';
 
 // Tarjeta clara (--theme-surface) — vive encima de la foto oscurecida de
 // la sección Contacto, así que usa los colores de texto "sobre claro".
@@ -27,6 +27,7 @@ export default function HomeContactForm({ projectSlug, projectName, briefUrl }: 
 }) {
   const whatsappNumber = useProjectWhatsapp();
   const t = useT();
+  const { locale } = useLocale();
   const [sentName, setSentName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -83,6 +84,7 @@ export default function HomeContactForm({ projectSlug, projectName, briefUrl }: 
           source: 'home_contact_form',
           projectSlug,
           wantsUpdates,
+          locale,
           ...readAttribution(),
         }),
       });

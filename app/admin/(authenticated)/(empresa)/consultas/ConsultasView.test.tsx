@@ -38,7 +38,7 @@ import type { CompanyLead, ConsultasData } from '@/lib/company/consultas-data';
 const lead = (id: string, name: string, extra: Partial<CompanyLead> = {}): CompanyLead => ({
   id, projectId: 'p1', projectName: 'Torre I', name, email: null, phone: null, unitId: null, unitName: null, source: null,
   status: 'nuevo', createdAt: '2026-12-09T10:00:00Z', assignedTo: null, nextStep: null, nextStepAt: null, discardedAt: null,
-  message: null, channel: null, calificacion: null, conversationId: null, ...extra,
+  message: null, channel: null, calificacion: null, conversationId: null, locale: 'es', ...extra,
 });
 const data = (leads: CompanyLead[], nextCursor: string | null = null, all = leads.length): ConsultasData => ({
   leads,
@@ -66,6 +66,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('ConsultasView', () => {
+  it('marca EN a quien escribió en inglés', async () => {
+    render(<ConsultasView initialData={data([lead('l1', 'John', { locale: 'en' }), lead('l2', 'Ana', { locale: 'es' })])} initialTeam={TEAM} />);
+    const marcas = screen.getAllByTitle('Habla inglés');
+    expect(marcas.length).toBeGreaterThan(0);
+    expect(marcas.every((m) => m.textContent === 'EN')).toBe(true);
+    expect(screen.queryAllByText('EN')).toHaveLength(marcas.length);
+  });
+
   it('con initialData pinta la bandeja y el equipo sin pedir nada al montar', async () => {
     searchString = 'consulta=l1';
     render(<ConsultasView initialData={data([lead('l1', 'Ana Pérez')])} initialTeam={TEAM} />);

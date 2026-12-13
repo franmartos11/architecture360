@@ -12,6 +12,7 @@ vi.mock('@/lib/analytics/client-state', () => ({
 import ChatWidget from './ChatWidget';
 import { ProjectWhatsappProvider } from '@/lib/project-whatsapp-context';
 import { ProjectBasePathProvider } from '@/lib/project-base-path-context';
+import { LocaleProvider } from '@/lib/i18n/client';
 
 const T = '11111111-1111-4111-8111-111111111111';
 const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -59,7 +60,7 @@ describe('ChatWidget', () => {
     abrir();
     escribir('Hola');
     expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/torre-sol');
-    expect(cuerpo(0)).toEqual({ mensaje: 'Hola', visitorId: '22222222-2222-4222-8222-222222222222', ref: 'perez', ruta: '/' });
+    expect(cuerpo(0)).toEqual({ mensaje: 'Hola', visitorId: '22222222-2222-4222-8222-222222222222', ref: 'perez', ruta: '/', idioma: 'es' });
     expect(screen.getByText('escribiendo…')).toBeTruthy();
     soltar(new Response(JSON.stringify({ token: T, partes: ['¡Hola!', '¿Qué buscás?'], imagenes: ['https://x/f.jpg'] }), { status: 200 }));
     await screen.findByText('¿Qué buscás?');
@@ -175,6 +176,43 @@ describe('ChatWidget', () => {
     await screen.findByText('Listo');
     expect(cuerpo(1)).toMatchObject({ mensaje: 'Hola', token: T });
     expect(screen.getAllByText('Hola')).toHaveLength(1);
+  });
+
+  it('manda el idioma de la página', async () => {
+    fetchMock.mockReturnValueOnce(ok({ token: T, partes: ['Hi'], imagenes: [] }));
+    render(
+      <LocaleProvider locale="en" disponibles={['es', 'en']}>
+        <ChatWidget projectSlug="torre-sol" nombreBot={null} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Hi');
+    expect(cuerpo(0).idioma).toBe('en');
+  });
+
+  it('sin proveedor manda castellano', async () => {
+    fetchMock.mockReturnValueOnce(ok({ token: T, partes: ['Hola'], imagenes: [] }));
+    render(<ChatWidget projectSlug="torre-sol" nombreBot={null} />);
+    abrir();
+    escribir('Hola');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(cuerpo(0).idioma).toBe('es');
+  });
+
+  it('el aviso de demasiados mensajes sale del diccionario', async () => {
+    fetchMock.mockReturnValueOnce(Promise.resolve(new Response(JSON.stringify({ error: 'Mandaste muchos mensajes seguidos. Esperá unos minutos y seguimos.' }), { status: 429 })));
+    render(
+      <LocaleProvider locale="en" disponibles={['es', 'en']}>
+        <ChatWidget projectSlug="torre-sol" nombreBot={null} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText(/You sent too many messages/);
+    expect(screen.queryByText(/Mandaste muchos/)).toBeNull();
   });
 
   it('chat no disponible en el servidor (503): muestra su mensaje y no ofrece reintentar', async () => {

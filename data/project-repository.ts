@@ -19,6 +19,7 @@ import { resolverContacto } from '@/lib/contacto';
 import { parseLocales } from '@/lib/i18n/project-locales';
 import { after } from 'next/server';
 import { getLocale } from '@/lib/i18n/server';
+import type { Locale } from '@/lib/i18n/locales';
 import { localizarProyecto } from '@/lib/i18n/contenido/localizar';
 import type { TraduccionGuardada } from '@/types';
 import type {
@@ -317,6 +318,13 @@ export interface SiteProjectView {
   /** Solo en la vista previa: si quien mira puede publicar (administrador o
    *  más). Con el sitio publicado es siempre false — no hay nada que publicar. */
   canPublish: boolean;
+  /**
+   * Traducciones vigentes o no de los planes de pago (`plan:*`) en el idioma
+   * de la vista; vacío en castellano. Los planes viven en calculator_settings,
+   * fuera del Project: quien los lee los traduce con localizarPlanes (la ficha
+   * PDF). Salen de la misma lectura del proyecto, sin otra consulta.
+   */
+  traduccionesPlanes?: TraduccionGuardada[];
 }
 
 /**
@@ -329,13 +337,15 @@ export interface SiteProjectView {
  * cuando el público no encontró nada, así que a un visitante anónimo de un
  * proyecto publicado no le agrega ni una consulta.
  */
-export const getSiteProject = cache(async (slug: string): Promise<SiteProjectView | undefined> => {
+export const getSiteProject = cache(async (slug: string, idioma?: Locale): Promise<SiteProjectView | undefined> => {
   const vista = await getSiteProjectSinIdioma(slug);
   if (!vista) return undefined;
-  // El contenido de la desarrolladora en el idioma de la página. Lo que todavía
-  // no está traducido (o cambió) se ve en castellano y dispara, después de
-  // responder, una traducción del proyecto (con candado: corre una a la vez).
-  const locale = await getLocale();
+  // El contenido de la desarrolladora en el idioma de la página (o en el
+  // pedido: la ficha PDF no pasa por el proxy y no tiene el header). Lo que
+  // todavía no está traducido (o cambió) se ve en castellano y dispara,
+  // después de responder, una traducción del proyecto (con candado: corre
+  // una a la vez).
+  const locale = idioma ?? await getLocale();
   const { project, pendientes } = localizarProyecto(vista.project, locale);
   if (pendientes > 0 && locale !== 'es' && project.locales.includes(locale)) {
     const projectId = project.id;
@@ -346,7 +356,10 @@ export const getSiteProject = cache(async (slug: string): Promise<SiteProjectVie
       await traducirProyecto(projectId, { modo: 'auto' });
     });
   }
-  return { ...vista, project };
+  const traduccionesPlanes = locale === 'es'
+    ? []
+    : (vista.project.traducciones ?? []).filter(t => t.locale === locale && t.clave.startsWith('plan:'));
+  return { ...vista, project, traduccionesPlanes };
 });
 
 const getSiteProjectSinIdioma = cache(async (slug: string): Promise<SiteProjectView | undefined> => {

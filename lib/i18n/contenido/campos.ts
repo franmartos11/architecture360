@@ -23,6 +23,10 @@ export function huella(texto: string): string {
 }
 
 const TIENE_LETRA = /\p{L}/u;
+/** Un texto se traduce solo si tiene algo y alguna letra ("2027" o "12/2027" no). */
+export function esTraducible(t: string): boolean {
+  return !!t.trim() && TIENE_LETRA.test(t);
+}
 const lista = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
 const objeto = <T extends object>(x: unknown): T | undefined => (x && typeof x === 'object' ? (x as T) : undefined);
 
@@ -35,7 +39,7 @@ export function recorrerTraducibles(p: Project, visitar: Visitar): void {
   const campo = <O extends object>(obj: O | undefined, prop: keyof O, clave: string, seccion: Seccion, contexto: string) => {
     if (!obj) return;
     const texto = obj[prop];
-    if (typeof texto !== 'string' || !texto.trim() || !TIENE_LETRA.test(texto)) return;
+    if (typeof texto !== 'string' || !esTraducible(texto)) return;
     visitar({ clave, texto, seccion, contexto }, (nuevo) => { (obj as Record<keyof O, unknown>)[prop] = nuevo; });
   };
 
@@ -204,7 +208,7 @@ export function recorrerPlanes(planes: FinancingPlan[], visitar: Visitar): void 
     if (!o) continue;
     for (const [prop, nombre] of [['name', 'Nombre'], ['note', 'Nota']] as const) {
       const texto = o[prop];
-      if (typeof texto !== 'string' || !texto.trim() || !TIENE_LETRA.test(texto)) continue;
+      if (typeof texto !== 'string' || !esTraducible(texto)) continue;
       visitar(
         { clave: `plan:${o.id}:${prop}`, texto, seccion: 'otros', contexto: `Plan de pago · ${o.name} · ${nombre}` },
         (nuevo) => { o[prop] = nuevo; },

@@ -2,11 +2,14 @@ import type { Building, Project, Room, Unit } from '@/types';
 import type { ProjectTypeConfig } from '@/lib/project-types';
 import {
   formatPrice, getStatusLabel, getStatusColor, unitIsDwelling, unitCategory,
-  UNIT_CATEGORY_LABEL, cocheraLabel, unitConditionLabel, unitGalleryImages,
+  unitCategoryLabel, cocheraLabel, unitConditionLabel, unitGalleryImages, orientationLabel,
 } from '@/lib/units';
-import { boostsLabel, computePlan, showUnitCalculator, INDEX_LABEL, type FinancingPlan } from '@/lib/financing';
+import { boostsLabel, computePlan, showUnitCalculator, indexLabel, type FinancingPlan } from '@/lib/financing';
 import { progressHeadline } from '@/lib/construction-progress-view';
-import { pickUnitView } from '@/lib/floor-views';
+import { directionCode, pickUnitView } from '@/lib/floor-views';
+import { intlLocale, type Locale } from '@/lib/i18n/locales';
+import { crearT, type T } from '@/lib/i18n/t';
+import { etiquetaCatalogo, etiquetaPiso } from '@/lib/i18n/catalogo';
 import { normalizeRef } from '@/lib/analytics/ref';
 import { getPreset } from '@/lib/theme-presets';
 import { contrastRatio } from '@/lib/color-contrast';
@@ -16,7 +19,9 @@ import { toWinAnsi } from './winansi';
 
 // Qué muestra la ficha PDF de una unidad. Puro: decide contenido y textos;
 // el dibujo vive en FichaDocument y la carga de datos en la ruta. Nunca
-// muestra lo que el sitio oculta (precio, estado, planes).
+// muestra lo que el sitio oculta (precio, estado, planes). Sale en el idioma
+// pedido: los textos fijos del diccionario (ficha.*) y las etiquetas de lib/
+// en ese idioma; el contenido de la desarrolladora ya llega traducido.
 // Spec: docs/superpowers/specs/2026-11-24-ficha-pdf-unidad-design.md
 
 export interface FichaInput {
@@ -33,6 +38,8 @@ export interface FichaInput {
   ref: string | null;
   isDraft: boolean;
   now: Date;
+  /** Idioma de la ficha (el de la página desde la que se pidió). */
+  locale: Locale;
 }
 
 export interface FichaPlanRow {
@@ -66,6 +73,19 @@ export interface FichaTheme {
   radiusSm: number;
 }
 
+/** Títulos de sección y avisos fijos del PDF, en el idioma de la ficha. */
+export type FichaLabels = Record<
+  'datos' | 'comodidades' | 'ambientes' | 'otrasPlantas' | 'galeria' | 'planes' | 'amenities' | 'entorno'
+  | 'verMapa' | 'fichaProyecto' | 'consultaPrecio' | 'borrador' | 'legal'
+  /** Antecede al precio del plan ("Precio con el plan US$ 90.000"). */
+  | 'precioConPlan'
+  /** Pie: "Ficha generada el 24/11/2026". */
+  | 'generadaEl'
+  /** Título del documento (metadatos del PDF). */
+  | 'documento',
+  string
+>;
+
 export interface FichaContent {
   projectName: string;
   location: string;
@@ -93,6 +113,7 @@ export interface FichaContent {
   theme: FichaTheme;
   draft: boolean;
   generatedOn: string;
+  labels: FichaLabels;
   imageUrls: {
     hero: string | null;
     plan: string | null;
@@ -103,20 +124,19 @@ export interface FichaContent {
 
 const FALLBACK_ACCENT = '#1c1a17';
 
-const DATE_FMT = new Intl.DateTimeFormat('es-AR', {
-  timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric',
-});
+const DATE_FMT: Record<Locale, Intl.DateTimeFormat> = {
+  es: new Intl.DateTimeFormat(intlLocale('es'), { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric' }),
+  en: new Intl.DateTimeFormat(intlLocale('en'), { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric' }),
+};
 
-/** DD/MM/AAAA en hora de Argentina. */
-export function fichaDate(now: Date): string {
-  return DATE_FMT.format(now);
+/** En hora de Argentina: DD/MM/AAAA en castellano, MM/DD/YYYY en inglés. */
+export function fichaDate(now: Date, locale: Locale = 'es'): string {
+  return DATE_FMT[locale].format(now);
 }
 
 export function fichaFileName(projectName: string, unitName: string): string {
   return `ficha-${slugify(projectName)}-${slugify(unitName)}.pdf`;
 }
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Datos de la unidad, con las mismas etiquetas y condiciones que la tarjeta
@@ -124,60 +144,72 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * baños van siempre en viviendas (la ficha no tiene la lista de ambientes)
  * y se antepone piso/edificio.
  */
-export function unitSpecLines(unit: Unit, o: { unitIsLand: boolean; hasUnitStep: boolean; hasFloorStep: boolean; buildingName: string }): string[] {
+export function unitSpecLines(
+  unit: Unit,
+  o: { unitIsLand: boolean; hasUnitStep: boolean; hasFloorStep: boolean; buildingName: string; locale?: Locale },
+): string[] {
+  const locale = o.locale ?? 'es';
+  const t = crearT(locale);
   const land = o.unitIsLand;
   const dwelling = !land && unitIsDwelling(unit);
+  // En castellano la orientación va como está cargada ("NE", "O"); en inglés,
+  // el rumbo en palabras (la "O" de Oeste no se entiende en inglés).
+  const orientation = locale === 'es' ? unit.orientation : orientationLabel(unit.orientation, locale) || unit.orientation;
   const lines: (string | false | null | undefined)[] = [
-    o.hasFloorStep && `${unit.floor === 0 ? 'Planta baja' : `Piso ${unit.floor}`}${o.buildingName ? ` · ${o.buildingName}` : ''}`,
-    `${land ? 'Superficie' : 'Área total'} ${unit.totalArea} m²`,
-    !land && `Área interna ${unit.innerArea} m²`,
-    !land && unit.balconyArea > 0 && `Área balcones ${unit.balconyArea} m²`,
-    !land && unit.externalArea > 0 && `Área externa ${unit.externalArea} m²`,
-    !land && !!unit.lotSize && `Terreno ${unit.lotSize} m²`,
-    !land && !!unit.ceilingHeight && `Altura de techo ${unit.ceilingHeight} m`,
-    dwelling && `${unit.bedrooms} Dormitorio${unit.bedrooms !== 1 ? 's' : ''}`,
-    dwelling && `${unit.bathrooms} Baño${unit.bathrooms !== 1 ? 's' : ''}`,
-    dwelling && !o.hasUnitStep && !!unit.livingRooms && `${unit.livingRooms} Living${unit.livingRooms !== 1 ? 's' : ''}`,
-    dwelling && !o.hasUnitStep && !!unit.kitchens && `${unit.kitchens} Cocina${unit.kitchens !== 1 ? 's' : ''}`,
-    dwelling && !o.hasUnitStep && !!unit.otherRoomsCount &&
-      `${unit.otherRoomsCount} ambiente${unit.otherRoomsCount !== 1 ? 's' : ''} más${unit.otherRoomsDescription ? ` (${unit.otherRoomsDescription})` : ''}`,
-    !land && !!unit.floorsCount && unit.floorsCount > 1 && `${unit.floorsCount} Plantas`,
-    !land && !!unit.orientation && `Orientación ${unit.orientation}`,
-    dwelling && unit.hasServiceRoom && 'Cuarto de Servicio',
-    !land && !!unit.garageSpaces && cocheraLabel(unit),
-    !land && parkingSpotSummary(unit),
-    !land && !!unit.condition && unitConditionLabel(unit.condition),
-    !land && !!unit.hoaFee && `Expensas ${formatPrice(unit.hoaFee, unit.currency)}/mes`,
+    o.hasFloorStep && `${unit.floor === 0 ? t('ficha.spec.plantaBaja') : t('ficha.spec.piso', { n: unit.floor })}${o.buildingName ? ` · ${o.buildingName}` : ''}`,
+    t(land ? 'ficha.spec.superficie' : 'ficha.spec.areaTotal', { n: unit.totalArea }),
+    !land && t('ficha.spec.areaInterna', { n: unit.innerArea }),
+    !land && unit.balconyArea > 0 && t('ficha.spec.areaBalcones', { n: unit.balconyArea }),
+    !land && unit.externalArea > 0 && t('ficha.spec.areaExterna', { n: unit.externalArea }),
+    !land && !!unit.lotSize && t('ficha.spec.terreno', { n: unit.lotSize }),
+    !land && !!unit.ceilingHeight && t('ficha.spec.alturaTecho', { n: unit.ceilingHeight }),
+    dwelling && t('ficha.spec.dormitorios', { count: unit.bedrooms }),
+    dwelling && t('ficha.spec.banos', { count: unit.bathrooms }),
+    dwelling && !o.hasUnitStep && !!unit.livingRooms && t('ficha.spec.livings', { count: unit.livingRooms }),
+    dwelling && !o.hasUnitStep && !!unit.kitchens && t('ficha.spec.cocinas', { count: unit.kitchens }),
+    dwelling && !o.hasUnitStep && !!unit.otherRoomsCount && t('ficha.spec.otrosAmbientes', {
+      count: unit.otherRoomsCount,
+      detalle: unit.otherRoomsDescription ? ` (${unit.otherRoomsDescription})` : '',
+    }),
+    !land && !!unit.floorsCount && unit.floorsCount > 1 && t('ficha.spec.plantas', { n: unit.floorsCount }),
+    !land && !!orientation && t('ficha.spec.orientacion', { o: orientation }),
+    dwelling && unit.hasServiceRoom && t('ficha.spec.cuartoServicio'),
+    !land && !!unit.garageSpaces && cocheraLabel(unit, locale),
+    !land && parkingSpotSummary(unit, t, locale),
+    !land && !!unit.condition && unitConditionLabel(unit.condition, locale),
+    !land && !!unit.hoaFee && t('ficha.spec.expensas', { precio: formatPrice(unit.hoaFee, unit.currency, locale) }),
   ];
   return lines.filter((l): l is string => typeof l === 'string' && l.length > 0);
 }
 
-function parkingSpotSummary(unit: Unit): string | null {
+function parkingSpotSummary(unit: Unit, t: T, locale: Locale): string | null {
   const spots = unit.parkingSpots?.filter(s => s.label?.trim() || s.floorLabel?.trim()) ?? [];
   if (spots.length === 0) return null;
   const formatted = spots.map(s => {
     const label = s.label?.trim();
-    const floor = s.floorLabel?.trim();
+    const floor = s.floorLabel?.trim() && etiquetaPiso(s.floorLabel.trim(), locale);
     if (label && floor) return `${label} (${floor})`;
     return label || floor || '';
   }).filter(Boolean);
   if (formatted.length === 0) return null;
-  return `${formatted.length === 1 ? 'Cochera asignada' : 'Cocheras asignadas'}: ${formatted.join(', ')}`;
+  return t('ficha.spec.cocherasAsignadas', { count: formatted.length, lista: formatted.join(', ') });
 }
 
-function planRow(plan: FinancingPlan, price: number, currency: string): FichaPlanRow {
+function planRow(plan: FinancingPlan, price: number, currency: string, t: T, locale: Locale): FichaPlanRow {
   const r = computePlan(price, plan);
-  const fmt = (n: number) => formatPrice(Math.round(n), currency);
-  const lines = [`${plan.downPaymentPct >= 100 ? 'Pago contado' : 'Anticipo'} ${fmt(r.downPayment)}`];
-  if (plan.installments > 0) lines.push(`${plural(plan.installments, 'cuota', 'cuotas')} de ${fmt(r.installmentAmount)}`);
-  if (plan.boosts > 0) lines.push(`${boostsLabel(plan.boosts, plan.boostEveryMonths)} de ${fmt(r.boostAmount)}`);
-  if (r.possessionAmount > 0.5) lines.push(`Saldo a la posesión ${fmt(r.possessionAmount)}`);
+  const fmt = (n: number) => formatPrice(Math.round(n), currency, locale);
+  const lines = [t(plan.downPaymentPct >= 100 ? 'ficha.plan.contado' : 'ficha.plan.anticipo', { monto: fmt(r.downPayment) })];
+  if (plan.installments > 0) lines.push(t('ficha.plan.cuotas', { count: plan.installments, monto: fmt(r.installmentAmount) }));
+  if (plan.boosts > 0) {
+    lines.push(t('ficha.plan.refuerzos', { refuerzos: boostsLabel(plan.boosts, plan.boostEveryMonths, locale), monto: fmt(r.boostAmount) }));
+  }
+  if (r.possessionAmount > 0.5) lines.push(t('ficha.plan.saldoPosesion', { monto: fmt(r.possessionAmount) }));
   const adjusts = plan.index !== 'ninguno' && (plan.installments > 0 || plan.boosts > 0);
   return {
     name: plan.name,
     planPrice: plan.priceAdjustmentPct ? fmt(r.planPrice) : null,
     lines,
-    indexNote: adjusts ? `Cuotas ajustables por ${INDEX_LABEL[plan.index]}` : null,
+    indexNote: adjusts ? t('ficha.plan.ajuste', { indice: indexLabel(plan.index, locale) }) : null,
     note: plan.note?.trim() || null,
   };
 }
@@ -268,32 +300,32 @@ function excerpt(raw: string | undefined, max = 220): string | null {
   return `${cut || clean.slice(0, max)}…`;
 }
 
-function collectRooms(unit: Unit): FichaRoomRow[] {
+function collectRooms(unit: Unit, locale: Locale): FichaRoomRow[] {
   const toRow = (r: Room, prefix?: string): FichaRoomRow => ({
     name: prefix ? `${prefix} · ${r.name}` : r.name,
     area: typeof r.area === 'number' && r.area > 0 ? `${r.area} m²` : null,
-    features: r.features?.length ? r.features.join(', ') : null,
+    features: r.features?.length ? r.features.map(f => etiquetaCatalogo(f, locale)).join(', ') : null,
   });
   const base = (unit.rooms ?? []).filter(r => r.name?.trim()).map(r => toRow(r));
   const extra = (unit.levels ?? []).flatMap(l =>
-    (l.rooms ?? []).filter(r => r.name?.trim()).map(r => toRow(r, l.label?.trim()))
+    (l.rooms ?? []).filter(r => r.name?.trim()).map(r => toRow(r, l.label?.trim() && etiquetaPiso(l.label.trim(), locale)))
   );
   return [...base, ...extra];
 }
 
-function collectAcademic(project: Project): { label: string; value: string }[] {
+function collectAcademic(project: Project, t: T): { label: string; value: string }[] {
   if (project.saleMode !== 'showcase') return [];
   const rows: { label: string; value: string }[] = [];
-  if (project.academicInstitution?.trim()) rows.push({ label: 'Institución', value: project.academicInstitution.trim() });
-  if (project.academicCareer?.trim()) rows.push({ label: 'Carrera', value: project.academicCareer.trim() });
-  if (project.academicYear?.trim()) rows.push({ label: 'Año', value: project.academicYear.trim() });
-  if (project.academicTutor?.trim()) rows.push({ label: 'Docente / Tutor', value: project.academicTutor.trim() });
-  if (project.academicTeam?.trim()) rows.push({ label: 'Equipo', value: project.academicTeam.trim() });
+  if (project.academicInstitution?.trim()) rows.push({ label: t('ficha.academico.institucion'), value: project.academicInstitution.trim() });
+  if (project.academicCareer?.trim()) rows.push({ label: t('ficha.academico.carrera'), value: project.academicCareer.trim() });
+  if (project.academicYear?.trim()) rows.push({ label: t('ficha.academico.anio'), value: project.academicYear.trim() });
+  if (project.academicTutor?.trim()) rows.push({ label: t('ficha.academico.tutor'), value: project.academicTutor.trim() });
+  if (project.academicTeam?.trim()) rows.push({ label: t('ficha.academico.equipo'), value: project.academicTeam.trim() });
   if (project.collaborators?.length) {
     const credits = project.collaborators
       .map(c => c.contribution?.trim() ? `${c.displayName} (${c.contribution.trim()})` : c.displayName)
       .join(', ');
-    if (credits) rows.push({ label: 'Créditos', value: credits });
+    if (credits) rows.push({ label: t('ficha.academico.creditos'), value: credits });
   }
   return rows;
 }
@@ -303,6 +335,8 @@ function collectGallery(
   building: Building | undefined,
   hero: string | null,
   plan: string | null,
+  t: T,
+  locale: Locale,
 ): { url: string; caption: string | null }[] {
   const seen = new Set<string>([hero, plan].filter((u): u is string => !!u));
   const out: { url: string; caption: string | null }[] = [];
@@ -317,25 +351,26 @@ function collectGallery(
     const view = pickUnitView(building.floors, unit);
     const photo = view?.photos[view.initialIndex];
     if (photo) {
-      push(photo.url, `Vista desde ${view.floorLabel} (${photo.direction})`);
+      push(photo.url, t('ficha.vistaDesde', { piso: etiquetaPiso(view.floorLabel, locale), dir: directionCode(photo.direction, locale) }));
     }
   }
   for (const img of unitGalleryImages(unit)) {
     push(img, null);
   }
-  push(unit.floorPlan3dUrl, 'Planta 3D');
+  push(unit.floorPlan3dUrl, t('ficha.planta3d'));
   push(building?.coverImage, building?.name || null);
   return out;
 }
 
-function collectExtraPlans(unit: Unit, mainPlan: string | null): { url: string; label: string }[] {
+function collectExtraPlans(unit: Unit, mainPlan: string | null, t: T, locale: Locale): { url: string; label: string }[] {
   const seen = new Set<string>(mainPlan ? [mainPlan] : []);
   const out: { url: string; label: string }[] = [];
   for (const level of unit.levels ?? []) {
     const url = level.planImage || level.plan3dImage;
     if (!url || seen.has(url) || out.length >= 2) continue;
     seen.add(url);
-    out.push({ url, label: level.label?.trim() || 'Planta adicional' });
+    const label = level.label?.trim();
+    out.push({ url, label: label ? etiquetaPiso(label, locale) : t('ficha.plantaAdicional') });
   }
   return out;
 }
@@ -345,8 +380,9 @@ export function buildFichaContent(input: FichaInput): FichaContent {
 }
 
 function fichaContentRaw(input: FichaInput): FichaContent {
-  const { project, unit, building, typeConfig, plans, now } = input;
-  const today = fichaDate(now);
+  const { project, unit, building, typeConfig, plans, now, locale } = input;
+  const t = crearT(locale);
+  const today = fichaDate(now, locale);
   const currency = unit.currency || 'USD';
   const unitIsLand = typeConfig.unitIsLand;
   const buildingName = building?.name || input.buildingName;
@@ -355,13 +391,13 @@ function fichaContentRaw(input: FichaInput): FichaContent {
   const showsPlans = showsPrice && plans.length > 0 && showUnitCalculator({
     showCalculator: typeConfig.showCalculator, price: unit.price, unitIsLand, plansCount: plans.length,
   });
-  const planRows = showsPlans ? plans.map(p => planRow(p, unit.price!, currency)) : [];
+  const planRows = showsPlans ? plans.map(p => planRow(p, unit.price!, currency, t, locale)) : [];
 
   const hasTour = !!(unit.tourImageUrl || unit.tourData);
   const offersPrice = showsPrice || typeConfig.showLeads;
   const qrLead = hasTour
-    ? `Escaneá para ver la unidad en 3D${offersPrice ? ', el recorrido 360° y el precio actualizado' : ' y el recorrido 360°'}`
-    : `Escaneá para ver la unidad online${offersPrice ? ' y el precio actualizado' : ''}`;
+    ? t(offersPrice ? 'ficha.qr.3dRecorridoPrecio' : 'ficha.qr.3dRecorrido')
+    : t(offersPrice ? 'ficha.qr.onlinePrecio' : 'ficha.qr.online');
 
   const ref = normalizeRef(input.ref);
   const digits = project.whatsappNumber?.replace(/\D/g, '') ?? '';
@@ -378,7 +414,7 @@ function fichaContentRaw(input: FichaInput): FichaContent {
     .filter((n): n is string => !!n);
 
   const nearby = (project.pointsOfInterest ?? []).slice(0, 6).map(poi => {
-    const dist = poi.walkMinutes ? `${poi.walkMinutes} min a pie` : poi.distanceLabel?.trim();
+    const dist = poi.walkMinutes ? t('ficha.aPie', { n: poi.walkMinutes }) : poi.distanceLabel?.trim();
     return dist ? `${poi.name} (${dist})` : poi.name;
   });
 
@@ -390,21 +426,21 @@ function fichaContentRaw(input: FichaInput): FichaContent {
     projectName: project.name,
     location: project.location,
     unitName: unit.name,
-    status: typeConfig.showStatus ? { label: getStatusLabel(unit.status), color: getStatusColor(unit.status) } : null,
-    subtitle: unitIsLand ? null : unitIsDwelling(unit) ? unit.modelName || null : UNIT_CATEGORY_LABEL[unitCategory(unit)],
+    status: typeConfig.showStatus ? { label: getStatusLabel(unit.status, locale), color: getStatusColor(unit.status) } : null,
+    subtitle: unitIsLand ? null : unitIsDwelling(unit) ? unit.modelName || null : unitCategoryLabel(unitCategory(unit), locale),
     projectSummary,
-    progress: project.constructionProgress ? progressHeadline(project.constructionProgress, 'es') : null,
-    specs: unitSpecLines(unit, { unitIsLand, hasUnitStep: typeConfig.hasUnitStep, hasFloorStep: typeConfig.hasFloorStep, buildingName }),
-    features: (unit.features ?? []).map(f => f.trim()).filter(Boolean),
-    rooms: unitIsLand ? [] : collectRooms(unit),
+    progress: project.constructionProgress ? progressHeadline(project.constructionProgress, locale) : null,
+    specs: unitSpecLines(unit, { unitIsLand, hasUnitStep: typeConfig.hasUnitStep, hasFloorStep: typeConfig.hasFloorStep, buildingName, locale }),
+    features: (unit.features ?? []).map(f => f.trim()).filter(Boolean).map(f => etiquetaCatalogo(f, locale)),
+    rooms: unitIsLand ? [] : collectRooms(unit, locale),
     amenities,
     nearby,
     mapUrl,
-    academic: collectAcademic(project),
-    price: showsPrice ? { label: `Precio al ${today}`, amount: formatPrice(unit.price!, currency) } : null,
+    academic: collectAcademic(project, t),
+    price: showsPrice ? { label: t('ficha.precioAl', { fecha: today }), amount: formatPrice(unit.price!, currency, locale) } : null,
     askPrice: !showsPrice && typeConfig.showLeads,
     plans: planRows,
-    plansNote: planRows.length > 0 ? `Montos calculados al ${today}. Las cuotas se ajustan según el índice indicado.` : null,
+    plansNote: planRows.length > 0 ? t('ficha.plan.nota', { fecha: today }) : null,
     qrUrl: ref ? `${input.unitUrl}?ref=${encodeURIComponent(ref)}` : input.unitUrl,
     qrLead,
     whatsapp: digits ? { label: formatPhoneForDisplay(digits), href: `https://wa.me/${digits}` } : null,
@@ -412,11 +448,29 @@ function fichaContentRaw(input: FichaInput): FichaContent {
     theme: themeOf(project),
     draft: input.isDraft,
     generatedOn: today,
+    labels: {
+      datos: t('ficha.datos'),
+      comodidades: t('ficha.comodidades'),
+      ambientes: t('ficha.ambientes'),
+      otrasPlantas: t('ficha.otrasPlantas'),
+      galeria: t('ficha.galeria'),
+      planes: t('ficha.planes'),
+      amenities: t('ficha.amenities'),
+      entorno: t('ficha.entorno'),
+      verMapa: t('ficha.verMapa'),
+      fichaProyecto: t('ficha.fichaProyecto'),
+      consultaPrecio: t('ficha.consultaPrecio'),
+      borrador: t('ficha.borrador'),
+      legal: t('ficha.legal'),
+      precioConPlan: t('ficha.precioConPlan'),
+      generadaEl: t('ficha.generadaEl', { fecha: today }),
+      documento: t('ficha.documento', { unidad: unit.name, proyecto: project.name }),
+    },
     imageUrls: {
       hero,
       plan,
-      gallery: collectGallery(unit, building, hero, plan),
-      extraPlans: collectExtraPlans(unit, plan),
+      gallery: collectGallery(unit, building, hero, plan, t, locale),
+      extraPlans: collectExtraPlans(unit, plan, t, locale),
     },
   };
 }

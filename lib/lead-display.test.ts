@@ -23,6 +23,13 @@ describe('lead-display', () => {
 });
 
 describe('whatsappGreeting', () => {
+  it('el saludo de WhatsApp va en inglés al que habla inglés', () => {
+    expect(whatsappGreeting({ name: 'John Doe', unitName: 'A-3', projectName: 'Torre Sol', locale: 'en' })).toBe("Hi John! I'm writing about your inquiry on unit A-3 at Torre Sol.");
+    expect(whatsappGreeting({ name: null, unitName: null, projectName: 'Torre Sol', locale: 'en' })).toBe("Hi! I'm writing about your inquiry on Torre Sol.");
+    expect(whatsappGreeting({ name: ' ', unitName: null, projectName: '', locale: 'en' })).toBe("Hi! I'm writing about your inquiry.");
+    expect(whatsappGreeting({ name: 'Juan', unitName: 'A-3', projectName: 'Torre Sol', locale: 'es' })).toBe('¡Hola Juan! Te escribo por tu consulta sobre la unidad A-3 de Torre Sol.');
+  });
+
   it('saluda por el primer nombre y dice por qué consultó', () => {
     expect(whatsappGreeting({ name: 'Lucía Fernández', unitName: 'D2-A', projectName: 'Torre Norte' })).toBe('¡Hola Lucía! Te escribo por tu consulta sobre la unidad D2-A de Torre Norte.');
     expect(whatsappGreeting({ name: null, unitName: null, projectName: 'Torre Norte' })).toBe('¡Hola! Te escribo por tu consulta sobre Torre Norte.');

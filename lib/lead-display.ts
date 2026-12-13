@@ -1,6 +1,8 @@
 // Cómo se muestra una consulta en el panel (Consultas, Tablero de la empresa):
 // nombre y unidad en palabras. Puro: lo usan cliente y servidor.
 
+import type { Locale } from '@/lib/i18n/locales';
+
 /**
  * Unidad por la que consultó, o null si consultó por el proyecto. Los
  * formularios del sitio guardan "General" cuando no se eligió unidad: no es una unidad.
@@ -25,8 +27,14 @@ export function messagePreview(message: string | null | undefined): string | nul
  * Primer mensaje de WhatsApp para una consulta: "¡Hola Lucía! Te escribo por tu
  * consulta sobre la unidad D2-A de Torre Norte." Se puede cambiar antes de mandarlo.
  */
-export function whatsappGreeting(l: { name: string | null; unitName: string | null; projectName: string }): string {
+export function whatsappGreeting(l: { name: string | null; unitName: string | null; projectName: string; locale?: Locale }): string {
   const first = l.name?.trim().split(/\s+/)[0];
+  if (l.locale === 'en') {
+    const about = l.unitName
+      ? ` on unit ${l.unitName}${l.projectName ? ` at ${l.projectName}` : ''}`
+      : l.projectName ? ` on ${l.projectName}` : '';
+    return `Hi${first ? ` ${first}` : ''}! I'm writing about your inquiry${about}.`;
+  }
   const about = l.unitName
     ? ` sobre la unidad ${l.unitName}${l.projectName ? ` de ${l.projectName}` : ''}`
     : l.projectName ? ` sobre ${l.projectName}` : '';

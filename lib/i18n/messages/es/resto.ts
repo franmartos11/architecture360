@@ -239,6 +239,8 @@ export const resto = {
   'resto.chat.errorLimiteDia': 'Ahora no puedo responder. Dejanos tu consulta y te contactamos.',
   'resto.chat.errorLimiteCharla': 'Llegamos al límite de esta charla. Dejanos tu contacto y te escribimos.',
   'resto.chat.errorSinRespuesta': 'No pude responder eso ahora. Probá escribirlo de nuevo en un momento.',
+  'resto.chat.errorMuchos': 'Mandaste muchos mensajes seguidos. Esperá unos minutos y seguimos.',
+  'resto.chat.errorNoDisponible': 'El chat no está disponible en este momento.',
   'resto.chat.noSePudo': 'No se pudo enviar.',
   'resto.chat.abrir': 'Abrir chat',
   'resto.chat.asistenteIA': 'Asistente IA',

@@ -51,7 +51,7 @@ function conv(p: Partial<WaConversacion> = {}): WaConversacion {
 
 const datos = (p: Partial<DatosAvisoWeb> = {}): DatosAvisoWeb => ({
   telefono: '11 2233-4455', email: null, nombre: 'Ana', unidades: ['4B'], unidadesTexto: ['4B 2 amb'],
-  resumen: 'Quiere visitar', conversacionId: 'cw1', visitorId: 'v1', ref: null, ...p,
+  resumen: 'Quiere visitar', conversacionId: 'cw1', visitorId: 'v1', ref: null, locale: 'es', ...p,
 });
 
 describe('crearConversacionWeb', () => {

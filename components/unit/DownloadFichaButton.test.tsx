@@ -6,6 +6,7 @@ const track = vi.fn();
 vi.mock('@/components/analytics/SiteTracker', () => ({ useTrack: () => track }));
 
 import DownloadFichaButton from './DownloadFichaButton';
+import { LocaleProvider } from '@/lib/i18n/client';
 
 const U = '11111111-1111-4111-8111-111111111111';
 
@@ -33,6 +34,19 @@ describe('DownloadFichaButton', () => {
     const a = screen.getByRole('link', { name: /Descargar ficha/ });
     fireEvent.click(a);
     expect(a.getAttribute('href')).toBe(`/api/ficha/torre-sol/${U}?ref=inmo-sur`);
+  });
+
+  it('en la página en inglés pide la ficha en inglés (con el ref)', async () => {
+    localStorage.setItem('atrium_ref', JSON.stringify({ ref: 'inmo-sur', at: Date.now() }));
+    render(
+      <LocaleProvider locale="en" disponibles={['es', 'en']}>
+        <DownloadFichaButton projectSlug="torre-sol" unitDbId={U} unitName="N01-07" variant="desktop" />
+      </LocaleProvider>,
+    );
+    const a = screen.getByRole('link', { name: /Download fact sheet/ });
+    await waitFor(() => expect(a.getAttribute('href')).toBe(`/api/ficha/torre-sol/${U}?ref=inmo-sur&lang=en`));
+    fireEvent.click(a);
+    expect(a.getAttribute('href')).toBe(`/api/ficha/torre-sol/${U}?ref=inmo-sur&lang=en`);
   });
 
   it('registra la descarga con la unidad', () => {

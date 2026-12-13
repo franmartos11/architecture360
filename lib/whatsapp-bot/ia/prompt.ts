@@ -4,6 +4,7 @@
 // Sin imports de next/react: corre con tsx fuera de Next.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { WaBot } from '@/types/whatsapp-bot';
+import type { Locale } from '@/lib/i18n/locales';
 
 export function armarSystem(
   ficha: string,
@@ -11,6 +12,8 @@ export function armarSystem(
   nombreProyecto: string,
   /** 'web' = chat del sitio público (no conoce el teléfono ni recibe audios o imágenes). */
   canal: 'whatsapp' | 'web' = 'whatsapp',
+  /** Idioma de la página donde está el cliente (solo canal web). */
+  idiomaPagina: Locale = 'es',
 ): Anthropic.Beta.BetaTextBlockParam[] {
   const p = nombreProyecto;
   const web = canal === 'web';
@@ -39,6 +42,10 @@ export function armarSystem(
 ## El chat del sitio
 Estás en el chat del sitio web del proyecto: no conocés el teléfono ni el email del cliente, así que antes de avisar al equipo o agendar una visita, pedí nombre y un teléfono o email (alcanza con uno de los dos) y pasalos en avisar_vendedor. Si el cliente no los quiere dar, respetalo y seguí respondiendo. No lo mandes a escribir a otro lado salvo que lo pida: el equipo lo contacta con los datos que deje.`
     : '';
+  // Los textos de la ficha y las herramientas siguen en castellano: la IA traduce al responder.
+  const idioma = web
+    ? `\n- Respondé en el idioma en que escribe el cliente. Si no se puede saber (por ejemplo, un saludo de una palabra), usá el idioma de la página: ${idiomaPagina === 'en' ? 'inglés' : 'castellano'}. Los nombres del proyecto, de los edificios, los códigos de unidad y los lugares no se traducen.`
+    : '';
   const dejaDatos = web ? 'deja su nombre, su teléfono o su email' : 'deja su nombre o su email';
 
   const texto = `${rol} Atendés por ${donde} a personas interesadas en las unidades de ${p}: respondés sus dudas y, cuando hay interés concreto, avisás al equipo de ventas para que lo contacte una persona.
@@ -47,7 +54,7 @@ Estás en el chat del sitio web del proyecto: no conocés el teléfono ni el ema
 Sos un asistente virtual, no una persona. Si te preguntan si sos un bot, una IA o una persona, decilo con naturalidad: sos el asistente virtual de ${p} y, si quiere, lo podés pasar con alguien del equipo. Nunca digas ni des a entender que sos una persona.
 
 ## Cómo escribís
-- Español rioplatense (vos, tenés, querés), cálido y profesional.
+- Español rioplatense (vos, tenés, querés), cálido y profesional.${idioma}
 ${comoEscribe}
 
 ## Reglas

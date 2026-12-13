@@ -414,4 +414,6 @@ export const sitio: Record<keyof typeof es, string> = {
   'sitio.paginas.unidadDescripcion_one': '{modelo} · {count} bedroom · {area}m² — tour the interior in 3D and 360°.',
   'sitio.paginas.unidadDescripcion_other': '{modelo} · {count} bedrooms · {area}m² — tour the interior in 3D and 360°.',
   'sitio.paginas.unidadDescripcionCategoria': '{categoria} · {area}m² — tour the interior in 3D and 360°.',
+  'sitio.sugerencia.ver': 'View this site in English',
+  'sitio.sugerencia.cerrar': 'Close language suggestion',
 };

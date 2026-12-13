@@ -123,4 +123,14 @@ describe('telefonoDeContacto', () => {
     const t = textoAviso({ proyecto: 'Torre X', nombre: 'Ana', telefono: '5491155551234', email: 'ana@x.com', canal: 'web', unidadesTexto: [], resumen: 'R', urlChat: 'U' });
     expect(t).toBe('🔥 Cliente interesado (chat del sitio) – Torre X\nAna · 5491155551234 · ana@x.com\nR\nEscribile: wa.me/5491155551234\nVer chat: U');
   });
+
+  it('marca al comprador que habla inglés', () => {
+    const t = textoAviso({ proyecto: 'Torre X', nombre: 'Ana', telefono: null, email: 'ana@x.com', canal: 'web', unidadesTexto: [], resumen: 'R', urlChat: 'U', idioma: 'en' });
+    expect(t.split('\n')[2]).toBe('🌐 Habla inglés');
+  });
+
+  it('sin idioma o en castellano no agrega nada', () => {
+    const base = { proyecto: 'Torre X', nombre: 'Ana', telefono: '5491155551234', unidadesTexto: [], resumen: 'R', urlChat: 'U' };
+    expect(textoAviso({ ...base, idioma: 'es' })).toBe(textoAviso(base));
+  });
 });

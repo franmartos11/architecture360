@@ -31,6 +31,16 @@ describe('GET /api/leads/unsubscribe', () => {
     expect(q.eq).toHaveBeenCalledWith('id', ID);
   });
 
+  it('con lang=en responde en inglés', async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockSupabase({ results: [{ error: null }] }) as never);
+    const ok = await (await GET(new Request(`http://localhost/api/leads/unsubscribe?lead=${ID}&t=${unsubscribeToken(ID)}&lang=en`))).text();
+    expect(ok).toContain('<html lang="en">');
+    expect(ok).toContain("Done. We won't send you any more updates about this project.");
+    const bad = await GET(new Request(`http://localhost/api/leads/unsubscribe?lead=${ID}&t=${'a'.repeat(64)}&lang=en`));
+    expect(bad.status).toBe(400);
+    expect(await bad.text()).toContain('This unsubscribe link is not valid.');
+  });
+
   it('token inválido: 400 sin tocar la base', async () => {
     const admin = mockSupabase({ results: [] });
     vi.mocked(createAdminClient).mockReturnValue(admin as never);

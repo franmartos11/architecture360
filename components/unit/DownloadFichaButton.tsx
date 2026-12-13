@@ -4,12 +4,12 @@ import { useState, useSyncExternalStore } from 'react';
 import { useTrack } from '@/components/analytics/SiteTracker';
 import { currentRef, safeStorage } from '@/lib/analytics/client-state';
 import { fichaHref } from '@/lib/ficha/href';
-import { useT } from '@/lib/i18n/client';
+import { useLocale, useT } from '@/lib/i18n/client';
 
 // "Descargar ficha": PDF de la unidad armado en el servidor. El link suma el
 // ref de la inmobiliaria por la que llegó el visitante (se lee del navegador
 // después de montar), así el QR de la ficha impresa sigue siendo suyo.
-// El texto del botón sigue el idioma de la página; el PDF todavía no (Etapa 3).
+// El botón y el PDF siguen el idioma de la página (el link lleva lang=en).
 // Spec: docs/superpowers/specs/2026-11-24-ficha-pdf-unidad-design.md
 //
 // La descarga se hace con fetch y solo se guarda si llega un PDF. Antes era
@@ -49,6 +49,7 @@ export default function DownloadFichaButton({ projectSlug, unitDbId, unitName, v
 }) {
   const track = useTrack();
   const t = useT();
+  const { locale } = useLocale();
   // En el servidor no hay ref; en el navegador se lee de localStorage.
   const ref = useSyncExternalStore(noSubscribe, () => currentRef(safeStorage(), Date.now()), () => null);
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
@@ -87,12 +88,12 @@ export default function DownloadFichaButton({ projectSlug, unitDbId, unitName, v
   return (
     <>
       <a
-        href={fichaHref(projectSlug, unitDbId, ref)}
+        href={fichaHref(projectSlug, unitDbId, ref, locale)}
         download
         onClick={e => {
           // En la primera visita el ref se guarda después del primer render:
           // se vuelve a leer al tocar para que el QR no pierda la inmobiliaria.
-          const href = fichaHref(projectSlug, unitDbId, currentRef(safeStorage(), Date.now()));
+          const href = fichaHref(projectSlug, unitDbId, currentRef(safeStorage(), Date.now()), locale);
           e.currentTarget.href = href;
           // Cmd/Ctrl/Shift/clic del medio: lo que el visitante pidió (abrir
           // en otra pestaña, etc.), sin interceptar.

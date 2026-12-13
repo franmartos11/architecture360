@@ -252,6 +252,62 @@ describe('POST /api/leads', () => {
       expect(retry.name).toBe('Ana Pérez');
     });
 
+    describe('idioma', () => {
+      const conAdmin = () => {
+        vi.mocked(createClient).mockResolvedValue(
+          mockSupabase({ results: [{ data: { id: 'project-1', name: 'Torre', owner_id: 'owner-1' } }] }) as never,
+        );
+        const admin = {
+          ...mockSupabase({ results: [{ error: null }, { data: [] }] }), // insert del lead, miembros
+          auth: { admin: { getUserById: vi.fn().mockResolvedValue({ data: { user: { email: 'dueño@example.com' } } }) } },
+        };
+        vi.mocked(createAdminClient).mockReturnValue(admin as never);
+        return admin as unknown as ReturnType<typeof mockSupabase>;
+      };
+
+      it('guarda el idioma de la página', async () => {
+        const admin = conAdmin();
+        await POST(req({ ...VALID_BODY, locale: 'en' }));
+        expect(insertado(admin).locale).toBe('en');
+      });
+
+      it('un formulario viejo sin idioma guarda castellano', async () => {
+        const admin = conAdmin();
+        await POST(req(VALID_BODY));
+        expect(insertado(admin).locale).toBe('es');
+      });
+
+      it('un idioma desconocido no tira el lead: se guarda castellano', async () => {
+        const admin = conAdmin();
+        const res = await POST(req({ ...VALID_BODY, locale: 'pt' }));
+        expect(res.status).toBe(200);
+        expect(insertado(admin).locale).toBe('es');
+      });
+
+      it('el email al equipo dice que habla inglés', async () => {
+        conAdmin();
+        await POST(req({ ...VALID_BODY, locale: 'en' }));
+        await enviados();
+        expect(vi.mocked(sendEmail).mock.calls[0][0].html).toContain('Habla inglés');
+      });
+
+      it('el email al equipo de un lead en castellano no lleva la marca', async () => {
+        conAdmin();
+        await POST(req({ ...VALID_BODY, locale: 'es' }));
+        await enviados();
+        expect(vi.mocked(sendEmail).mock.calls[0][0].html).not.toContain('Habla inglés');
+      });
+
+      it('base sin leads.locale: el reintento también lo saca', async () => {
+        vi.mocked(createClient).mockResolvedValue(proyecto() as never);
+        const admin = mockSupabase({ results: [{ error: { code: '42703' } }, { error: null }] });
+        vi.mocked(createAdminClient).mockReturnValue(admin as never);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await POST(req({ ...VALID_BODY, locale: 'en' }));
+        expect(admin.from.mock.results[1].value.insert.mock.calls[0][0]).not.toHaveProperty('locale');
+      });
+    });
+
     it('visitorId que no es uuid: visitor_id null', async () => {
       vi.mocked(createClient).mockResolvedValue(proyecto() as never);
       const admin = mockSupabase({ results: [{ error: null }] });

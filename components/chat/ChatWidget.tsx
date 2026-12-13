@@ -8,7 +8,7 @@ import { readAttribution } from '@/lib/analytics/client-state';
 import { borrarTokenChat, guardarTokenChat, leerTokenChat } from '@/lib/chat/web-token';
 import { useProjectWhatsapp } from '@/lib/project-whatsapp-context';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
-import { useT } from '@/lib/i18n/client';
+import { useLocale, useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
 import { abrirChat, useAbrirChat, useHayBotonChatEnPagina } from '@/lib/chat/abrir-chat';
 
@@ -62,6 +62,7 @@ export default function ChatWidget({
 }) {
   const track = useTrack();
   const t = useT();
+  const { locale } = useLocale();
   const whatsapp = useProjectWhatsapp();
   const basePath = useProjectBasePath();
   const nextPathname = usePathname();
@@ -192,6 +193,7 @@ export default function ChatWidget({
           mensaje: limpio,
           visitorId,
           ruta,
+          idioma: locale,
           ...(ref ? { ref } : {}),
           ...(token.current ? { token: token.current } : {}),
         }),
@@ -200,10 +202,11 @@ export default function ChatWidget({
         | { token?: string | null; partes?: string[]; imagenes?: string[]; documentos?: string[]; error?: string; motivo?: string }
         | null;
       if (!res.ok || !data) {
-        // Muchos mensajes seguidos (429) o chat sin servicio (503): el mensaje
-        // del servidor lo explica y reintentar enseguida no sirve.
-        if ((res.status === 429 || res.status === 503) && data?.error) setAviso({ texto: data.error, salidas: res.status === 503 });
-        else {
+        // Muchos mensajes seguidos (429) o chat sin servicio (503): reintentar
+        // enseguida no sirve. El texto sale del diccionario, no del servidor.
+        if ((res.status === 429 || res.status === 503) && data?.error) {
+          setAviso({ texto: t(res.status === 429 ? 'resto.chat.errorMuchos' : 'resto.chat.errorNoDisponible'), salidas: res.status === 503 });
+        } else {
           olvidarSiNoExiste(res.status, data);
           fallo();
         }

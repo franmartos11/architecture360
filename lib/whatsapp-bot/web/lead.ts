@@ -3,6 +3,7 @@
 // visitante) ni la charla de WhatsApp que "Ver chat" abre hoy.
 // Sin imports de next/react. Spec: docs/superpowers/specs/2026-11-24-chat-web-design.md
 import type { CalificacionLead, Lead } from '@/types';
+import type { Locale } from '@/lib/i18n/locales';
 import { mezclarCalificacion } from '../calificacion';
 import { normalizarTelefono } from '../reglas';
 
@@ -19,6 +20,8 @@ export type DatosAvisoWeb = {
   calificacion?: CalificacionLead;
   visitorId: string | null;
   ref: string | null;
+  /** Idioma del sitio donde escribió el comprador (el lead nuevo lo guarda; uno existente conserva el suyo). */
+  locale: Locale;
 };
 
 const vacio = (v: string | null | undefined) => !v || !v.trim();
@@ -79,6 +82,7 @@ export function planearLeadWeb(
         wa_conversacion_id: d.conversacionId,
         visitor_id: d.visitorId,
         ref: d.ref,
+        locale: d.locale,
         ...(d.calificacion ? { calificacion: d.calificacion } : {}),
       },
     };

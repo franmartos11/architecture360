@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useLocale } from '@/lib/i18n/client';
 import { hrefOtroIdioma, sinIdioma } from '@/lib/i18n/path';
 import type { Locale } from '@/lib/i18n/locales';
+import { recordarIdioma } from '@/components/i18n/SugerenciaIdioma';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 
 // "ES / EN" del sitio público: la misma página en el otro idioma. Solo si el
@@ -31,6 +32,7 @@ export default function LanguageSwitcher({ className = '' }: { className?: strin
             // La query (?ref=, filtros) se suma al hacer clic: en el render no se conoce sin Suspense.
             onClick={(e) => {
               e.currentTarget.href = hrefOtroIdioma(pathname, window.location.search, base, l);
+              recordarIdioma(l);
             }}
             className={`min-h-[32px] inline-flex items-center px-1 uppercase ${l === locale ? 'underline underline-offset-4' : 'opacity-70 hover:opacity-100'}`}
           >

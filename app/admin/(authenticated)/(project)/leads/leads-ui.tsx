@@ -3,6 +3,8 @@
 import type { ReactNode } from 'react';
 import type { TemperaturaLead } from '@/types';
 import { TEMPERATURA_LABEL } from '@/lib/whatsapp-bot/calificacion';
+import { marcaIdioma } from '@/lib/lead-locale';
+import { whatsappGreeting, withWhatsappText } from '@/lib/lead-display';
 
 /** Piezas visuales compartidas por las pestañas de Leads (rediseño "Leads · rediseño"). */
 
@@ -21,6 +23,20 @@ export function PillInteres({ t, size = 'sm' }: { t: TemperaturaLead; size?: 'xs
 /** Etiqueta gris chica (origen, etapa, unidad). */
 export function Etiqueta({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <span className={`inline-flex items-center gap-1 text-xs text-gray-700 bg-[#F1EFEA] px-2 py-0.5 rounded-md whitespace-nowrap ${className}`}>{children}</span>;
+}
+
+/** Marca "EN" del comprador que habla inglés; nada para los demás. */
+export function MarcaIdioma({ locale }: { locale?: 'es' | 'en' }) {
+  const titulo = marcaIdioma(locale === 'en' ? 'en' : 'es');
+  if (!titulo) return null;
+  return <Etiqueta><span title={titulo}>EN</span></Etiqueta>;
+}
+
+/** Link de wa.me con el saludo en el idioma del lead. */
+export function linkWhatsappLead(lead: { name: string | null; unit_name: string | null; phone: string | null; locale?: 'es' | 'en' }): string | null {
+  if (!lead.phone) return null;
+  const base = `https://wa.me/${lead.phone.replace(/[^0-9]/g, '')}`;
+  return withWhatsappText(base, whatsappGreeting({ name: lead.name, unitName: lead.unit_name, projectName: '', locale: lead.locale }));
 }
 
 /** Punto verde de "activo / el bot responde". */

@@ -11,6 +11,7 @@ import { leadRecipientIds } from '@/lib/lead-recipients';
 import { companyLeadRecipientIds, type CompanyRole } from '@/lib/company-roles';
 import { unitOfProject, isUuid } from '@/lib/analytics/project-unit';
 import { normalizeRef } from '@/lib/analytics/ref';
+import { leadLocale, marcaIdioma } from '@/lib/lead-locale';
 import type { MemberRole } from '@/lib/project-roles';
 
 import { DEFAULT_PROJECT_SLUG as PROJECT_SLUG } from '@/lib/constants';
@@ -36,6 +37,9 @@ const leadSchema = z.object({
   // Canal atribuido (?ref= / utm_source) y visitante anónimo del tracker.
   ref: z.string().max(60).nullable().optional(),
   visitorId: z.string().max(40).nullable().optional(),
+  // Idioma de la página. Texto libre a propósito: un valor raro o un cliente
+  // viejo sin el campo no puede tirar el lead (leadLocale cae en castellano).
+  locale: z.string().max(10).optional(),
   projectSlug: z.string().max(100).optional(),
   // Opt-in explícito a las novedades de obra por correo. Sin esto en true no se
   // le manda nada, nunca (ver /api/admin/project/progress-notify).
@@ -91,6 +95,7 @@ export async function POST(request: Request) {
   const unitId = await unitOfProject(body.unitId, project?.id);
   const ref = normalizeRef(body.ref) || null;
   const visitorId = isUuid(body.visitorId) ? body.visitorId : null;
+  const locale = leadLocale(body.locale);
   const message = sanitizeMultiline(body.message, 2000) || null;
 
   // El insert va con service-role y NO con el cliente anon: la tabla ya no
@@ -111,11 +116,11 @@ export async function POST(request: Request) {
     ip_address: ip,
     wants_updates: body.wantsUpdates === true,
   };
-  let { error } = await createAdminClient().from('leads').insert({ ...row, ref, visitor_id: visitorId });
+  let { error } = await createAdminClient().from('leads').insert({ ...row, ref, visitor_id: visitorId, locale });
   // 42703 = columna inexistente: el código llegó antes que el SQL de la
-  // analítica (leads.ref / leads.visitor_id). Un lead real nunca se pierde por eso.
+  // analítica (leads.ref / leads.visitor_id) o del idioma (leads.locale). Un lead real nunca se pierde por eso.
   if ((error as { code?: string } | null)?.code === '42703') {
-    console.error('[leads] faltan las columnas de analítica en leads: correr el bloque 2026-11-24 de schema.sql', error);
+    console.error('[leads] faltan las columnas de analítica en leads: correr los bloques 2026-11-24 y 2026-12-13 (leads.locale) de schema.sql', error);
     ({ error } = await createAdminClient().from('leads').insert(row));
   }
 
@@ -127,6 +132,7 @@ export async function POST(request: Request) {
   // Los emails salen después de responder (after): el lead ya está guardado y
   // quien completó el formulario no tiene por qué esperar a Resend, un correo
   // por destinatario. La función sigue viva hasta que terminan.
+  const marca = marcaIdioma(locale);
   const owner = project?.owner_id || project?.company_id ? project : null;
   if (owner) after(async () => {
     const project = owner;
@@ -179,6 +185,7 @@ export async function POST(request: Request) {
               to: recipient.email,
               subject: `Nuevo lead en ${project.name}`,
               html: `<p><strong>${escapeHtml(name)}</strong> dejó sus datos en <strong>${escapeHtml(project.name)}</strong>.</p>
+            ${marca ? `<p><strong>${marca}</strong></p>` : ''}
             <p>Email: ${escapeHtml(body.email)}<br>Teléfono: ${escapeHtml(sanitizeText(body.phone, 40))}</p>
             ${message ? `<p>Mensaje: ${escapeHtml(message)}</p>` : ''}
             <p>Entrá a tu panel de administración → Leads para ver el detalle.</p>`,

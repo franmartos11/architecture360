@@ -98,6 +98,22 @@ describe('loadConsultas', () => {
   });
 });
 
+describe('idioma de la consulta', () => {
+  beforeEach(() => {
+    vi.mocked(companyProjects).mockReset().mockResolvedValue([P1]);
+    vi.mocked(createAdminClient).mockReset();
+  });
+
+  it('locale en la fila → en; ausente o null → es', async () => {
+    setup([{ data: { ...row(ID), locale: 'en' } }]);
+    expect((await loadConsulta(company, ID)).locale).toBe('en');
+    setup([{ data: row(ID) }]);
+    expect((await loadConsulta(company, ID)).locale).toBe('es');
+    setup([{ data: { ...row(ID), locale: null } }]);
+    expect((await loadConsulta(company, ID)).locale).toBe('es');
+  });
+});
+
 describe('loadConsulta', () => {
   beforeEach(() => {
     vi.mocked(companyProjects).mockReset().mockResolvedValue([P1]);

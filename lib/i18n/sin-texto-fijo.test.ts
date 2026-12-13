@@ -45,6 +45,7 @@ const ZONAS: Record<string, string[]> = {
     'components/Calculator.tsx',
     'components/chat',
     'components/i18n',
+    'lib/ficha/FichaDocument.tsx',
   ],
 };
 

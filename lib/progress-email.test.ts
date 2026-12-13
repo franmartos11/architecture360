@@ -35,4 +35,26 @@ describe('buildProgressEmail', () => {
     const { html } = buildProgressEmail({ ...base, update: { id: 'u', date: '2026-10-01', title: 'T', images: ['javascript:alert(1)'] } });
     expect(html).not.toContain('javascript:');
   });
+
+  it('en inglés, texto fijo y fecha en inglés', () => {
+    const { subject, html } = buildProgressEmail({ ...base, locale: 'en', update: { id: 'u', date: '2026-10-01', title: 'T', images: [] } });
+    expect(subject).toBe('Construction update · Torre <Mar>');
+    expect(html).toContain('Construction progress');
+    expect(html).toContain('Estimated delivery');
+    expect(html).toContain('See the full update');
+    expect(html).toContain("You're receiving this email because you asked for updates on this project.");
+    expect(html).toContain('>Unsubscribe</a>');
+    expect(html).toContain('Oct 2026');
+    expect(html).not.toContain('Avance');
+  });
+
+  it('en castellano igual que hoy', () => {
+    const { subject, html } = buildProgressEmail({ ...base, update: { id: 'u', date: '2026-10-01', title: 'T', images: [] } });
+    expect(subject).toBe('Novedades de la obra · Torre <Mar>');
+    expect(html).toContain('Avance de la obra');
+    expect(html).toContain('Entrega estimada');
+    expect(html).toContain('Ver el avance completo');
+    expect(html).toContain('Recibís este correo porque pediste novedades de esta obra.');
+    expect(html).toContain('Dejar de recibirlas</a>.');
+  });
 });

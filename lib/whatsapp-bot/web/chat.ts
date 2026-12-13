@@ -5,8 +5,10 @@
 // Spec: docs/superpowers/specs/2026-11-24-chat-web-design.md
 import type Anthropic from '@anthropic-ai/sdk';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Locale } from '@/lib/i18n/locales';
 import type { WaBot, WaConversacion, WaMensaje } from '@/types/whatsapp-bot';
 import { cargarDatosProyecto } from '../datos';
+import { fichaHref } from '../../ficha/href';
 import { armarFicha, resumenInventario, unidadesParaAviso, type DatosProyecto } from '../ficha';
 import { HERRAMIENTAS_WEB, type DepsHerramientas } from '../ia/herramientas';
 import { aMensajesClaude } from '../ia/historial';
@@ -137,6 +139,8 @@ export async function turnoChatWeb(i: {
   ruta?: string | null;
   /** URL pública del proyecto (projectCanonical). */
   sitio: string;
+  /** Idioma de la página del comprador; `sitio` ya viene con él. */
+  locale: Locale;
   urlAdmin: string;
   ahora: Date;
   /** Tope de turnos del día para este proyecto (las pruebas tienen uno más bajo). */
@@ -209,7 +213,7 @@ async function responderEnCharla(
     { ...datos, resumenUnidades: resumenInventario(datos.unidades), sitio: i.sitio, visitas: configVisitas },
     bot,
   );
-  const system = armarSystem(ficha, bot, datos.proyecto.name, 'web');
+  const system = armarSystem(ficha, bot, datos.proyecto.name, 'web', i.locale);
   const activas = configVisitas?.activo ? await visitasActivas(sb, i.projectId, ahora) : [];
   const mensajes = aMensajesClaude(paraIa(historia));
   const ctx = contextoPaginaWeb(i.ruta, datos);
@@ -280,8 +284,7 @@ async function responderEnCharla(
       fichaUnidadPdf: (u) => {
         if (!u.id || !datos.proyecto.slug) return null;
         try {
-          const origin = new URL(i.sitio).origin;
-          return `${origin}/api/ficha/${datos.proyecto.slug}/${u.id}${i.ref ? `?ref=${encodeURIComponent(i.ref)}` : ''}`;
+          return `${new URL(i.sitio).origin}${fichaHref(datos.proyecto.slug, u.id, i.ref || null, i.locale)}`;
         } catch {
           return null;
         }
@@ -304,6 +307,7 @@ async function responderEnCharla(
             ...(d.calificacion ? { calificacion: d.calificacion } : {}),
             visitorId: i.visitorId,
             ref: i.ref,
+            locale: i.locale,
           },
           bot,
           datos.proyecto,

@@ -161,6 +161,28 @@ describe('POST /api/chat/[slug]', () => {
     expect((await (await GET(get(`?token=${TOKEN}`), ctx)).json()).motivo).toBe('charla_inexistente');
   });
 
+  it('pasa el idioma al turno y lo agrega al sitio', async () => {
+    conChat({ id: 'p1', slug: 'torre-sol', published: true, locales: ['es', 'en'] });
+    await POST(post({ mensaje: 'Hi', idioma: 'en' }), ctx);
+    expect(vi.mocked(turnoChatWeb).mock.calls[0][0]).toMatchObject({ locale: 'en', sitio: 'https://atrium.app/proyecto/torre-sol/en' });
+  });
+
+  it('proyecto sin inglés: idioma en cae a castellano', async () => {
+    conChat({ id: 'p1', slug: 'torre-sol', published: true, locales: ['es'] });
+    await POST(post({ mensaje: 'Hi', idioma: 'en' }), ctx);
+    expect(vi.mocked(turnoChatWeb).mock.calls[0][0]).toMatchObject({ locale: 'es', sitio: 'https://atrium.app/proyecto/torre-sol' });
+  });
+
+  it('sin idioma, castellano', async () => {
+    conChat();
+    await POST(post({ mensaje: 'Hola' }), ctx);
+    expect(vi.mocked(turnoChatWeb).mock.calls[0][0]).toMatchObject({ locale: 'es', sitio: 'https://atrium.app/proyecto/torre-sol' });
+    conChat();
+    const res = await POST(post({ mensaje: 'Hola', idioma: 'pt' }), ctx);
+    expect(res.status).toBe(200);
+    expect(vi.mocked(turnoChatWeb).mock.calls[1][0]).toMatchObject({ locale: 'es' });
+  });
+
   it('ref vacío queda null', async () => {
     conChat();
     await POST(post({ mensaje: 'Hola', ref: '***' }), ctx);

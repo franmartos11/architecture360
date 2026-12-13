@@ -55,4 +55,9 @@ describe('unsubscribe-token', () => {
     expect(url.searchParams.get('lead')).toBe(ID);
     expect(verifyUnsubscribeToken(ID, url.searchParams.get('t')!)).toBe(true);
   });
+
+  it('en inglés agrega lang=en; en castellano no', () => {
+    expect(new URL(unsubscribeUrl('https://x.com', ID, 'en')).searchParams.get('lang')).toBe('en');
+    expect(new URL(unsubscribeUrl('https://x.com', ID)).searchParams.has('lang')).toBe(false);
+  });
 });

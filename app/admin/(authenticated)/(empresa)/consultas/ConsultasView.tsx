@@ -14,6 +14,7 @@ import { ChevronDown, ChevronRight, ChevronUp, MoreHorizontal, SlidersHorizontal
 import Popover, { MenuItem } from '@/components/ui/Popover';
 import { LEAD_STAGES, SIN_RESPONDER, UNANSWERED_ALERT_DAYS, consultaStageLabel, consultaStageTab, leadAgeDays, waLink, weekBounds, type LeadStage } from '@/lib/company-dashboard';
 import { sourceLabel, sourceOrigin } from '@/lib/lead-sources';
+import { marcaIdioma } from '@/lib/lead-locale';
 import { leadDisplayName, messagePreview, whatsappGreeting, withWhatsappText } from '@/lib/lead-display';
 import LeadConversation from '@/components/admin/LeadConversation';
 import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
@@ -653,6 +654,7 @@ export default function ConsultasView({ initialData, initialTeam, initialLead = 
                             <span className="flex items-center gap-1.5 mt-1 flex-wrap">
                               {late ? <Badge tone="danger">{SIN_RESPONDER}</Badge> : <Badge tone={stageTone(l.status)}>{consultaStageLabel(l.status)}</Badge>}
                               {src && <Badge>{src}</Badge>}
+                              {l.locale === 'en' && <span title={marcaIdioma('en') ?? undefined}><Badge>EN</Badge></span>}
                               {!!l.repetidas && <span title="Esta persona hizo más de una consulta (mismo teléfono o mail)"><Badge tone="warn">{l.repetidas + 1} consultas</Badge></span>}
                               <span className={`inline-flex items-center gap-1 text-xs ${who ? 'text-gray-700' : 'text-gray-500'}`}>
                                 <UserRound size={12} aria-hidden="true" />{who ?? 'Sin asignar'}
@@ -868,6 +870,7 @@ function Detail({ lead, now, discarded, members, projects, saving, opening, anyO
             <div className="flex-1 min-w-0 flex flex-col gap-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="m-0 text-lg font-semibold text-gray-900 break-words">{leadDisplayName(lead)}</h2>
+                {lead.locale === 'en' && <span title={marcaIdioma('en') ?? undefined}><Badge>EN</Badge></span>}
                 {/* La etapa se ve en los botones de abajo; acá solo lo que pide atención. */}
                 {discarded && <Badge>Descartada</Badge>}
                 {lead.status === 'nuevo' && !discarded && age >= UNANSWERED_ALERT_DAYS && <Badge tone="danger" dot>{age} días sin responder</Badge>}

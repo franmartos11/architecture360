@@ -9,11 +9,13 @@ import { leadChannelLabel } from '@/lib/analytics/channels';
 import { leadUnitName } from '@/lib/lead-display';
 import { buscarRelacionadas, contarRepetidas } from '@/lib/lead-duplicados';
 import { afterCursor, leadCursorOf, parseLeadCursor } from '@/lib/lead-cursor';
+import { leadLocale } from '@/lib/lead-locale';
+import type { Locale } from '@/lib/i18n/locales';
 import type { CalificacionLead } from '@/types';
 
 /** Consultas por página de la bandeja. */
 export const PAGE_SIZE = 50;
-const COLUMNS = 'id, project_id, name, email, phone, unit_id, unit_name, source, status, created_at, assigned_to, next_step, next_step_at, discarded_at, message, ref, calificacion, wa_conversacion_id';
+const COLUMNS = 'id, project_id, name, email, phone, unit_id, unit_name, source, status, created_at, assigned_to, next_step, next_step_at, discarded_at, message, ref, calificacion, wa_conversacion_id, locale';
 export const isUuid = (v: string) => z.uuid().safeParse(v).success;
 
 export interface CompanyLead {
@@ -41,6 +43,8 @@ export interface CompanyLead {
   calificacion: CalificacionLead | null;
   /** Charla del bot (WhatsApp o chat del sitio) de la que salió; null si llegó por otro lado. */
   conversationId: string | null;
+  /** Idioma del comprador; 'en' se marca en la bandeja y el saludo de WhatsApp va en inglés. */
+  locale: Locale;
   /** Cuántas otras consultas hizo la misma persona (mismo teléfono o mail) en la empresa. */
   repetidas?: number;
 }
@@ -101,6 +105,7 @@ const toLead = (l: Record<string, unknown>, nameOf: Map<string, string>, channel
   channel: leadChannelLabel(str(l.ref), channels.get(l.project_id as string) ?? []),
   calificacion: calificacionOf(l.calificacion),
   conversationId: str(l.wa_conversacion_id),
+  locale: leadLocale(l.locale),
 });
 
 // Inmobiliarias y campañas de los proyectos de estas filas, solo si alguna llegó con ?ref=.

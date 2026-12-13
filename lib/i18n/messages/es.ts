@@ -7,8 +7,9 @@ import { sitio } from './es/sitio';
 import { plano } from './es/plano';
 import { unidad } from './es/unidad';
 import { resto } from './es/resto';
+import { ficha } from './es/ficha';
 
-export const es = { ...comun, ...sitio, ...plano, ...unidad, ...resto } as const;
+export const es = { ...comun, ...sitio, ...plano, ...unidad, ...resto, ...ficha } as const;
 
 export type ClaveCruda = keyof typeof es;
 export type Diccionario = Record<ClaveCruda, string>;

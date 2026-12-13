@@ -252,6 +252,7 @@ export async function registrarAvisoWeb(
         resumen: datos.resumen,
         urlChat: `${urlAdmin.replace(/\/+$/, '')}/admin/leads?c=${conv.id}`,
         calificacion: datos.calificacion,
+        idioma: datos.locale,
       }),
       adjunto_url: null,
       origen: 'aviso',

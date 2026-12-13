@@ -4923,3 +4923,8 @@ $$;
 
 revoke all on function start_trial_from_whatsapp(text, text, text, uuid) from public, anon, authenticated;
 grant execute on function start_trial_from_whatsapp(text, text, text, uuid) to service_role;
+
+-- ═══ Idioma del lead (2026-12-13) ═════════════════════════════════════
+-- Spec: docs/superpowers/specs/2026-11-25-multi-idioma-design.md (etapa 3)
+-- Idioma del comprador que dejó el contacto. Las filas viejas quedan en 'es'.
+alter table leads add column if not exists locale text not null default 'es' check (locale in ('es', 'en'));

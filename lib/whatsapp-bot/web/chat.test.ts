@@ -46,7 +46,7 @@ const msg = (autor: 'cliente' | 'bot', cuerpo: string, tipo: 'texto' | 'imagen' 
 function base(over: Partial<Parameters<typeof turnoChatWeb>[0]> = {}) {
   return {
     sb, bot, projectId: 'proj1', token: null, mensaje: 'Hola', visitorId: 'v1', ref: 'perez',
-    sitio: 'https://atrium.app/proyecto/torre-sol', urlAdmin: 'https://atrium.app', ahora: AHORA, turnosPorDia: LIMITES_CHAT_WEB.turnosPorDia,
+    sitio: 'https://atrium.app/proyecto/torre-sol', locale: 'es' as const, urlAdmin: 'https://atrium.app', ahora: AHORA, turnosPorDia: LIMITES_CHAT_WEB.turnosPorDia,
     cargarDatos: async () => datos,
     responder: vi.fn(async (): Promise<ResultadoTurno> => ({ texto: 'Hola, ¿qué buscás?', uso: { modelo: 'claude-opus-5-5', llamadas: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } })),
     ...over,
@@ -296,6 +296,36 @@ describe('contexto de página', () => {
     }));
     expect(r?.documentos).toEqual(['https://atrium.app/api/ficha/torre-sol/u1?ref=perez']);
     expect(r?.imagenes).toEqual([]);
+  });
+
+  it('en inglés los links a unidades y a la ficha van en inglés', async () => {
+    let links: { unidad?: string | null; ficha?: string | null } = {};
+    const i = base({
+      sitio: 'https://x.test/en',
+      locale: 'en',
+      responder: vi.fn(async ({ deps }: { deps: { linkUnidad?: (u: UnidadBot) => string | null; fichaUnidadPdf?: (u: UnidadBot) => string | null } }) => {
+        links = { unidad: deps.linkUnidad!(unidad), ficha: deps.fichaUnidadPdf!(unidad) };
+        return { texto: 'Ok.' };
+      }) as never,
+    });
+    await turnoChatWeb(i);
+    expect(links.unidad).toBe('https://x.test/en/edificio/e1/unidad/u1');
+    expect(links.ficha).toContain('lang=en');
+    expect(links.ficha).toContain('ref=perez');
+    const x = vi.mocked(i.responder).mock.calls[0][0] as { system: { text: string }[] };
+    expect(x.system[0].text).toContain('inglés');
+  });
+
+  it('el aviso lleva el idioma del comprador', async () => {
+    const i = base({
+      locale: 'en',
+      responder: vi.fn(async ({ deps }: { deps: { avisar(d: unknown): Promise<string> } }) => {
+        await deps.avisar({ telefono: '1122334455', unidades: [], resumen: 'x' });
+        return { texto: 'Listo.' };
+      }) as never,
+    });
+    await turnoChatWeb(i);
+    expect(repoWeb.registrarAvisoWeb.mock.calls[0][2]).toMatchObject({ locale: 'en' });
   });
 
   it('en el comparador (?compare=...) pasa ambas unidades al contexto del bot', async () => {

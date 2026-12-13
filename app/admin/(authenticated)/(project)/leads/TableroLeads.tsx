@@ -30,7 +30,7 @@ import { textoTurno } from '@/lib/whatsapp-bot/visitas';
 import { filasCalificacion } from '@/lib/whatsapp-bot/calificacion';
 import { leadChannelLabel, NO_CHANNEL, type Channel } from '@/lib/analytics/channels';
 import { Card, btnSecondary } from '@/components/admin/panel-ui';
-import { Avatar, ChipFiltro, Cifra, Contador, Etiqueta, PillInteres, hace } from './leads-ui';
+import { Avatar, ChipFiltro, Cifra, Contador, Etiqueta, MarcaIdioma, PillInteres, hace, linkWhatsappLead } from './leads-ui';
 import { SOURCE_LABELS } from '@/lib/lead-sources';
 import { LEAD_STAGE_LABEL_ONE, type LeadStage } from '@/lib/company-dashboard';
 
@@ -156,10 +156,11 @@ function LeadCardBody({ lead }: { lead: Lead }) {
         <span className="text-xs text-gray-500 shrink-0 whitespace-nowrap">{hace(lead.created_at)}</span>
       </span>
       <span className="text-sm text-gray-700 truncate">{lead.unit_name ? `${unit?.code ?? lead.unit_name}${typology ? ` · ${typology}` : ''}` : 'Consulta general'}</span>
-      {(origen || canal || lead.calificacion || repite) && (
+      {(origen || canal || lead.calificacion || repite || lead.locale === 'en') && (
         <span className="flex gap-1.5 flex-wrap">
           {lead.calificacion && <PillInteres t={lead.calificacion.temperatura} />}
           <MarcaRepite lead={lead} />
+          <MarcaIdioma locale={lead.locale} />
           {canal && <Etiqueta>{canal}</Etiqueta>}
           {origen && <Etiqueta>{origen}</Etiqueta>}
         </span>
@@ -263,6 +264,7 @@ function TarjetaMovil({ lead, onAbrir, onVerChat, onContactado }: { lead: Lead; 
         <span className="flex flex-col items-end gap-1 shrink-0">
           {lead.calificacion && <PillInteres t={lead.calificacion.temperatura} />}
           <MarcaRepite lead={lead} />
+          <MarcaIdioma locale={lead.locale} />
         </span>
       </button>
       {proxima && (
@@ -469,9 +471,9 @@ export default function TableroLeads() {
   const handleWhatsApp = (lead: Lead) => {
     // Si vino del bot, se sigue la charla en Conversaciones; si no, wa.me.
     if (lead.wa_conversacion_id) return handleVerChat(lead.wa_conversacion_id);
-    if (!lead.phone) return;
-    const text = encodeURIComponent(`Hola ${lead.name ?? ''}, te escribo por tu consulta sobre el proyecto...`);
-    window.open(`https://wa.me/${lead.phone.replace(/[^0-9]/g, '')}?text=${text}`, '_blank');
+    const href = linkWhatsappLead(lead);
+    if (!href) return;
+    window.open(href, '_blank');
   };
 
   // Mueve el lead de columna en lo cargado y corrige los números.

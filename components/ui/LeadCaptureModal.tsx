@@ -116,6 +116,7 @@ export default function LeadCaptureModal({
           source: 'form_modal',
           projectSlug,
           wantsUpdates,
+          locale,
           ...readAttribution(),
         })
       });

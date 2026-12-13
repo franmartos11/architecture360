@@ -413,4 +413,6 @@ export const sitio = {
   'sitio.paginas.unidadDescripcion_one': '{modelo} · {count} dormitorio · {area}m² — recorré el interior en 3D y 360°.',
   'sitio.paginas.unidadDescripcion_other': '{modelo} · {count} dormitorios · {area}m² — recorré el interior en 3D y 360°.',
   'sitio.paginas.unidadDescripcionCategoria': '{categoria} · {area}m² — recorré el interior en 3D y 360°.',
+  'sitio.sugerencia.ver': 'Ver este sitio en inglés',
+  'sitio.sugerencia.cerrar': 'Cerrar sugerencia de idioma',
 } as const;

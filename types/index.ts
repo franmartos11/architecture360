@@ -742,6 +742,8 @@ export interface Lead {
   source: string | null;
   /** Canal atribuido (?ref= / utm_source) — se cruza por texto con project_channels.slug. */
   ref?: string | null;
+  /** Idioma del comprador que dejó el contacto; filas viejas no lo traen. */
+  locale?: Locale;
   /** Visitante del sitio (analítica) que dejó el contacto. */
   visitor_id?: string | null;
   status: string;

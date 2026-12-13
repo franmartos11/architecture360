@@ -7,6 +7,12 @@ import { parseConstructionProgress, stampConstructionProgress } from '@/lib/cons
 import { isPublishedUpdate } from '@/lib/construction-progress';
 import { sendEmail } from '@/lib/email';
 import { buildProgressEmail } from '@/lib/progress-email';
+import { novedadEnIngles } from '@/lib/progress-email-locale';
+import { leerFilas } from '@/lib/i18n/contenido/repo';
+import { conIdioma } from '@/lib/i18n/path';
+import { parseLocales } from '@/lib/i18n/project-locales';
+import { leadLocale } from '@/lib/lead-locale';
+import type { Locale } from '@/lib/i18n/locales';
 import { unsubscribeUrl } from '@/lib/unsubscribe-token';
 import { getProjectDisplayUrl } from '@/lib/project-url';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
@@ -17,6 +23,12 @@ import type { ConstructionProgress, ConstructionUpdate } from '@/types';
 // Un envío masivo no debería poder pasar de acá: Resend limita por segundo y
 // un panel con miles de interesados necesita otro mecanismo (cola), no un
 // request HTTP. 20 en paralelo mantiene el tiempo de la respuesta acotado.
+// La traducción de una novedad nueva puede tardar (llama a la IA).
+export const maxDuration = 120;
+
+// Tiempo máximo para preparar la versión en inglés; pasado eso va en castellano.
+export const PRESUPUESTO_INGLES_MS = 25_000;
+
 const MAX_RECIPIENTS = 500;
 const BATCH_SIZE = 20;
 const RATE_LIMIT = { windowSeconds: 60 * 60, max: 5 };
@@ -25,7 +37,7 @@ const bodySchema = z.object({ updateId: z.string().min(1).max(64) });
 
 interface Loaded {
   projectId: string;
-  project: { name: string; slug: string; updated_at: string | null };
+  project: { name: string; slug: string; updated_at: string | null; locales: Locale[] };
   progress: ConstructionProgress;
   update: ConstructionUpdate;
 }
@@ -39,7 +51,7 @@ async function loadUpdate(
 ): Promise<{ loaded: Loaded } | { error: NextResponse }> {
   const { data: row, error } = await access.supabase
     .from('projects')
-    .select('name, slug, construction_progress, updated_at')
+    .select('name, slug, locales, construction_progress, updated_at')
     .eq('id', projectId)
     .maybeSingle();
   if (error) return { error: serverError(error) };
@@ -50,15 +62,17 @@ async function loadUpdate(
   if (!progress || !update || !isPublishedUpdate(update)) {
     return { error: NextResponse.json({ error: 'Esa entrada no existe o todavía no está publicada (con foto o clip).' }, { status: 400 }) };
   }
-  return { loaded: { projectId, project: { name: row.name, slug: row.slug, updated_at: row.updated_at ?? null }, progress, update } };
+  return { loaded: { projectId, project: { name: row.name, slug: row.slug, updated_at: row.updated_at ?? null, locales: parseLocales(row.locales) }, progress, update } };
 }
 
 // Interesados que pidieron novedades de ESTE proyecto, no se dieron de baja y
 // tienen correo. Una persona que dejó varios contactos recibe un solo correo.
-async function findRecipients(projectId: string): Promise<{ id: string; email: string }[] | { error: unknown }> {
+type Recipient = { id: string; email: string; locale: Locale };
+
+async function findRecipients(projectId: string): Promise<Recipient[] | { error: unknown }> {
   const { data, error } = await createAdminClient()
     .from('leads')
-    .select('id, email')
+    .select('id, email, locale')
     .eq('project_id', projectId)
     .eq('wants_updates', true)
     .not('email', 'is', null)
@@ -67,14 +81,14 @@ async function findRecipients(projectId: string): Promise<{ id: string; email: s
     .limit(MAX_RECIPIENTS);
   if (error) return { error };
   const seen = new Set<string>();
-  const out: { id: string; email: string }[] = [];
-  for (const r of (data ?? []) as { id: string; email: string | null }[]) {
+  const out: Recipient[] = [];
+  for (const r of (data ?? []) as { id: string; email: string | null; locale?: string | null }[]) {
     const email = r.email?.trim();
     if (!email) continue;
     const key = email.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: r.id, email });
+    out.push({ id: r.id, email, locale: leadLocale(r.locale) });
   }
   return out;
 }
@@ -125,6 +139,36 @@ export async function POST(request: Request) {
   // cuando alguien pida novedades.
   if (recipients.length === 0) return NextResponse.json({ sent: 0, skipped: 0 });
 
+  // Idioma de cada email. Decisión: a un lead en inglés se le manda la novedad
+  // traducida solo si el proyecto sigue teniendo inglés y TODA la que necesita
+  // está vigente. Si falta, se corre UNA vez traducirProyecto (modo panel) y se
+  // vuelve a leer. Si sigue faltando (o dio ocupado/error/se pasó del
+  // presupuesto) a esos leads les va el email entero en castellano: nunca
+  // mezclado. Se prepara ANTES de marcar la entrada: si algo se cuelga no queda
+  // "enviada" sin haber salido nada.
+  let enIngles: ReturnType<typeof novedadEnIngles> = null;
+  if (project.locales.includes('en') && recipients.some(r => r.locale === 'en')) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const preparar = async () => {
+        const admin = createAdminClient();
+        let r = novedadEnIngles(progress, update, await leerFilas(admin, projectId, 'en'));
+        if (!r) {
+          const { traducirProyecto } = await import('@/lib/i18n/contenido/ejecutar');
+          const resumen = await traducirProyecto(projectId, { modo: 'panel' });
+          if (resumen.estado === 'ok') r = novedadEnIngles(progress, update, await leerFilas(admin, projectId, 'en'));
+        }
+        return r;
+      };
+      const tiempo = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), PRESUPUESTO_INGLES_MS); });
+      enIngles = await Promise.race([preparar(), tiempo]);
+    } catch (e) {
+      console.error('[progress-notify] no se pudo preparar la versión en inglés; va en castellano', e);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   // Se marca ANTES de mandar, no después: con dos clics seguidos (o dos
   // pestañas) el segundo veía la entrada sin marcar y todos los interesados
   // recibían el correo doble. El update va condicionado al updated_at que
@@ -161,12 +205,16 @@ export async function POST(request: Request) {
     const batch = recipients.slice(i, i + BATCH_SIZE);
     const outcomes = await Promise.allSettled(
       batch.map(r => {
+        // El link y la baja van en el idioma del email (no el del lead) para no mezclar.
+        const en = r.locale === 'en' && enIngles ? enIngles : null;
+        const locale: Locale = en ? 'en' : 'es';
         const { subject, html } = buildProgressEmail({
           projectName: project.name,
-          update,
-          progress,
-          projectUrl,
-          unsubscribeUrl: unsubscribeUrl(origin, r.id),
+          update: en ? en.update : update,
+          progress: en ? en.progress : progress,
+          projectUrl: conIdioma(projectUrl, locale),
+          unsubscribeUrl: unsubscribeUrl(origin, r.id, locale),
+          locale,
         });
         return sendEmail({ to: r.email, subject, html });
       })

@@ -59,6 +59,17 @@ describe('armarSystem', () => {
     expect(t.trimEnd().endsWith('F')).toBe(true);
   });
 
+  it('en la web responde en el idioma del cliente, por defecto el de la página', () => {
+    const bot = { nombre_bot: null, criterio_aviso: null };
+    const en = armarSystem('F', bot, 'P', 'web', 'en')[0].text;
+    expect(en).toContain('inglés');
+    expect(en).toContain('en el idioma en que escribe el cliente');
+    expect(armarSystem('F', bot, 'P', 'web')[0].text).toContain('castellano');
+    // WhatsApp no cambia, sea cual sea el idioma que se le pase.
+    expect(armarSystem('F', bot, 'P', 'whatsapp', 'en')).toEqual(armarSystem('F', bot, 'P'));
+    expect(armarSystem('F', bot, 'P')[0].text).not.toContain('idioma en que escribe');
+  });
+
   it('canal web es determinístico', () => {
     const bot = { nombre_bot: 'Sofía', criterio_aviso: 'c' };
     expect(armarSystem('F', bot, 'P', 'web')).toEqual(armarSystem('F', bot, 'P', 'web'));

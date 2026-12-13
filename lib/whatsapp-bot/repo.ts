@@ -14,6 +14,8 @@ import type {
   WaVisita,
 } from '@/types/whatsapp-bot';
 import { escapeHtml } from '@/lib/sanitize';
+import { marcaIdioma } from '@/lib/lead-locale';
+import type { Locale } from '@/lib/i18n/locales';
 import { leadRecipientIds } from '@/lib/lead-recipients';
 import { companyLeadRecipientIds, type CompanyRole } from '@/lib/company-roles';
 import { LEAD_COLUMNS, phoneTail } from '@/lib/lead-columns';
@@ -965,12 +967,14 @@ export async function emailNuevoLead(
   sb: SupabaseClient,
   projectId: string,
   proyecto: string,
-  d: { nombre?: string | null; email?: string | null; resumen: string },
+  d: { nombre?: string | null; email?: string | null; resumen: string; locale?: Locale },
   telefono: string,
   canal: 'whatsapp' | 'web' = 'whatsapp',
 ): Promise<void> {
+  const marca = marcaIdioma(d.locale ?? 'es');
   const html = `<p><strong>${escapeHtml(d.nombre?.trim() || 'Sin nombre')}</strong> dejó sus datos ${canal === 'web' ? 'en el chat del sitio de' : 'por WhatsApp en'} <strong>${escapeHtml(proyecto)}</strong>.</p>
             <p>Email: ${escapeHtml(d.email || '—')}<br>Teléfono: ${escapeHtml(telefono)}</p>
+            ${marca ? `<p><strong>${marca}</strong></p>` : ''}
             <p>Mensaje: ${escapeHtml(d.resumen)}</p>
             <p>Entrá a tu panel de administración → Leads para ver el detalle.</p>`;
   await emailAlEquipo(sb, projectId, `Nuevo lead en ${proyecto}`, html, 'nuevo lead');

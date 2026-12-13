@@ -8,6 +8,11 @@ vi.mock('@/lib/project-canonical', () => ({ projectCanonical: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn(async () => ({})) }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitOrRespond: vi.fn() }));
 vi.mock('@/lib/request-ip', () => ({ clientIp: vi.fn(() => '1.2.3.4') }));
+// El contenido real, espiado para ver qué textos van a la ficha.
+vi.mock('@/lib/ficha/content', async (original) => {
+  const m = await original<typeof import('@/lib/ficha/content')>();
+  return { ...m, buildFichaContent: vi.fn(m.buildFichaContent) };
+});
 
 import { getSiteProject } from '@/data/project-repository';
 import { loadPdfImage } from '@/lib/ficha/images';
@@ -17,6 +22,8 @@ import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { NextResponse } from 'next/server';
 import { newPlan } from '@/lib/financing';
 import type { Project, Unit } from '@/types';
+import { buildFichaContent } from '@/lib/ficha/content';
+import { huella } from '@/lib/i18n/contenido/campos';
 import { GET } from './route';
 
 const UNIT_ID = '11111111-1111-4111-8111-111111111111';
@@ -29,7 +36,7 @@ const unit: Unit = {
 };
 
 const project = {
-  id: 'p1', slug: 'torre-sol', name: 'Torre Sol', description: '', location: 'Córdoba', masterplanImage: '',
+  id: 'p1', slug: 'torre-sol', name: 'Torre Sol', description: '', location: 'Córdoba', masterplanImage: '', locales: ['es'],
   projectType: 'edificio', saleMode: 'venta', processGallery: [], beforeAfter: [], collaborators: [], aerialSlides: [],
   buildings: [{ id: 'b1', name: 'Torre A', floors: [], totalFloors: 10 }],
   units: [unit], amenities: [], pointsOfInterest: [], bimModels: [],
@@ -144,6 +151,74 @@ describe('GET /api/ficha/[slug]/[unitId]', () => {
     const res = await call(UNIT_ID);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
+  });
+
+  it('pide el proyecto en castellano (la ruta no recibe el idioma de la página)', async () => {
+    await call(UNIT_ID);
+    expect(getSiteProject).toHaveBeenCalledWith('torre-sol', 'es');
+    expect(getSiteProject).not.toHaveBeenCalledWith('torre-sol', 'en');
+  });
+
+  it('lang=en en un proyecto sin inglés da la ficha en castellano', async () => {
+    const version = async (qs: string) => (await call(UNIT_ID, qs)).headers.get('location')!.match(/v=([0-9a-f]+)/)![1];
+    const es = await version('');
+    vi.mocked(getSiteProject).mockClear();
+    vi.mocked(projectCanonical).mockClear();
+    expect(await version('?lang=en')).toBe(es);
+    expect(getSiteProject).not.toHaveBeenCalledWith('torre-sol', 'en');
+    expect(projectCanonical).toHaveBeenCalledWith('torre-sol', '/edificio/b1/unidad/N01-07');
+  });
+
+  it('lang=en en un proyecto con inglés pide el proyecto en inglés y el QR va a /en', async () => {
+    const bilingue = { ...project, locales: ['es', 'en'] } as Project;
+    vi.mocked(getSiteProject).mockResolvedValue({ project: bilingue, isDraftPreview: false, canPublish: false });
+    const es = (await call(UNIT_ID)).headers.get('location')!;
+    const first = await call(UNIT_ID, '?ref=inmo-sur&lang=en');
+    expect(first.status).toBe(307);
+    const loc = first.headers.get('location')!;
+    // La redirección a la versión conserva el idioma (y la versión no es la de castellano).
+    expect(loc).toMatch(/\?ref=inmo-sur&lang=en&v=[0-9a-f]{16}$/);
+    expect(loc.match(/v=(\w+)/)![1]).not.toBe(es.match(/v=(\w+)/)![1]);
+    expect(getSiteProject).toHaveBeenCalledWith('torre-sol', 'en');
+    expect(projectCanonical).toHaveBeenCalledWith('torre-sol', '/en/edificio/b1/unidad/N01-07');
+    const res = await download(UNIT_ID, '?ref=inmo-sur&lang=en');
+    expect(res.status).toBe(200);
+    expect(await bodyStart(res)).toBe('%PDF');
+  });
+
+  it('en inglés los planes de pago salen con su traducción vigente; sin traducción, en castellano', async () => {
+    const bilingue = { ...project, locales: ['es', 'en'] } as Project;
+    const traducido = { ...newPlan(), id: 'pa', name: 'Plan 36 cuotas', note: 'Cuotas en pesos.' };
+    const sinTraducir = { ...newPlan(), id: 'pb', name: 'Plan especial' };
+    vi.mocked(readFinancingPlans).mockResolvedValue([traducido, sinTraducir]);
+    vi.mocked(getSiteProject).mockImplementation(async (_slug, idioma) => ({
+      project: bilingue, isDraftPreview: false, canPublish: false,
+      traduccionesPlanes: idioma === 'en'
+        ? [
+            { locale: 'en', clave: 'plan:pa:name', fuente_hash: huella('Plan 36 cuotas'), texto: '36-installment plan' },
+            // La nota cambió después de traducirla: queda en castellano entera.
+            { locale: 'en', clave: 'plan:pa:note', fuente_hash: huella('Otra nota'), texto: 'Installments in pesos.' },
+          ]
+        : [],
+    }));
+    const contenido = async (qs: string) => {
+      vi.mocked(buildFichaContent).mockClear();
+      await call(UNIT_ID, qs);
+      return vi.mocked(buildFichaContent).mock.results[0].value as ReturnType<typeof buildFichaContent>;
+    };
+    const en = await contenido('?lang=en');
+    expect(en.plans.map(p => [p.name, p.note])).toEqual([['36-installment plan', 'Cuotas en pesos.'], ['Plan especial', null]]);
+    expect(en.labels.planes).toBe('Payment plans');
+    const es = await contenido('');
+    expect(es.plans.map(p => p.name)).toEqual(['Plan 36 cuotas', 'Plan especial']);
+  });
+
+  it('lang inválido: castellano', async () => {
+    const bilingue = { ...project, locales: ['es', 'en'] } as Project;
+    vi.mocked(getSiteProject).mockResolvedValue({ project: bilingue, isDraftPreview: false, canPublish: false });
+    await call(UNIT_ID, '?lang=pt');
+    expect(getSiteProject).not.toHaveBeenCalledWith('torre-sol', 'en');
+    expect(projectCanonical).toHaveBeenCalledWith('torre-sol', '/edificio/b1/unidad/N01-07');
   });
 
   it('error al armar: 500 y log', async () => {

@@ -240,6 +240,8 @@ export const resto: Record<keyof typeof es, string> = {
   'resto.chat.errorLimiteDia': "I can't reply right now. Leave us your question and we'll get in touch.",
   'resto.chat.errorLimiteCharla': "We've reached the limit for this chat. Leave us your contact details and we'll write to you.",
   'resto.chat.errorSinRespuesta': "I couldn't answer that right now. Please try again in a moment.",
+  'resto.chat.errorMuchos': 'You sent too many messages in a row. Wait a few minutes and we can continue.',
+  'resto.chat.errorNoDisponible': 'The chat is not available right now.',
   'resto.chat.noSePudo': "Couldn't send.",
   'resto.chat.abrir': 'Open chat',
   'resto.chat.asistenteIA': 'AI assistant',

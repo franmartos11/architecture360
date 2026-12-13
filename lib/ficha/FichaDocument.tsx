@@ -3,7 +3,8 @@ import type { FichaContent } from './content';
 import { fichaHeaderLayout, HEADER_GAP } from './header';
 
 // Dibujo de la ficha PDF de una unidad (A4 vertical). El contenido ya viene
-// decidido por buildFichaContent; acá solo hay diagramación.
+// decidido por buildFichaContent, en su idioma (títulos y avisos en
+// content.labels); acá solo hay diagramación.
 // Spec: docs/superpowers/specs/2026-11-24-ficha-pdf-unidad-design.md
 
 const s = StyleSheet.create({
@@ -91,10 +92,10 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
   const gallery = images.gallery ?? [];
   const extraPlans = images.extraPlans ?? [];
   return (
-    <Document title={`Ficha ${c.unitName} — ${c.projectName}`} author={c.projectName}>
+    <Document title={c.labels.documento} author={c.projectName}>
       <Page size="A4" style={[s.page, { backgroundColor: t.bg, color: t.text }]}>
         <View style={[s.headerBand, { backgroundColor: t.bgAlt, borderBottomColor: t.accent }]}>
-          {c.draft && <Text style={s.draft}>Vista previa · proyecto sin publicar</Text>}
+          {c.draft && <Text style={s.draft}>{c.labels.borrador}</Text>}
           <View style={s.header}>
             <View style={s.headerLeft}>
               <Text hyphenationCallback={noHyphenation} style={[s.projectName, { color: t.textOnDark, fontSize: head.project.fontSize }]}>{head.project.text}</Text>
@@ -128,7 +129,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         <View style={s.row} wrap={false}>
           <View style={[s.specsCard, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Datos</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.datos}</Text>
             {c.specs.map(line => <Text key={line} style={[s.spec, { borderBottomColor: t.border }]}>{line}</Text>)}
           </View>
           {images.plan && (
@@ -140,7 +141,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {c.features.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Comodidades</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.comodidades}</Text>
             <View style={s.chipRow}>
               {c.features.map((f, i) => (
                 <Text key={i} style={[s.chip, { backgroundColor: t.bg, borderColor: t.border, borderRadius: t.radiusSm }]}>{f}</Text>
@@ -151,7 +152,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {c.rooms.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Ambientes</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.ambientes}</Text>
             <View style={s.roomsGrid}>
               {c.rooms.map((r, i) => (
                 <View key={i} style={[s.roomItem, { borderBottomColor: t.border }]}>
@@ -165,7 +166,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {extraPlans.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Otras plantas</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.otrasPlantas}</Text>
             <View style={s.extraPlansRow}>
               {extraPlans.map((ep, i) => (
                 <View key={i} style={[s.extraPlanCard, { backgroundColor: t.bg, borderColor: t.border, borderRadius: t.radiusSm }]}>
@@ -179,7 +180,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {gallery.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Galería y vistas</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.galeria}</Text>
             <View style={s.galleryRow}>
               {gallery.map((g, i) => (
                 <View key={i} style={s.galleryCard}>
@@ -200,12 +201,12 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {c.plans.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Planes de pago</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.planes}</Text>
             {c.plans.map((p, i) => (
               <View key={i} style={[s.plan, { borderTopColor: t.border }]} wrap={false}>
                 <View style={s.planHead}>
                   <Text style={[s.planName, { color: t.accent }]}>{p.name}</Text>
-                  {p.planPrice && <Text style={[s.planPrice, { color: t.textMuted }]}>Precio con el plan {p.planPrice}</Text>}
+                  {p.planPrice && <Text style={[s.planPrice, { color: t.textMuted }]}>{c.labels.precioConPlan} {p.planPrice}</Text>}
                 </View>
                 <Text style={s.planLines}>{p.lines.join(' · ')}</Text>
                 {p.indexNote && <Text style={[s.planNote, { color: t.textMuted }]}>{p.indexNote}</Text>}
@@ -218,7 +219,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {c.amenities.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Amenities</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.amenities}</Text>
             <View style={s.chipRow}>
               {c.amenities.map((a, i) => (
                 <Text key={i} style={[s.chip, { backgroundColor: t.bg, borderColor: t.border, borderRadius: t.radiusSm }]}>{a}</Text>
@@ -229,11 +230,11 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {(c.nearby.length > 0 || c.mapUrl) && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Entorno y ubicación</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.entorno}</Text>
             {c.nearby.length > 0 && <Text style={s.inlineList}>{c.nearby.join(' · ')}</Text>}
             {c.mapUrl && (
               <Text style={{ marginTop: c.nearby.length > 0 ? 3 : 0 }}>
-                <Link src={c.mapUrl} style={[s.link, { color: t.accent }]}>Ver ubicación en Google Maps</Link>
+                <Link src={c.mapUrl} style={[s.link, { color: t.accent }]}>{c.labels.verMapa}</Link>
               </Text>
             )}
           </View>
@@ -241,7 +242,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
 
         {c.academic.length > 0 && (
           <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
-            <Text style={[s.sectionTitle, { color: t.textMuted }]}>Ficha del proyecto</Text>
+            <Text style={[s.sectionTitle, { color: t.textMuted }]}>{c.labels.fichaProyecto}</Text>
             {c.academic.map((row, i) => (
               <View key={i} style={s.academicRow}>
                 <Text style={[s.academicLabel, { color: t.textMuted }]}>{row.label}</Text>
@@ -254,7 +255,7 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
         <View style={[s.qrRow, { backgroundColor: t.surface, borderColor: t.border, borderRadius: t.radius }]} wrap={false}>
           <PdfImage style={[s.qr, { borderRadius: t.radiusSm }]} src={{ data: qr, format: 'png' }} />
           <View style={s.qrText}>
-            {c.askPrice && <Text style={[s.ask, { color: t.accent }]}>Consultá el precio actual</Text>}
+            {c.askPrice && <Text style={[s.ask, { color: t.accent }]}>{c.labels.consultaPrecio}</Text>}
             <Text style={s.qrLead}>{c.qrLead}</Text>
             <Text hyphenationCallback={noHyphenation}><Link src={c.qrUrl} style={[s.link, { color: t.accent }]}>{c.qrUrl}</Link></Text>
             {c.whatsapp && (
@@ -266,8 +267,8 @@ export function FichaDocument({ content: c, images, qr }: FichaDocumentProps) {
         </View>
 
         <View style={[s.footer, { borderTopColor: t.border, color: t.textMuted }]} fixed>
-          <Text style={{ flex: 1, paddingRight: 10 }}>Precios, disponibilidad y planes sujetos a cambios sin previo aviso. Imágenes ilustrativas.</Text>
-          <Text>Ficha generada el {c.generatedOn}</Text>
+          <Text style={{ flex: 1, paddingRight: 10 }}>{c.labels.legal}</Text>
+          <Text>{c.labels.generadaEl}</Text>
         </View>
       </Page>
     </Document>

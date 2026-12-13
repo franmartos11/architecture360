@@ -2,6 +2,7 @@
 
 import { ViewTransition } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import SugerenciaIdioma from '@/components/i18n/SugerenciaIdioma';
 import Navbar from '@/components/ui/Navbar';
 import type { ProjectNavInfo } from '@/lib/project-nav';
 import { ProjectNavProvider } from '@/lib/project-nav-context';
@@ -26,6 +27,7 @@ export default function ProjectChrome({ children, ...info }: ProjectNavInfo & { 
   return (
     <ProjectNavProvider value={info}>
       <Navbar info={info} />
+      <SugerenciaIdioma />
       {/* Cada página es una entrada distinta (key = ruta): al navegar, la
           nueva entra encima de la vieja con .page-swap (ver globals.css).
           Las demás transiciones de la página no la animan. El fondo del

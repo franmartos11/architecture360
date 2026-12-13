@@ -5,6 +5,7 @@ import { renderToBuffer } from '@react-pdf/renderer';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { newPlan } from '@/lib/financing';
 import type { Project, Unit } from '@/types';
+import type { Locale } from '@/lib/i18n/locales';
 import { buildFichaContent } from './content';
 import { qrPng } from './qr';
 import { FichaDocument } from './FichaDocument';
@@ -22,8 +23,16 @@ const plans = [
 ];
 const UNIT_URL = 'https://torre-sol.atrium.app/edificio/torre-b/unidad/N01-07';
 
-function content(p: Project = project) {
-  return buildFichaContent({ project: p, unit, buildingName: 'Torre A', typeConfig: getProjectTypeConfig('edificio', 'venta'), plans, unitUrl: UNIT_URL, ref: 'inmo-sur', isDraft: false, now: new Date('2026-11-24T15:00:00Z') });
+function content(p: Project = project, locale: Locale = 'es', isDraft = false) {
+  return buildFichaContent({ project: p, unit, buildingName: 'Torre A', typeConfig: getProjectTypeConfig('edificio', 'venta', locale), plans, unitUrl: UNIT_URL, ref: 'inmo-sur', isDraft, now: new Date('2026-11-24T15:00:00Z'), locale });
+}
+
+/** Todo el texto del árbol (sin dibujar el PDF). */
+function texts(node: ReactNode, out: string[] = []): string[] {
+  if (typeof node === 'string' || typeof node === 'number') out.push(String(node));
+  else if (Array.isArray(node)) node.forEach(n => texts(n, out));
+  else if (isValidElement<Record<string, unknown>>(node)) texts(node.props.children as ReactNode, out);
+  return out;
 }
 
 function findAll(node: ReactNode, pred: (el: ReactElement<Record<string, unknown>>) => boolean, out: ReactElement<Record<string, unknown>>[] = []) {
@@ -89,6 +98,7 @@ describe('FichaDocument', () => {
       ref: null,
       isDraft: false,
       now: new Date('2026-11-24T15:00:00Z'),
+      locale: 'es',
     });
     const buf = await renderToBuffer(
       <FichaDocument
@@ -103,5 +113,24 @@ describe('FichaDocument', () => {
       />
     );
     expect(buf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  });
+
+  it('los títulos y avisos salen del contenido: castellano como siempre, inglés en inglés', () => {
+    const tree = (locale: Locale) => {
+      const c = content({ ...project, latitude: -31.42, longitude: -64.18 } as Project, locale, true);
+      return texts(FichaDocument({ content: { ...c, askPrice: true }, images: { hero: null, plan: null }, qr: Buffer.alloc(0) })).join('\n');
+    };
+    const es = tree('es');
+    for (const s of ['Vista previa · proyecto sin publicar', 'Datos', 'Planes de pago', 'Precio con el plan', 'Entorno y ubicación',
+      'Ver ubicación en Google Maps', 'Consultá el precio actual', 'Ficha generada el 24/11/2026',
+      'Precios, disponibilidad y planes sujetos a cambios sin previo aviso. Imágenes ilustrativas.']) {
+      expect(es).toContain(s);
+    }
+    const en = tree('en');
+    for (const s of ['Preview · unpublished project', 'Details', 'Payment plans', 'Price with this plan', 'View on Google Maps',
+      'Ask for the current price', 'Sheet generated on 11/24/2026']) {
+      expect(en).toContain(s);
+    }
+    expect(en).not.toMatch(/Datos|Planes de pago|Ficha generada|Consultá/);
   });
 });

@@ -39,6 +39,7 @@ function input(over: Partial<FichaInput> = {}): FichaInput {
     ref: null,
     isDraft: false,
     now: NOW,
+    locale: 'es',
     ...over,
   };
 }
@@ -333,5 +334,320 @@ describe('datos ampliados del sistema', () => {
     const v = buildFichaContent(input({ project: { ...baseShowcase, saleMode: 'venta' } }));
     expect(v.projectSummary).toBeNull();
     expect(v.academic).toEqual([]);
+  });
+});
+
+describe('idioma', () => {
+  // Un proyecto con casi todo: datos, cocheras, planes, ambientes, galería,
+  // otras plantas, entorno, avance de obra.
+  const ricoProject = project({
+    tagline: 'Viví frente al parque',
+    latitude: -31.4201,
+    longitude: -64.1888,
+    constructionProgress: { stages: [{ id: 's1', label: 'Estructura' }], currentStageId: 's1', percent: 45, deliveryEstimate: 'Diciembre 2027', updates: [] },
+    amenities: [{ id: 'a1', name: 'Pileta', images: [] }],
+    pointsOfInterest: [
+      { id: 'p1', name: 'Parque Sarmiento', category: 'entretenimiento', walkMinutes: 5 },
+      { id: 'p2', name: 'Sanatorio Allende', category: 'salud', distanceLabel: '3 cuadras' },
+    ],
+    whatsappNumber: '5491122334455',
+  });
+  const ricaUnit = unit({
+    floor: 0, orientation: 'O', balconyArea: 8, lotSize: 200, ceilingHeight: 2.7, livingRooms: 1, kitchens: 2,
+    otherRoomsCount: 2, otherRoomsDescription: 'escritorio', floorsCount: 2, hasServiceRoom: true,
+    garageSpaces: 2, garageCovered: 1, garageUncovered: 1, condition: 'a_estrenar' as Unit['condition'], hoaFee: 50000, bathrooms: 2,
+    features: ['Losa radiante', 'Apto crédito'],
+    rooms: [{ id: 'r1', name: 'Living comedor', area: 28, features: ['Con balcón'] }],
+    levels: [{ id: 'l1', label: 'Planta Alta', planImage: 'https://x.supabase.co/pa.jpg', rooms: [{ id: 'r2', name: 'Suite', area: 18 }] }],
+    parkingSpots: [
+      { floorId: 'sub1', label: 'C-12', floorLabel: 'Subsuelo 1', polygon: [] },
+      { floorId: 'sub1', label: 'C-13', floorLabel: 'Subsuelo 1', polygon: [] },
+    ],
+    floorPlan3dUrl: 'https://x.supabase.co/f3d.jpg',
+    tourImageUrl: 'https://x.supabase.co/t.jpg',
+  });
+  const ricoBuilding = {
+    id: 'b1', name: 'Torre A', totalFloors: 5, coverImage: '',
+    floors: [{ id: 'f3', number: 0, label: 'Planta baja', planImage: '', unitDots: [], viewPhotos: [{ direction: 'O' as const, url: 'https://x.supabase.co/vo.jpg' }] }],
+  };
+  const PLANES = [PLAN, { ...PLAN, id: 'q', name: 'Contado', downPaymentPct: 100, installments: 0, installmentsPct: 0, boosts: 0, boostsPct: 0, index: 'ninguno' as const, priceAdjustmentPct: -10 }];
+  const rico = (locale: FichaInput['locale']) => buildFichaContent(input({
+    project: ricoProject, unit: ricaUnit, building: ricoBuilding, plans: PLANES,
+    typeConfig: getProjectTypeConfig('edificio', 'venta', locale), locale,
+  }));
+
+  it('en castellano no cambia nada', () => {
+    const { labels, ...resto } = rico('es');
+    expect(labels).toEqual({
+      datos: 'Datos', comodidades: 'Comodidades', ambientes: 'Ambientes', otrasPlantas: 'Otras plantas',
+      galeria: 'Galería y vistas', planes: 'Planes de pago', amenities: 'Amenities', entorno: 'Entorno y ubicación',
+      verMapa: 'Ver ubicación en Google Maps', fichaProyecto: 'Ficha del proyecto', consultaPrecio: 'Consultá el precio actual',
+      borrador: 'Vista previa · proyecto sin publicar',
+      legal: 'Precios, disponibilidad y planes sujetos a cambios sin previo aviso. Imágenes ilustrativas.',
+      precioConPlan: 'Precio con el plan', generadaEl: 'Ficha generada el 24/11/2026', documento: 'Ficha N01-07 — Torre Sol',
+    });
+    expect(resto).toMatchInlineSnapshot(`
+      {
+        "academic": [],
+        "accent": "#8a2f42",
+        "amenities": [
+          "Pileta",
+        ],
+        "askPrice": false,
+        "draft": false,
+        "features": [
+          "Losa radiante",
+          "Apto crédito",
+        ],
+        "generatedOn": "24/11/2026",
+        "imageUrls": {
+          "extraPlans": [
+            {
+              "label": "Planta Alta",
+              "url": "https://x.supabase.co/pa.jpg",
+            },
+          ],
+          "gallery": [
+            {
+              "caption": "Vista desde Planta baja (O)",
+              "url": "https://x.supabase.co/vo.jpg",
+            },
+          ],
+          "hero": "https://x.supabase.co/f3d.jpg",
+          "plan": null,
+        },
+        "location": "Córdoba",
+        "mapUrl": "https://maps.google.com/?q=-31.4201,-64.1888",
+        "nearby": [
+          "Parque Sarmiento (5 min a pie)",
+          "Sanatorio Allende (3 cuadras)",
+        ],
+        "plans": [
+          {
+            "indexNote": "Cuotas ajustables por CAC",
+            "lines": [
+              "Anticipo $30,000",
+              "36 cuotas de $1,111",
+              "3 refuerzos semestrales de $5,000",
+              "Saldo a la posesión $15,000",
+            ],
+            "name": "Plan 36 cuotas",
+            "note": null,
+            "planPrice": null,
+          },
+          {
+            "indexNote": null,
+            "lines": [
+              "Pago contado $90,000",
+            ],
+            "name": "Contado",
+            "note": null,
+            "planPrice": "$90,000",
+          },
+        ],
+        "plansNote": "Montos calculados al 24/11/2026. Las cuotas se ajustan según el índice indicado.",
+        "price": {
+          "amount": "$100,000",
+          "label": "Precio al 24/11/2026",
+        },
+        "progress": "45% de avance · Estructura · Entrega estimada diciembre 2027",
+        "projectName": "Torre Sol",
+        "projectSummary": "Viví frente al parque",
+        "qrLead": "Escaneá para ver la unidad en 3D, el recorrido 360° y el precio actualizado",
+        "qrUrl": "https://torre-sol.atrium.app/edificio/b1/unidad/N01-07",
+        "rooms": [
+          {
+            "area": "28 m²",
+            "features": "Con balcón",
+            "name": "Living comedor",
+          },
+          {
+            "area": "18 m²",
+            "features": null,
+            "name": "Planta Alta · Suite",
+          },
+        ],
+        "specs": [
+          "Planta baja · Torre A",
+          "Área total 106 m²",
+          "Área interna 90 m²",
+          "Área balcones 8 m²",
+          "Área externa 16 m²",
+          "Terreno 200 m²",
+          "Altura de techo 2.7 m",
+          "2 Dormitorios",
+          "2 Baños",
+          "2 Plantas",
+          "Orientación O",
+          "Cuarto de Servicio",
+          "2 cocheras (1 cubierta, 1 descubierta)",
+          "Cocheras asignadas: C-12 (Subsuelo 1), C-13 (Subsuelo 1)",
+          "A estrenar",
+          "Expensas $50,000/mes",
+        ],
+        "status": {
+          "color": "#22c55e",
+          "label": "Disponible",
+        },
+        "subtitle": "DUET 106",
+        "theme": {
+          "accent": "#8a2f42",
+          "bg": "#f6f1ea",
+          "bgAccent": "#5c1f2e",
+          "bgAlt": "#1c1a17",
+          "border": "#e0e0df",
+          "radius": 4,
+          "radiusSm": 2,
+          "surface": "#ffffff",
+          "text": "#221f1c",
+          "textMuted": "#6f6d6b",
+          "textOnAccent": "#f6f1ea",
+          "textOnDark": "#f6f1ea",
+          "textOnDarkMuted": "#b9b5af",
+        },
+        "unitName": "N01-07",
+        "whatsapp": {
+          "href": "https://wa.me/5491122334455",
+          "label": "+54 9 11 2233-4455",
+        },
+      }
+    `);
+  });
+
+  it('en castellano no cambia nada: datos sin paso de unidad y ficha académica', () => {
+    expect(unitSpecLines(ricaUnit, { unitIsLand: false, hasUnitStep: false, hasFloorStep: true, buildingName: 'Torre A' })).toMatchInlineSnapshot(`
+      [
+        "Planta baja · Torre A",
+        "Área total 106 m²",
+        "Área interna 90 m²",
+        "Área balcones 8 m²",
+        "Área externa 16 m²",
+        "Terreno 200 m²",
+        "Altura de techo 2.7 m",
+        "2 Dormitorios",
+        "2 Baños",
+        "1 Living",
+        "2 Cocinas",
+        "2 ambientes más (escritorio)",
+        "2 Plantas",
+        "Orientación O",
+        "Cuarto de Servicio",
+        "2 cocheras (1 cubierta, 1 descubierta)",
+        "Cocheras asignadas: C-12 (Subsuelo 1), C-13 (Subsuelo 1)",
+        "A estrenar",
+        "Expensas $50,000/mes",
+      ]
+    `);
+    const academico = project({
+      saleMode: 'showcase', description: 'Proyecto experimental.', academicInstitution: 'FAUD UNC', academicCareer: 'Arquitectura',
+      academicYear: '2026', academicTutor: 'Arq. Pérez', academicTeam: 'Taller 3', collaborators: [{ handle: 'ana', displayName: 'Ana Gómez', contribution: 'Renders' }],
+    });
+    expect(buildFichaContent(input({ project: academico, locale: 'es' })).academic).toMatchInlineSnapshot(`
+      [
+        {
+          "label": "Institución",
+          "value": "FAUD UNC",
+        },
+        {
+          "label": "Carrera",
+          "value": "Arquitectura",
+        },
+        {
+          "label": "Año",
+          "value": "2026",
+        },
+        {
+          "label": "Docente / Tutor",
+          "value": "Arq. Pérez",
+        },
+        {
+          "label": "Equipo",
+          "value": "Taller 3",
+        },
+        {
+          "label": "Créditos",
+          "value": "Ana Gómez (Renders)",
+        },
+      ]
+    `);
+  });
+
+  it('en inglés etiquetas, fecha y aviso del QR van en inglés', () => {
+    const c = rico('en');
+    expect(c.labels).toEqual({
+      datos: 'Details', comodidades: 'Features', ambientes: 'Rooms', otrasPlantas: 'Additional floors',
+      galeria: 'Gallery & views', planes: 'Payment plans', amenities: 'Amenities', entorno: 'Surroundings & location',
+      verMapa: 'View on Google Maps', fichaProyecto: 'Project sheet', consultaPrecio: 'Ask for the current price',
+      borrador: 'Preview · unpublished project',
+      legal: 'Prices, availability and plans subject to change without notice. Images are for illustration only.',
+      precioConPlan: 'Price with this plan', generadaEl: 'Sheet generated on 11/24/2026', documento: 'Fact sheet N01-07 — Torre Sol',
+    });
+    expect(c.generatedOn).toBe('11/24/2026');
+    expect(c.price?.label).toBe('Price as of 11/24/2026');
+    expect(c.qrLead).toBe('Scan to see the unit in 3D, the 360° tour and the current price');
+    expect(c.status?.label).toBe('Available');
+    expect(c.progress).toMatch(/^45% complete/);
+    expect(c.specs).toEqual([
+      'Ground floor · Torre A',
+      'Total area 106 m²',
+      'Interior area 90 m²',
+      'Balcony area 8 m²',
+      'Outdoor area 16 m²',
+      'Lot size 200 m²',
+      'Ceiling height 2.7 m',
+      '2 Bedrooms',
+      '2 Bathrooms',
+      '2 Levels',
+      'Facing West',
+      'Service room',
+      '2 parking spaces (1 covered, 1 uncovered)',
+      'Assigned parking spaces: C-12 (Basement 1), C-13 (Basement 1)',
+      'Brand new',
+      'HOA $50,000/mo',
+    ]);
+    expect(c.features).toEqual(['Radiant floor heating', 'Mortgage eligible']);
+    expect(c.rooms).toEqual([
+      { name: 'Living comedor', area: '28 m²', features: 'With balcony' },
+      { name: 'Upper floor · Suite', area: '18 m²', features: null },
+    ]);
+    expect(c.nearby).toEqual(['Parque Sarmiento (5 min walk)', 'Sanatorio Allende (3 cuadras)']);
+    expect(c.imageUrls.gallery).toEqual([{ url: 'https://x.supabase.co/vo.jpg', caption: 'View from Ground floor (W)' }]);
+    expect(c.imageUrls.extraPlans).toEqual([{ url: 'https://x.supabase.co/pa.jpg', label: 'Upper floor' }]);
+    expect(c.plans[0]).toEqual({
+      name: 'Plan 36 cuotas',
+      planPrice: null,
+      lines: ['Down payment $30,000', '36 installments of $1,111', '3 semiannual extra payments of $5,000', 'Balance on delivery $15,000'],
+      indexNote: 'Installments adjusted by CAC',
+      note: null,
+    });
+    expect(c.plans[1].lines).toEqual(['Full payment $90,000']);
+    expect(c.plansNote).toBe('Amounts calculated as of 11/24/2026. Installments are adjusted by the index shown.');
+  });
+
+  it('en inglés: los otros avisos del QR, ambientes sin paso de unidad y ficha académica', () => {
+    const en = (over: Partial<FichaInput>) => buildFichaContent(input({ locale: 'en', ...over }));
+    expect(en({}).qrLead).toBe('Scan to see the unit online and the current price');
+    expect(en({ project: project({ saleMode: 'showcase' }) }).qrLead).toBe('Scan to see the unit online');
+    expect(en({ unit: unit({ tourImageUrl: 'x' }), project: project({ saleMode: 'showcase' }) }).qrLead).toBe('Scan to see the unit in 3D and the 360° tour');
+    expect(en({ unit: unit({ price: undefined }) }).askPrice).toBe(true);
+
+    const lines = unitSpecLines(ricaUnit, { unitIsLand: false, hasUnitStep: false, hasFloorStep: true, buildingName: 'Torre A', locale: 'en' });
+    expect(lines).toEqual(expect.arrayContaining(['1 Living room', '2 Kitchens', '2 more rooms (escritorio)']));
+    expect(unitSpecLines(unit({ floor: 4, bathrooms: 1 }), { unitIsLand: false, hasUnitStep: true, hasFloorStep: true, buildingName: '', locale: 'en' }))
+      .toEqual(expect.arrayContaining(['Floor 4', '1 Bathroom']));
+    expect(unitSpecLines(unit({ totalArea: 300 }), { unitIsLand: true, hasUnitStep: false, hasFloorStep: false, buildingName: '', locale: 'en' })[0]).toBe('Lot area 300 m²');
+
+    const academico = project({
+      saleMode: 'showcase', academicInstitution: 'FAUD UNC', academicCareer: 'Arquitectura', academicYear: '2026',
+      academicTutor: 'Arq. Pérez', academicTeam: 'Taller 3', collaborators: [{ handle: 'ana', displayName: 'Ana Gómez', contribution: 'Renders' }],
+    });
+    expect(en({ project: academico }).academic.map(r => r.label)).toEqual(['Institution', 'Program', 'Year', 'Professor / Tutor', 'Team', 'Credits']);
+  });
+});
+
+describe('fichaDate por idioma', () => {
+  it('castellano DD/MM/AAAA e inglés MM/DD/YYYY, los dos en hora de Argentina', () => {
+    expect(fichaDate(NOW, 'es')).toBe('24/11/2026');
+    expect(fichaDate(NOW, 'en')).toBe('11/24/2026');
   });
 });

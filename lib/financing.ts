@@ -108,7 +108,7 @@ const FREQ_EN: Record<number, string> = { 3: 'quarterly', 6: 'semiannual', 12: '
 
 // Estos textos los ve y los manda el comprador (mensaje prellenado del
 // formulario), así que siguen el idioma del sitio. El castellano es el de
-// siempre: el panel, la ficha PDF y el bot no pasan idioma.
+// siempre: el panel y el bot no pasan idioma; la ficha PDF pasa el suyo.
 const enPlural = (n: number, one: string, other: string) => `${n} ${n === 1 ? one : other}`;
 
 export function boostsLabel(boosts: number, everyMonths: number, locale: Locale = 'es'): string {

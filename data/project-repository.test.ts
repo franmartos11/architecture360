@@ -83,6 +83,36 @@ describe('getSiteProject', () => {
     expect(after).not.toHaveBeenCalled();
   });
 
+  it('con el idioma pedido (la ficha PDF) usa ese y no el de la página', async () => {
+    const sb = clienteFalso({
+      projects: { ...fila(['es', 'en']), slug: 'pedido-en' },
+      content_translations: [{ locale: 'en', clave: 'proyecto:description', fuente_hash: huella('Un edificio frente al parque.'), texto: 'A building facing the park.' }],
+    });
+    vi.mocked(createPublicClient).mockReturnValue(sb as never);
+    vi.mocked(getLocale).mockClear().mockResolvedValue('es');
+    const vista = await getSiteProject('pedido-en', 'en');
+    expect(vista?.project.description).toBe('A building facing the park.');
+    expect(getLocale).not.toHaveBeenCalled();
+    expect((await getSiteProject('pedido-en', 'es'))?.project.description).toBe('Un edificio frente al parque.');
+  });
+
+  it('la vista trae las traducciones de los planes de pago del idioma pedido (sin otra consulta)', async () => {
+    const sb = clienteFalso({
+      projects: { ...fila(['es', 'en']), slug: 'con-planes' },
+      content_translations: [
+        { locale: 'en', clave: 'plan:pa:name', fuente_hash: huella('Plan 36 cuotas'), texto: '36-installment plan' },
+        { locale: 'en', clave: 'proyecto:description', fuente_hash: huella('Un edificio frente al parque.'), texto: 'A building facing the park.' },
+      ],
+    });
+    vi.mocked(createPublicClient).mockReturnValue(sb as never);
+    vi.mocked(getLocale).mockResolvedValue('es');
+    const en = await getSiteProject('con-planes', 'en');
+    expect(en?.traduccionesPlanes).toEqual([{ locale: 'en', clave: 'plan:pa:name', fuente_hash: huella('Plan 36 cuotas'), texto: '36-installment plan' }]);
+    // Salen de la misma lectura del proyecto, no de una consulta aparte.
+    expect(sb.consultadas.filter(t => t === 'content_translations')).toHaveLength(1);
+    expect((await getSiteProject('con-planes', 'es'))?.traduccionesPlanes).toEqual([]);
+  });
+
   it('un proyecto sin inglés no consulta content_translations', async () => {
     const sb = clienteFalso({ projects: fila(['es']) });
     vi.mocked(createPublicClient).mockReturnValue(sb as never);

@@ -13,9 +13,14 @@ import { fichaVersion } from '@/lib/ficha/version';
 import { FichaDocument } from '@/lib/ficha/FichaDocument';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/request-ip';
+import { isLocale, type Locale } from '@/lib/i18n/locales';
+import { conIdioma } from '@/lib/i18n/path';
+import { localizarPlanes } from '@/lib/i18n/contenido/localizar';
 
-// GET /api/ficha/<slug>/<uuid de la unidad>?ref= — ficha PDF de una unidad,
-// armada en el momento con los datos de ahora (como el CV del portfolio).
+// GET /api/ficha/<slug>/<uuid de la unidad>?ref=&lang= — ficha PDF de una
+// unidad, armada en el momento con los datos de ahora (como el CV del
+// portfolio). Con lang=en y el proyecto en inglés, sale en inglés (textos,
+// contenido traducido, fecha y QR a la página en inglés); si no, en castellano.
 // Pública para proyectos publicados; un borrador solo para sus miembros
 // (mismo loader que el sitio). El link usa el uuid y no el código: el código
 // solo es único por piso y puede cambiar.
@@ -43,22 +48,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const { slug, unitId } = await params;
   if (!isUuid(unitId)) return notFound();
 
-  const view = await getSiteProject(slug);
+  const requestUrl = new URL(request.url);
+  // La ruta no pasa por el proxy (no tiene el header del idioma): se pide en
+  // castellano y, si el link lo pide y el proyecto tiene ese idioma, en ese.
+  let view = await getSiteProject(slug, 'es');
+  const lang = requestUrl.searchParams.get('lang');
+  const locale: Locale = isLocale(lang) && lang !== 'es' && view?.project.locales.includes(lang) ? lang : 'es';
+  if (locale !== 'es') view = await getSiteProject(slug, locale);
   const project = view?.project;
   const unit = project?.units.find(u => u.dbId === unitId);
   const building = unit && project?.buildings.find(b => b.id === unit.buildingId);
   if (!view || !project || !unit || !building) return notFound();
 
   try {
-    const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode);
-    const plans = await readFinancingPlans(await createClient(), project.id);
-    const unitUrl = await projectCanonical(slug, `/edificio/${building.id}/unidad/${encodeURIComponent(unit.id)}`);
-    const requestUrl = new URL(request.url);
+    const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode, locale);
+    // Nombre y nota de los planes en el idioma de la ficha (las traducciones
+    // vienen con la vista del proyecto; un campo sin traducción vigente queda
+    // en castellano entero).
+    const plans = localizarPlanes(await readFinancingPlans(await createClient(), project.id), view.traduccionesPlanes ?? [], locale);
+    const unitUrl = await projectCanonical(slug, `${conIdioma('', locale)}/edificio/${building.id}/unidad/${encodeURIComponent(unit.id)}`);
     const content = buildFichaContent({
       project, unit, buildingName: building.name, building, typeConfig, plans, unitUrl,
       ref: requestUrl.searchParams.get('ref'),
       isDraft: view.isDraftPreview,
       now: new Date(),
+      locale,
     });
 
     // Proyecto publicado: la ficha se arma una vez por versión (ver

@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Locale } from '@/lib/i18n/locales';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // Token de baja de novedades: HMAC-SHA256 del id del lead. Sin sesión ni
@@ -34,6 +35,8 @@ export function verifyUnsubscribeToken(leadId: string, token: string): boolean {
   return timingSafeEqual(given, expected);
 }
 
-export function unsubscribeUrl(origin: string, leadId: string): string {
-  return `${origin}/api/leads/unsubscribe?lead=${encodeURIComponent(leadId)}&t=${unsubscribeToken(leadId)}`;
+/** En inglés agrega &lang=en: la página de baja responde en el idioma del lead. */
+export function unsubscribeUrl(origin: string, leadId: string, locale: Locale = 'es'): string {
+  const lang = locale === 'en' ? '&lang=en' : '';
+  return `${origin}/api/leads/unsubscribe?lead=${encodeURIComponent(leadId)}&t=${unsubscribeToken(leadId)}${lang}`;
 }
