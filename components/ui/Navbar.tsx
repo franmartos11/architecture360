@@ -47,7 +47,8 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
   const isActive = (href: string) => pathname.replace(/\/+$/, '') === href.replace(/\/+$/, '');
   const unitsLabel = info.singleUnit?.label ?? info.unitsLabel;
   // En la ficha de una unidad, "Unidades" también es la sección activa.
-  const unitsActive = isActive(hrefs.units) || /\/unidad\/[^/]+\/?$/.test(pathname);
+  const onUnit = /\/unidad\/[^/]+\/?$/.test(pathname);
+  const unitsActive = isActive(hrefs.units) || onUnit;
 
   // En la portada arranca transparente (texto con el color del tema, sobre
   // el fondo del hero) y al scrollear toma vidrio esmerilado del color de
@@ -67,6 +68,10 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
   // «Dónde estás» de la barra mínima: en la portada sería «Proyecto» al lado
   // del nombre del proyecto, que no dice nada y le quitaba lugar al nombre.
   const barSection = onHome ? null : section;
+  // En el celular, la ficha de la unidad ya lleva su nombre en su propio
+  // encabezado, justo abajo de la barra: repetirlo arriba no decía nada.
+  // Ahí la barra lleva solo el nombre del proyecto, como en la portada.
+  const mobileBarSection = onUnit ? null : barSection;
   // Color del contenido de la barra. Solo la barra lo usa (no el menú ni el
   // modal de contacto, que tienen su propio fondo oscuro).
   const navVars = {
@@ -141,9 +146,9 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             // En el resto de las páginas, en el celu va el bloque apilado de
             // abajo (nombre arriba, sección abajo) en vez de esta fila; en la
             // tablet el que se acorta es el nombre, no la sección.
-            className={`hit-44 min-w-0 shrink flex flex-col ${barSection ? 'max-sm:hidden' : ''}`}
+            className={`hit-44 min-w-0 shrink flex flex-col ${mobileBarSection ? 'max-sm:hidden' : ''}`}
           >
-            <span className={`block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] ${onHome ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate md:max-[1199px]:max-w-[460px]' : 'truncate max-w-[40vw] min-[1200px]:max-w-full md:max-[1199px]:max-w-[280px]'}`}>
+            <span className={`block font-[family-name:var(--theme-font-heading)] text-[17px] sm:text-lg font-semibold leading-tight tracking-tight text-[var(--nav-fg)] ${onHome ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate md:max-[1199px]:max-w-[460px]' : onUnit ? 'max-sm:text-[15px] max-sm:line-clamp-2 sm:truncate sm:max-w-[40vw] min-[1200px]:max-w-full md:max-[1199px]:max-w-[280px]' : 'truncate max-w-[40vw] min-[1200px]:max-w-full md:max-[1199px]:max-w-[280px]'}`}>
               {info.projectName}
             </span>
             {info.projectLocation && (
@@ -157,7 +162,7 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
               entraban (el nombre se llevaba todo y quedaba «U…», o «Explorar
               3D» se partía y se metía abajo del botón de contacto). Van
               apilados y cada renglón usa todo el ancho libre. */}
-          {barSection && (
+          {mobileBarSection && (
             <div className="sm:hidden flex-1 min-w-0 flex flex-col leading-tight">
               <Link
                 href={hrefs.home}
@@ -166,7 +171,7 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
               >
                 {info.projectName}
               </Link>
-              <span className="block truncate text-[15px] font-semibold text-[var(--nav-fg)]">{barSection.label}</span>
+              <span className="block truncate text-[15px] font-semibold text-[var(--nav-fg)]">{mobileBarSection.label}</span>
             </div>
           )}
 
