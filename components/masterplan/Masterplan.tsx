@@ -177,9 +177,9 @@ export default function Masterplan({ imageUrl, units }: MasterplanProps) {
             >
               {filteredUnits.map((unit) => (
                 <UnitPolygon
-                  key={unit.id}
+                  key={unit.dbId}
                   unit={unit}
-                  isHovered={hoveredUnit === unit.id}
+                  isHovered={hoveredUnit === unit.dbId}
                   onHover={setHoveredUnit}
                   onSelect={handleSelectUnit}
                 />
@@ -189,7 +189,7 @@ export default function Masterplan({ imageUrl, units }: MasterplanProps) {
             {/* Hover tooltip */}
             {hoveredUnit && (
               <HoverTooltip
-                unit={units.find((u) => u.id === hoveredUnit)!}
+                unit={units.find((u) => u.dbId === hoveredUnit)!}
               />
             )}
           </div>
@@ -204,6 +204,7 @@ export default function Masterplan({ imageUrl, units }: MasterplanProps) {
       {/* Modal */}
       <UnitModal
         unit={selectedUnit}
+        units={units}
         onClose={handleCloseModal}
       />
     </div>

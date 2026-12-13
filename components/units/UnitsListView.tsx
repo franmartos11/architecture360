@@ -17,6 +17,7 @@ import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import MobileUnitsList from './MobileUnitsList';
 import { filtersFromQuery, filtersToQuery, DEFAULT_UNIT_FILTERS, type UnitFilters } from '@/lib/unit-filters-url';
 import { findSimilarUnits } from '@/lib/similar-units';
+import { unitPathSegment } from '@/lib/site-unit';
 import type { Project, Unit, UnitCategory, UnitStatus, UnitType } from '@/types';
 import { HIGH_QUALITY } from '@/lib/optimized-image';
 
@@ -267,7 +268,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
 
   const buildingName = (id: string) => project.buildings.find(b => b.id === id)?.name;
 
-  const cmpUnits = cmp.map(id => project.units.find(u => u.id === id)).filter((u): u is Unit => !!u);
+  const cmpUnits = cmp.map(id => project.units.find(u => u.dbId === id)).filter((u): u is Unit => !!u);
   const bestArea = cmpUnits.length ? Math.max(...cmpUnits.map(u => u.totalArea)) : 0;
   const cmpDwellings = cmpUnits.filter(u => unitIsDwelling(u));
   const bestBedrooms = cmpDwellings.length ? Math.max(...cmpDwellings.map(u => u.bedrooms)) : 0;
@@ -325,7 +326,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
           showLeads={typeConfig.showLeads}
           unitLabelPluralLower={unitLabelPluralLower}
           unitLabelLower={unitLabelLower}
-          unitHref={u => `${basePath}/edificio/${u.buildingId}/unidad/${u.id}` + (filtersQuery ? `?volver=${encodeURIComponent(filtersQuery)}` : '')}
+          unitHref={u => `${basePath}/edificio/${u.buildingId}/unidad/${unitPathSegment(u, project.units)}` + (filtersQuery ? `?volver=${encodeURIComponent(filtersQuery)}` : '')}
           categories={hasCategoryFilterRow ? categoriesPresent.map(c => ({ value: c, label: t(CATEGORY_CHIP_KEY[c]) })) : []}
           categoryFilter={categoryFilter}
           setCategoryFilter={setCategoryFilter}
@@ -612,7 +613,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-[20px]">
             {filtered.map(u => (
               <UnitCard
-                key={u.id}
+                key={u.dbId}
                 unit={u}
                 buildingName={buildingName(u.buildingId)}
                 hasFloorStep={hasFloorStep}
@@ -620,8 +621,8 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
                 showPrice={showPrice}
                 showStatus={showStatus}
                 unitLabelLower={unitLabelLower}
-                inCmp={cmp.includes(u.id)}
-                onToggleCmp={() => toggleCompare(u.id)}
+                inCmp={cmp.includes(u.dbId)}
+                onToggleCmp={() => toggleCompare(u.dbId)}
                 basePath={basePath}
                 filtersQuery={filtersQuery}
                 allUnits={project.units}
@@ -654,7 +655,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
               </div>
               {filtered.map(u => (
                 <UnitRow
-                  key={u.id}
+                  key={u.dbId}
                   unit={u}
                   columns={columns}
                   gridTemplate={gridTemplate}
@@ -662,8 +663,8 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
                   hasFloorStep={hasFloorStep}
                   showStatus={showStatus}
                   unitLabelLower={unitLabelLower}
-                  inCmp={cmp.includes(u.id)}
-                  onToggleCmp={() => toggleCompare(u.id)}
+                  inCmp={cmp.includes(u.dbId)}
+                  onToggleCmp={() => toggleCompare(u.dbId)}
                   basePath={basePath}
                   filtersQuery={filtersQuery}
                   allUnits={project.units}
@@ -685,9 +686,9 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
               </div>
               <div className="flex gap-[7px] flex-wrap">
                 {cmpUnits.map(u => (
-                  <div key={u.id} className="h-[28px] pl-[10px] pr-[6px] flex items-center gap-[7px] bg-white/[.1] rounded-[8px] text-[11.5px] font-medium text-white">
+                  <div key={u.dbId} className="h-[28px] pl-[10px] pr-[6px] flex items-center gap-[7px] bg-white/[.1] rounded-[8px] text-[11.5px] font-medium text-white">
                     {u.name}
-                    <button onClick={() => toggleCompare(u.id)} className="w-[16px] h-[16px] flex items-center justify-center rounded-[5px] bg-white/[.14] text-[11px]">×</button>
+                    <button onClick={() => toggleCompare(u.dbId)} className="w-[16px] h-[16px] flex items-center justify-center rounded-[5px] bg-white/[.14] text-[11px]">×</button>
                   </div>
                 ))}
               </div>
@@ -734,7 +735,7 @@ function UnitsListViewInner({ project, initialQuery, typeConfig }: UnitsListView
                   <div className="grid gap-x-[14px] items-end" style={{ gridTemplateColumns: `104px repeat(${Math.max(1, cmpUnits.length)},minmax(0,1fr))` }}>
                     <div />
                     {cmpUnits.map(u => (
-                      <div key={u.id} className="flex flex-col gap-[8px]">
+                      <div key={u.dbId} className="flex flex-col gap-[8px]">
                         {(u.interiorImageUrl || u.galleryImages?.[0]) ? (
                           <Image
                             src={u.interiorImageUrl || u.galleryImages![0]}
@@ -858,7 +859,7 @@ function UnitCard({
   const statusColor = getStatusColor(unit.status);
   const tags = unitTags(unit, t);
   const img = unit.interiorImageUrl || unit.galleryImages?.[0];
-  const href = `${basePath}/edificio/${unit.buildingId}/unidad/${unit.id}`
+  const href = `${basePath}/edificio/${unit.buildingId}/unidad/${unitPathSegment(unit, allUnits)}`
     + (filtersQuery ? `?volver=${encodeURIComponent(filtersQuery)}` : '');
   // Una unidad vendida ofrece alternativas reales en vez de llevar a sí misma.
   // Si no hay ninguna comparable disponible, no se promete lo que no existe:
@@ -991,7 +992,7 @@ function UnitRow({
   const t = useT();
   const { locale } = useLocale();
   const sold = showStatus && unit.status === 'sold';
-  const href = `${basePath}/edificio/${unit.buildingId}/unidad/${unit.id}`
+  const href = `${basePath}/edificio/${unit.buildingId}/unidad/${unitPathSegment(unit, allUnits)}`
     + (filtersQuery ? `?volver=${encodeURIComponent(filtersQuery)}` : '');
   const thumb = unit.interiorImageUrl || unit.galleryImages?.[0];
   // Una unidad vendida ofrece alternativas reales en vez de llevar a sí misma.

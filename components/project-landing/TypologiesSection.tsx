@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { unitPathSegment } from '@/lib/site-unit';
 import Reveal from '@/components/ui/Reveal';
 import { TabsSection } from '@/components/TabsSection';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
@@ -94,7 +95,7 @@ export default function TypologiesSection({ project, typeConfig, basePath, local
             {groups.map((g, i) => (
               <Reveal key={g.id} delay={Math.min(i, 3) * 0.05}>
                 <Link
-                  href={`${basePath}/edificio/${g.sample.buildingId}/unidad/${g.sample.id}`}
+                  href={`${basePath}/edificio/${g.sample.buildingId}/unidad/${unitPathSegment(g.sample, project.units)}`}
                   className="tpl-card group flex flex-col h-full overflow-hidden rounded-[var(--theme-radius)] bg-[var(--theme-surface)] border border-[var(--theme-border)] hover:border-[var(--theme-accent)] no-underline text-[var(--theme-text)] shadow-sm"
                 >
                   <div className="relative aspect-[16/10] bg-[var(--theme-border)] overflow-hidden">
@@ -171,7 +172,7 @@ export default function TypologiesSection({ project, typeConfig, basePath, local
             {groups.map((g, i) => (
               <Link
                 key={g.id}
-                href={`${basePath}/edificio/${g.sample.buildingId}/unidad/${g.sample.id}`}
+                href={`${basePath}/edificio/${g.sample.buildingId}/unidad/${unitPathSegment(g.sample, project.units)}`}
                 className="ed-row group py-5 flex flex-wrap sm:flex-nowrap items-center gap-5 no-underline text-[var(--theme-text)]"
               >
                 <span className="text-xs font-mono text-[var(--theme-text-muted)] w-8 shrink-0">

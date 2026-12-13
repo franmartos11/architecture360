@@ -11,7 +11,7 @@ import type { UnitViewTab } from '@/types';
 import { unitIsDwelling, unitCategory, unitCategoryLabel } from '@/lib/units';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import { pickUnitView } from '@/lib/floor-views';
-import { findSiteUnit, unitBimModel } from '@/lib/site-unit';
+import { findSiteUnit, unitBimModel, unitPathSegment } from '@/lib/site-unit';
 
 const VALID_TABS: UnitViewTab[] = ['planta3d', 'tour360', 'plano', 'galeria', 'vista', 'amenities', 'ubicacion'];
 
@@ -39,8 +39,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const image = unit.interiorImageUrl || unit.galleryImages?.[0] || undefined;
 
   return {
-    // Canónica con el código aunque se haya entrado por el uuid (como la ficha).
-    alternates: await alternatesFor(slug, `/edificio/${building.id}/unidad/${encodeURIComponent(unit.id)}`, project?.locales ?? ['es'], locale),
+    // Canónica con el código aunque se haya entrado por el uuid (como la ficha),
+    // salvo que el código se repita en el edificio: ahí el uuid.
+    alternates: await alternatesFor(slug, `/edificio/${building.id}/unidad/${encodeURIComponent(unitPathSegment(unit, project?.units ?? []))}`, project?.locales ?? ['es'], locale),
     title,
     description,
     openGraph: { title, description, images: image ? [image] : undefined, locale: locale === 'en' ? 'en_US' : 'es_AR' },

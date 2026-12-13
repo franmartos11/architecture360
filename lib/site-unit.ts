@@ -36,6 +36,17 @@ export function findSiteUnit(
 }
 
 /**
+ * Lo que va después de /unidad/ en el link a la unidad: el código, que es
+ * legible, salvo que otra unidad del mismo edificio tenga el mismo código (otro
+ * piso con la misma numeración, casas cargadas como "Modelo A"). En ese caso
+ * el uuid, porque con el código findSiteUnit abriría la primera de ellas.
+ */
+export function unitPathSegment(unit: Pick<Unit, 'id' | 'dbId' | 'buildingId'>, units: Pick<Unit, 'id' | 'dbId' | 'buildingId'>[]): string {
+  const repeated = units.some(u => u.dbId !== unit.dbId && u.id === unit.id && u.buildingId === unit.buildingId);
+  return repeated ? unit.dbId : unit.id;
+}
+
+/**
  * Pieza BIM para la unidad: la asignada a ella, si no la de su piso, si no la
  * general (sin unidades ni pisos). bim_model_units guarda el uuid de la unidad
  * (Unit.dbId), no el código.

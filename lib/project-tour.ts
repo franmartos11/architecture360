@@ -1,4 +1,5 @@
 import type { Project, TourData, Unit } from '@/types';
+import { unitPathSegment } from './site-unit';
 import { buildMiniMap, buildTourSteps, minimapReadiness, type MiniMapModel } from '@/lib/tour-minimap';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { slugify } from '@/lib/slug';
@@ -34,7 +35,8 @@ export interface TypologyInfo {
   available: number;
   /** El precio más bajo de las que están en venta (todas, si el proyecto no muestra estado). */
   fromPrice?: { amount: number; currency: string };
-  /** Código de la unidad cuando no tiene tipología cargada (el capítulo es esa sola unidad). */
+  /** Cuando la unidad no tiene tipología cargada (el capítulo es esa sola unidad): lo que va en
+   *  su link después de /unidad/ — el código, o el uuid si el código se repite en el edificio. */
   unitCode?: string;
 }
 
@@ -134,7 +136,7 @@ export function buildProjectTour(project: ProjectTourSource, labels: ChapterLabe
         info: {
           key: g.key, modelName: g.modelName, buildingId: g.buildingId, unit, autoUnitDbId: auto.dbId, candidates, available,
           ...(cheapest ? { fromPrice: { amount: cheapest.price!, currency: cheapest.currency ?? 'USD' } } : {}),
-          ...(g.code ? { unitCode: g.code } : {}),
+          ...(g.code ? { unitCode: unitPathSegment(unit, project.units) } : {}),
         },
         title: multiTower && tower ? `${g.modelName} · ${tower}` : g.modelName,
         base: multiTower ? `${slugify(g.buildingId) || g.buildingId}-${slug}` : slug,

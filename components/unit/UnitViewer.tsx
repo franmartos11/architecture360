@@ -1,6 +1,7 @@
 'use client';
 
 import VistaTab from '@/components/unit/tabs/VistaTab';
+import { unitPathSegment } from '@/lib/site-unit';
 import type { UnitView } from '@/lib/floor-views';
 import DownloadFichaButton from '@/components/unit/DownloadFichaButton';
 import { useState, useEffect, useCallback, useMemo, useSyncExternalStore, startTransition } from 'react';
@@ -419,7 +420,7 @@ export default function UnitViewer({
   // La disponible más cercana en piso, del mismo edificio.
   const nextAvailable = showStatus
     ? allUnits
-        .filter(u => u.id !== unit.id && u.status === 'available' && u.buildingId === unit.buildingId)
+        .filter(u => u.dbId !== unit.dbId && u.status === 'available' && u.buildingId === unit.buildingId)
         .sort((a, b) => Math.abs(a.floor - unit.floor) - Math.abs(b.floor - unit.floor) || a.name.localeCompare(b.name))[0]
     : undefined;
   const nextAvailableLabel = nextAvailable
@@ -993,7 +994,7 @@ export default function UnitViewer({
                 <p className="text-[12.5px] font-semibold truncate">{nextAvailableLabel}</p>
               </div>
               <TransitionLink
-                href={`${basePath}/edificio/${nextAvailable.buildingId}/unidad/${nextAvailable.id}`}
+                href={`${basePath}/edificio/${nextAvailable.buildingId}/unidad/${unitPathSegment(nextAvailable, allUnits)}`}
                 aria-label={t('plano.verUnidadN', { nombre: nextAvailable.name })}
                 className="hit-44 w-8 h-8 shrink-0 rounded-[8px] border border-[#CFC7BC] bg-white flex items-center justify-center text-[#2B2A28] hover:bg-gray-50 transition-colors"
               >

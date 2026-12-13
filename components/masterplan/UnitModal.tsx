@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { TransitionLink as Link } from '@/components/ui/TransitionUtils';
 import { useProjectBasePath } from '@/lib/project-base-path-context';
 import type { Unit } from '@/types';
+import { unitPathSegment } from '@/lib/site-unit';
 import { formatPrice, getStatusLabel, unitTypeLabel } from '@/lib/units';
 import Badge from '@/components/ui/Badge';
 import Dialog from '@/components/ui/Dialog';
@@ -11,10 +12,12 @@ import { useLocale, useT } from '@/lib/i18n/client';
 
 interface UnitModalProps {
   unit: Unit | null;
+  /** Todas las del proyecto: para saber si el código de la unidad se repite. */
+  units: Unit[];
   onClose: () => void;
 }
 
-export default function UnitModal({ unit, onClose }: UnitModalProps) {
+export default function UnitModal({ unit, units, onClose }: UnitModalProps) {
   const basePath = useProjectBasePath();
   const titleId = useId();
   // La última unidad no nula: al cerrar, el diálogo se anima con su contenido.
@@ -116,7 +119,7 @@ export default function UnitModal({ unit, onClose }: UnitModalProps) {
               <div className="px-6 py-5 border-t border-white/5 flex gap-3">
                 {canTour && (
                   <Link
-                    href={`${basePath}/edificio/${current.buildingId}/unidad/${current.id}`}
+                    href={`${basePath}/edificio/${current.buildingId}/unidad/${unitPathSegment(current, units)}`}
                     className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition-all duration-200 hover:shadow-lg hover:shadow-brand-600/25"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

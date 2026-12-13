@@ -47,9 +47,14 @@ interface CompareViewProps {
 
 export default function CompareView({ unit, allUnits, initialContentType, initialCompareUnitId, onClose, showPrice = false, showLeads = false, projectSlug }: CompareViewProps) {
   const t = useT();
-  const [compareUnitId, setCompareUnitId] = useState<string | null>(initialCompareUnitId ?? null);
-  const candidates = useMemo(() => allUnits.filter(u => u.id !== unit.id), [allUnits, unit.id]);
-  const compareUnit = candidates.find(u => u.id === compareUnitId) ?? null;
+  const candidates = useMemo(() => allUnits.filter(u => u.dbId !== unit.dbId), [allUnits, unit.dbId]);
+  // La unidad B se guarda por uuid: el código solo es único por piso. El
+  // ?compare= de la URL puede traer cualquiera de los dos (links viejos).
+  const [compareUnitId, setCompareUnitId] = useState<string | null>(() =>
+    initialCompareUnitId
+      ? (candidates.find(u => u.dbId === initialCompareUnitId) ?? candidates.find(u => u.id === initialCompareUnitId))?.dbId ?? null
+      : null);
+  const compareUnit = candidates.find(u => u.dbId === compareUnitId) ?? null;
   const availableTypes = useMemo(() => {
     const visible = CONTENT_TYPES.filter(
       ct => unitHasCompareContent(unit, ct.id) || (compareUnit ? unitHasCompareContent(compareUnit, ct.id) : false)
@@ -89,10 +94,13 @@ export default function CompareView({ unit, allUnits, initialContentType, initia
   // para poder compartir el link directo a esta comparación puntual.
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (compareUnitId) url.searchParams.set('compare', compareUnitId);
-    else url.searchParams.delete('compare');
+    // En la URL, el código si es único en el proyecto (más legible); si no, el uuid.
+    if (compareUnit) {
+      const codeIsUnique = !allUnits.some(u => u.dbId !== compareUnit.dbId && u.id === compareUnit.id);
+      url.searchParams.set('compare', codeIsUnique ? compareUnit.id : compareUnit.dbId);
+    } else url.searchParams.delete('compare');
     window.history.replaceState(null, '', url);
-  }, [compareUnitId]);
+  }, [compareUnit, allUnits]);
 
   useEffect(() => {
     return () => {
@@ -303,7 +311,7 @@ export default function CompareView({ unit, allUnits, initialContentType, initia
           <ComparePicker
             baseUnit={unit}
             candidates={candidates}
-            onSelect={u => { setCompareUnitId(u.id); setPickerOpen(false); }}
+            onSelect={u => { setCompareUnitId(u.dbId); setPickerOpen(false); }}
             onClose={() => setPickerOpen(false)}
           />
         </div>

@@ -230,7 +230,7 @@ export default function MobileUnitsList(p: MobileUnitsListProps) {
                 {g.name}
               </h2>
             )}
-            {g.rows.map(u => <Row key={u.id} unit={u} p={p} />)}
+            {g.rows.map(u => <Row key={u.dbId} unit={u} p={p} />)}
           </section>
         ))}
         </motion.div>

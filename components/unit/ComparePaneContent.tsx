@@ -125,6 +125,6 @@ export default function ComparePaneContent({ unit, contentType, bare = false }: 
     case 'plano':
       return <ImagePane url={unit.technicalPlanUrl || unit.plan3dUrl} emptyText={t('unidad.comparar.sinPlanoTecnico')} bare={bare} />;
     case 'galeria':
-      return <GalleryPane key={unit.id} images={unitGalleryImages(unit)} bare={bare} />;
+      return <GalleryPane key={unit.dbId} images={unitGalleryImages(unit)} bare={bare} />;
   }
 }

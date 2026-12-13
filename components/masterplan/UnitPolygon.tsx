@@ -18,8 +18,8 @@ function UnitPolygon({ unit, isHovered, onHover, onSelect }: UnitPolygonProps) {
   // hooks) — ninguno depende de `points`, así que no hay problema en
   // declararlos antes de calcularlo.
   const handleMouseEnter = useCallback(() => {
-    onHover(unit.id);
-  }, [onHover, unit.id]);
+    onHover(unit.dbId);
+  }, [onHover, unit.dbId]);
 
   const handleMouseLeave = useCallback(() => {
     onHover(null);

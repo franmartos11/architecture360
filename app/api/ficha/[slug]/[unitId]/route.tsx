@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { unitPathSegment } from '@/lib/site-unit';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { getSiteProject } from '@/data/project-repository';
 import { getProjectTypeConfig } from '@/lib/project-types';
@@ -66,7 +67,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     // vienen con la vista del proyecto; un campo sin traducción vigente queda
     // en castellano entero).
     const plans = localizarPlanes(await readFinancingPlans(await createClient(), project.id), view.traduccionesPlanes ?? [], locale);
-    const unitUrl = await projectCanonical(slug, `${conIdioma('', locale)}/edificio/${building.id}/unidad/${encodeURIComponent(unit.id)}`);
+    const unitUrl = await projectCanonical(slug, `${conIdioma('', locale)}/edificio/${building.id}/unidad/${encodeURIComponent(unitPathSegment(unit, project.units))}`);
     const content = buildFichaContent({
       project, unit, buildingName: building.name, building, typeConfig, plans, unitUrl,
       ref: requestUrl.searchParams.get('ref'),

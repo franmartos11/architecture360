@@ -1,6 +1,7 @@
 'use client';
 
 import DownloadFichaButton from '@/components/unit/DownloadFichaButton';
+import { unitPathSegment } from '@/lib/site-unit';
 import Segmented from '@/components/ui/Segmented';
 import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
@@ -125,7 +126,7 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
   const sameType = useMemo(() => {
     if (unitIsLand || !unit.modelName) return [];
     return allUnits
-      .filter(u => u.id !== unit.id && u.modelName === unit.modelName && u.status !== 'sold')
+      .filter(u => u.dbId !== unit.dbId && u.modelName === unit.modelName && u.status !== 'sold')
       .sort((a, b) => Math.abs(a.floor - unit.floor) - Math.abs(b.floor - unit.floor) || a.name.localeCompare(b.name));
   }, [allUnits, unit, unitIsLand]);
   const sameTypeShown = sameType.slice(0, 3);
@@ -304,8 +305,8 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
               <h2 id="unit-m-same-t" className="m-0 mb-1 text-lg font-bold">{t('unidad.m.mismaTipologia')}</h2>
               {sameTypeShown.map(u => (
                 <TransitionLink
-                  key={u.id}
-                  href={`${basePath}/edificio/${u.buildingId}/unidad/${u.id}`}
+                  key={u.dbId}
+                  href={`${basePath}/edificio/${u.buildingId}/unidad/${unitPathSegment(u, allUnits)}`}
                   className="flex items-center gap-3 min-h-[60px] px-1 border-b border-[#ECEEF1]"
                 >
                   <span className="text-base font-bold min-w-11">{u.name}</span>

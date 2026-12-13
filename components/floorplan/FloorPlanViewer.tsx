@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useMemo, useRef, startTransition } from 'react';
+import { unitPathSegment } from '@/lib/site-unit';
 import Image, { getImageProps } from 'next/image';
 import { m as motion, AnimatePresence, useReducedMotion, type Variants } from 'framer-motion';
 import { TransitionLink, useTransitionRouter } from '@/components/ui/TransitionUtils';
@@ -312,7 +313,7 @@ export default function FloorPlanViewer({
 
   const handleShare = async () => {
     if (!selectedUnit) return;
-    const url = `${window.location.origin}${basePath}/edificio/${building.id}/unidad/${selectedUnit.id}`;
+    const url = `${window.location.origin}${basePath}/edificio/${building.id}/unidad/${unitPathSegment(selectedUnit, allUnits)}`;
     const modelSuffix = !unitIsLand && selectedUnit.modelName ? ` (${selectedUnit.modelName})` : '';
     await shareLink(
       url,
@@ -537,16 +538,16 @@ export default function FloorPlanViewer({
 
   const handleEnterUnit = useCallback(() => {
     if (!selectedUnit) return;
-    router.push(`${basePath}/edificio/${building.id}/unidad/${selectedUnit.id}`);
-  }, [selectedUnit, basePath, building.id, router]);
+    router.push(`${basePath}/edificio/${building.id}/unidad/${unitPathSegment(selectedUnit, allUnits)}`);
+  }, [selectedUnit, allUnits, basePath, building.id, router]);
 
   // Entra a la unidad directo en el tab de Amenities/Ubicación — misma
   // experiencia inmersiva que ya tiene el visor de la unidad, en vez de
   // un popup aparte acá.
   const handleEnterUnitTab = useCallback((tab: 'amenities' | 'ubicacion') => {
     if (!selectedUnit) return;
-    router.push(`${basePath}/edificio/${building.id}/unidad/${selectedUnit.id}?tab=${tab}`);
-  }, [selectedUnit, basePath, building.id, router]);
+    router.push(`${basePath}/edificio/${building.id}/unidad/${unitPathSegment(selectedUnit, allUnits)}?tab=${tab}`);
+  }, [selectedUnit, allUnits, basePath, building.id, router]);
 
   // Cambiar de edificio es cambiar de página. La pastilla se mueve al tocar
   // (sin esperar a la página nueva) y el selector queda quieto durante la

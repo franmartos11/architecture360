@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import Image from 'next/image';
 import { shimmerDataUrl } from '@/lib/imagePlaceholder';
 import { formatPrice, unitIsDwelling, unitCategory, unitCategoryLabel } from '@/lib/units';
+import { unitPathSegment } from '@/lib/site-unit';
 import { useLocale, useT } from '@/lib/i18n/client';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import type { Locale } from '@/lib/i18n/locales';
@@ -159,7 +160,7 @@ export function TabsSection({ units, showPrice, unitIsLand = false, kindLabel }:
                 </span>
               </p>
             )}
-            <Pill href={`${basePath}/edificio/${activeData.sampleUnit.buildingId}/unidad/${activeData.sampleUnit.id}`} arrow size="lg" block>
+            <Pill href={`${basePath}/edificio/${activeData.sampleUnit.buildingId}/unidad/${unitPathSegment(activeData.sampleUnit, units)}`} arrow size="lg" block>
               {t('sitio.tipologias.conocer', { modelo: activeData.label })}
             </Pill>
           </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { unitPathSegment } from '@/lib/site-unit';
 import { m as motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import Image, { getImageProps } from 'next/image';
@@ -57,7 +58,7 @@ export default function AerialView({ project }: AerialViewProps) {
   // "casa": es UNA sola, así que el chip de arriba lleva directo a ella y
   // se llama como la casa, no "Unidades" (una lista de 1).
   const singleUnit = !typeConfig.hasUnitStep && project.units[0]
-    ? { href: `${basePath}/edificio/${project.units[0].buildingId}/unidad/${project.units[0].id}`, label: typeConfig.unitLabel }
+    ? { href: `${basePath}/edificio/${project.units[0].buildingId}/unidad/${unitPathSegment(project.units[0], project.units)}`, label: typeConfig.unitLabel }
     : null;
   const [currentSlide, setCurrentSlide] = useState(0);
   const [activeHotspot, setActiveHotspot] = useState<AerialHotspot | null>(null);

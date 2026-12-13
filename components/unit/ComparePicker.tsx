@@ -94,7 +94,7 @@ export default function ComparePicker({ baseUnit, candidates, onSelect, onClose 
           const thumb = u.technicalPlanUrl || u.plan3dUrl || u.interiorImageUrl;
           return (
             <button
-              key={u.id}
+              key={u.dbId}
               onClick={() => onSelect(u)}
               className="w-full flex items-center gap-3 text-left px-5 py-3 hover:bg-gray-50 transition-colors"
             >

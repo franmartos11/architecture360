@@ -1,4 +1,5 @@
 import { alternatesFor } from '@/lib/i18n/alternates';
+import { unitPathSegment } from '@/lib/site-unit';
 import { getLocale, getT } from '@/lib/i18n/server';
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -63,7 +64,7 @@ export default async function BuildingPage({ params, searchParams }: PageProps) 
     const unit = project.units.find(u => u.buildingId === building.id);
     if (unit) {
       const basePath = await getProjectBasePath(slug);
-      redirect(`${basePath}/edificio/${buildingId}/unidad/${unit.id}`);
+      redirect(`${basePath}/edificio/${buildingId}/unidad/${unitPathSegment(unit, project.units)}`);
     }
   }
 

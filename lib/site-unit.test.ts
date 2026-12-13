@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { BimModel, Building, Unit } from '@/types';
-import { findSiteUnit, unitBimModel } from './site-unit';
+import { findSiteUnit, unitBimModel, unitPathSegment } from './site-unit';
 
 const unit = (over: Partial<Unit>): Unit => ({
   id: '101', dbId: 'u-x', name: '101', buildingId: 'b-norte', floorId: 'f-1', floor: 1, type: '2amb' as Unit['type'],
@@ -68,5 +68,22 @@ describe('unitBimModel', () => {
     expect(unitBimModel([general], u)?.id).toBe('general');
     expect(unitBimModel([model({ id: 'x', unitIds: ['u-norte-101'] })], u)).toBeUndefined();
     expect(unitBimModel(undefined, u)).toBeUndefined();
+  });
+});
+
+describe('unitPathSegment', () => {
+  const a1 = unit({ id: 'Modelo A', dbId: 'u-a1', floorId: 'f-1' });
+  const a2 = unit({ id: 'Modelo A', dbId: 'u-a2', floorId: 'f-2', floor: 2 });
+  const aSur = unit({ id: 'Modelo B', dbId: 'u-bs', buildingId: 'b-sur' });
+  const bNorte = unit({ id: 'Modelo B', dbId: 'u-bn' });
+
+  it('usa el código cuando no se repite en el edificio', () => {
+    expect(unitPathSegment(aSur, [a1, a2, aSur, bNorte])).toBe('Modelo B');
+    expect(unitPathSegment(bNorte, [a1, a2, aSur, bNorte])).toBe('Modelo B');
+  });
+
+  it('usa el uuid cuando otra unidad del mismo edificio tiene el mismo código', () => {
+    expect(unitPathSegment(a1, [a1, a2])).toBe('u-a1');
+    expect(unitPathSegment(a2, [a1, a2])).toBe('u-a2');
   });
 });
