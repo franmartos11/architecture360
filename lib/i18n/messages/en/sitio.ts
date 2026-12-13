@@ -360,6 +360,14 @@ export const sitio: Record<keyof typeof es, string> = {
   'sitio.noEncontrado.otros': 'See other projects',
   'sitio.noEncontrado.esTuProyecto': 'Is this your project?',
   'sitio.noEncontrado.paraPublicar': 'to preview and publish it.',
+
+  // Error al cargar una página del sitio (app/proyecto/error.tsx y [slug]/error.tsx)
+  'sitio.error.eyebrow': 'Something went wrong',
+  'sitio.error.titulo': 'We couldn\'t load this page',
+  'sitio.error.texto': 'It\'s usually a temporary problem. Please try again in a few seconds.',
+  'sitio.error.reintentar': 'Try again',
+  'sitio.error.inicio': 'Go to home',
+  'sitio.error.codigo': 'Error code: {codigo}',
   'sitio.paginas.titulo': '{nombre} | {seccion}',
   'sitio.paginas.amenitiesDescripcion': 'Discover and tour the amenities of {nombre} in 360°.',
   'sitio.paginas.recorridoTitulo': '360° tour',

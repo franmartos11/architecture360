@@ -359,6 +359,14 @@ export const sitio = {
   'sitio.noEncontrado.otros': 'Ver otros proyectos',
   'sitio.noEncontrado.esTuProyecto': '¿Es tu proyecto?',
   'sitio.noEncontrado.paraPublicar': 'para ver la vista previa y publicarlo.',
+
+  // Error al cargar una página del sitio (app/proyecto/error.tsx y [slug]/error.tsx)
+  'sitio.error.eyebrow': 'Algo salió mal',
+  'sitio.error.titulo': 'No pudimos cargar esta página',
+  'sitio.error.texto': 'Suele ser un problema momentáneo. Probá de nuevo en unos segundos.',
+  'sitio.error.reintentar': 'Reintentar',
+  'sitio.error.inicio': 'Ir al inicio',
+  'sitio.error.codigo': 'Código de error: {codigo}',
   'sitio.paginas.titulo': '{nombre} | {seccion}',
   'sitio.paginas.amenitiesDescripcion': 'Conocé y recorré en 360° las amenities de {nombre}.',
   'sitio.paginas.recorridoTitulo': 'Recorrido 360°',
