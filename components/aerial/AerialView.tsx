@@ -72,24 +72,11 @@ export default function AerialView({ project }: AerialViewProps) {
   const [animationDone, setAnimationDone] = useState(false);
   const isReady = mediaLoaded && animationDone;
 
-  // Si no se cargó ninguna vista aérea/frontal como slide propio pero sí
-  // hay una imagen de masterplan, se arma un slide sintético a partir de
-  // ella con un pin por cada edificio (para una casa: un pin al centro,
-  // que lleva a la casa). Antes esto era una pantalla vacía sin salida.
-  const slides: AerialSlide[] = project.aerialSlides.length > 0
-    ? project.aerialSlides
-    : project.masterplanImage
-      ? [{
-          id: 'masterplan-fallback',
-          imageUrl: project.masterplanImage,
-          label: '',
-          hotspots: project.buildings.map((b, i) => ({
-            buildingId: b.id,
-            x: project.buildings.length === 1 ? 50 : (100 / (project.buildings.length + 1)) * (i + 1),
-            y: 55,
-          })),
-        }]
-      : [];
+  // Solo las vistas aéreas/frontales cargadas. La imagen principal
+  // (portada) ya no se usa de reemplazo: sin vistas no hay sección (la
+  // página da 404 y la barra no la ofrece, ver lib/project-content.ts);
+  // en la vista previa del borrador se ve el mensaje de vacío.
+  const slides: AerialSlide[] = project.aerialSlides;
 
   const slide: AerialSlide | undefined = slides[currentSlide];
 

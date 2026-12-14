@@ -9,7 +9,6 @@ function project(over: Partial<Source> = {}): Source {
     pointsOfInterest: [],
     units: [],
     aerialSlides: [],
-    masterplanImage: '',
     buildings: [],
     projectType: 'edificio',
     saleMode: 'venta',
@@ -39,9 +38,9 @@ describe('projectHasContent', () => {
     expect(projectHasContent(project({ latitude: 0, longitude: 0 })).location).toBe(true);
   });
 
-  it('fachada: con vista aérea o con imagen de masterplan', () => {
+  it('fachada: solo con vista aérea; la imagen principal (portada) sola no alcanza', () => {
     expect(projectHasContent(project({ aerialSlides: [{}] as unknown as Source['aerialSlides'] })).facade).toBe(true);
-    expect(projectHasContent(project({ masterplanImage: 'https://x/m.jpg' })).facade).toBe(true);
+    expect(projectHasContent({ ...project(), masterplanImage: 'https://x/m.jpg' } as Source).facade).toBe(false);
   });
 
   it('unidades y recorrido (un recorrido sin escenas no cuenta: el link llevaría a una pantalla vacía)', () => {

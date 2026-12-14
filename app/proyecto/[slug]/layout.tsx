@@ -130,7 +130,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
           buildingNames={Object.fromEntries(project.buildings.map(b => [b.id, b.name]))}
           explore={{
             hasFacade: inNav(content.facade),
-            facadeImage: project.aerialSlides[0]?.imageUrl || project.masterplanImage || undefined,
+            facadeImage: project.aerialSlides[0]?.imageUrl || undefined,
             facadeDetail: project.aerialSlides.length > 1 ? t('sitio.layout.angulos', { n: project.aerialSlides.length }) : t('sitio.layout.vistaAerea'),
             plans: plansBuilding && {
               buildingId: plansBuilding.id,
