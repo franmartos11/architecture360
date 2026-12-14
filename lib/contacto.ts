@@ -1,6 +1,7 @@
 import type { Unit } from '@/types';
 import type { T } from '@/lib/i18n/t';
 import { unitAgreement, type ProjectTypeConfig } from '@/lib/project-types';
+import { z } from 'zod';
 
 // Botón de consulta del sitio: formulario o WhatsApp directo, al número del
 // bot o a uno cargado a mano. Spec: docs/superpowers/specs/2026-12-02-boton-consulta-whatsapp-design.md
@@ -15,6 +16,12 @@ export interface ProjectContacto {
 }
 
 export const CONTACTO_POR_DEFECTO: ProjectContacto = { modo: 'formulario', whatsapp: null };
+
+/** Correo de avisos de consultas del proyecto: sin espacios y en minúsculas. Vacío o inválido → null. */
+export function normalizarEmailAvisos(input: string | null | undefined): string | null {
+  const email = input?.trim().toLowerCase();
+  return email && email.length <= 254 && z.email().safeParse(email).success ? email : null;
+}
 
 /** Solo dígitos, con código de país, entre 8 y 15. Con letras o fuera de rango → null. */
 export function normalizarWhatsapp(input: string | null | undefined): string | null {

@@ -15,7 +15,7 @@ import { themeConfigSchema, sectionConfigSchema, processGallerySchema, beforeAft
 import { serverError } from '@/lib/api-errors';
 import { removeOrphanedMedia } from '@/lib/storage-cleanup';
 import type { ConstructionProgress } from '@/types';
-import { normalizarWhatsapp } from '@/lib/contacto';
+import { normalizarEmailAvisos, normalizarWhatsapp } from '@/lib/contacto';
 
 const TRIAL_PUBLISH_ERROR = 'Tu prueba venció: no se puede publicar. Escribinos para seguir.';
 
@@ -62,6 +62,8 @@ const projectPatchSchema = z.object({
   contactoModo: z.enum(['formulario', 'whatsapp']).optional(),
   contactoWhatsappOrigen: z.enum(['bot', 'manual']).optional(),
   contactoWhatsappManual: z.string().max(40).nullable().optional(),
+  consultasEmail: z.string().max(254).nullable().optional(),
+  consultasEmailActivo: z.boolean().optional(),
   commonAreasTour: commonAreasTourSchema.optional(),
   tourOrientationDegrees: z.number().min(0).max(360).nullable().optional(),
   // Recorrido completo del proyecto (Inmersivo → Recorrido): capítulos
@@ -216,7 +218,8 @@ export async function PATCH(request: Request) {
   if ((body.published !== undefined || body.slug !== undefined) && !hasRole(role, 'administrador')) {
     return NextResponse.json({ error: 'Solo un administrador o el dueño puede publicar o cambiar la dirección del sitio' }, { status: 403 });
   }
-  const tocaContacto = body.contactoModo !== undefined || body.contactoWhatsappOrigen !== undefined || body.contactoWhatsappManual !== undefined;
+  const tocaContacto = body.contactoModo !== undefined || body.contactoWhatsappOrigen !== undefined || body.contactoWhatsappManual !== undefined
+    || body.consultasEmail !== undefined || body.consultasEmailActivo !== undefined;
   if (tocaContacto && !hasRole(role, 'administrador')) {
     return NextResponse.json({ error: 'Solo un administrador o el dueño puede cambiar el botón de consulta' }, { status: 403 });
   }
@@ -226,6 +229,14 @@ export async function PATCH(request: Request) {
     contactoManual = normalizarWhatsapp(body.contactoWhatsappManual);
     if (body.contactoWhatsappManual?.trim() && !contactoManual) {
       return NextResponse.json({ error: 'El número de WhatsApp tiene que tener entre 8 y 15 dígitos, con código de país.' }, { status: 400 });
+    }
+  }
+  // Correo de avisos de consultas: vacío/null lo borra; si vino algo, tiene que ser un correo.
+  let consultasEmail: string | null | undefined;
+  if (body.consultasEmail !== undefined) {
+    consultasEmail = normalizarEmailAvisos(body.consultasEmail);
+    if (body.consultasEmail?.trim() && !consultasEmail) {
+      return NextResponse.json({ error: 'El correo para avisos de consultas no es válido.' }, { status: 400 });
     }
   }
 
@@ -287,6 +298,8 @@ export async function PATCH(request: Request) {
   if (body.contactoModo !== undefined) updates.contacto_modo = body.contactoModo;
   if (body.contactoWhatsappOrigen !== undefined) updates.contacto_whatsapp_origen = body.contactoWhatsappOrigen;
   if (contactoManual !== undefined) updates.contacto_whatsapp_manual = contactoManual;
+  if (consultasEmail !== undefined) updates.consultas_email = consultasEmail;
+  if (body.consultasEmailActivo !== undefined) updates.consultas_email_activo = body.consultasEmailActivo;
   if (body.commonAreasTour !== undefined) updates.common_areas_tour = body.commonAreasTour;
   if (body.tourOrientationDegrees !== undefined) updates.tour_orientation_degrees = body.tourOrientationDegrees;
   if (body.projectTourSettings !== undefined) updates.project_tour_settings = body.projectTourSettings;

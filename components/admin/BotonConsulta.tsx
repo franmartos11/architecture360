@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { SegmentedTabs } from '@/components/admin/panel-ui';
 import { useToast } from '@/components/ui/ToastProvider';
 import { withActiveProject } from '@/lib/active-project-context';
-import { normalizarWhatsapp, type ContactoModo, type ContactoOrigen } from '@/lib/contacto';
+import { normalizarEmailAvisos, normalizarWhatsapp, type ContactoModo, type ContactoOrigen } from '@/lib/contacto';
 
 // "Botón de consulta": los "Consultar" del sitio abren el formulario o
 // WhatsApp directo con el mensaje ya escrito, al número del bot o a uno
@@ -13,11 +13,15 @@ import { normalizarWhatsapp, type ContactoModo, type ContactoOrigen } from '@/li
 
 const ERROR_NUMERO = 'Tiene que tener entre 8 y 15 dígitos, con código de país (ej. 549351…).';
 
-export default function BotonConsulta({ projectId, modo: modoInicial, origen: origenInicial, manual: manualInicial, puede }: {
+export default function BotonConsulta({ projectId, modo: modoInicial, origen: origenInicial, manual: manualInicial, email: emailInicial = null, emailActivo: emailActivoInicial = true, puede }: {
   projectId: string;
   modo: ContactoModo;
   origen: ContactoOrigen;
   manual: string | null;
+  /** Correo extra que recibe los avisos de consultas. */
+  email?: string | null;
+  /** Interruptor del correo de avisos: apagado no manda nada, pero el correo queda. */
+  emailActivo?: boolean;
   puede: boolean;
 }) {
   const toast = useToast();
@@ -29,6 +33,10 @@ export default function BotonConsulta({ projectId, modo: modoInicial, origen: or
   const [borrador, setBorrador] = useState(manualInicial ?? '');
   const [errorNumero, setErrorNumero] = useState<string | null>(null);
   const [numeroBot, setNumeroBot] = useState<string | null>(null);
+  const [email, setEmail] = useState(emailInicial ?? '');
+  const [borradorEmail, setBorradorEmail] = useState(emailInicial ?? '');
+  const [errorEmail, setErrorEmail] = useState<string | null>(null);
+  const [emailActivo, setEmailActivo] = useState(emailActivoInicial);
 
   useEffect(() => {
     let vivo = true;
@@ -90,6 +98,28 @@ export default function BotonConsulta({ projectId, modo: modoInicial, origen: or
     );
   };
 
+  const guardarEmail = () => {
+    const texto = borradorEmail.trim();
+    const normal = normalizarEmailAvisos(texto);
+    if (texto && !normal) {
+      setErrorEmail('Revisá el correo (ej. nombre@gmail.com).');
+      return;
+    }
+    setErrorEmail(null);
+    const valor = normal ?? '';
+    setBorradorEmail(valor);
+    if (valor === email) return;
+    const antes = email;
+    setEmail(valor);
+    void guardar({ consultasEmail: valor || null }, () => { setEmail(antes); setBorradorEmail(antes); });
+  };
+
+  const cambiarEmailActivo = () => {
+    const antes = emailActivo;
+    setEmailActivo(!antes);
+    void guardar({ consultasEmailActivo: !antes }, () => setEmailActivo(antes));
+  };
+
   const numeroEfectivo = origen === 'bot' ? numeroBot : normalizarWhatsapp(manual);
 
   return (
@@ -143,6 +173,41 @@ export default function BotonConsulta({ projectId, modo: modoInicial, origen: or
                 ? <span className="text-xs text-red-700">{errorNumero}</span>
                 : <span className="text-xs text-gray-500">Con código de país y de área, sin el 0 ni el 15.</span>}
             </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-3 max-w-xs">
+              <label htmlFor={`consultas-email-${projectId}`} className="text-sm font-semibold text-gray-900">Correo para avisos de consultas</label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={emailActivo}
+                aria-label="Mandar avisos a este correo"
+                onClick={cambiarEmailActivo}
+                className={`relative shrink-0 w-11 h-7 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${emailActivo ? 'bg-brand-700' : 'bg-gray-300'}`}
+              >
+                <span className={`absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-[left] ${emailActivo ? 'left-[19px]' : 'left-[3px]'}`} />
+              </button>
+            </div>
+            <input
+              id={`consultas-email-${projectId}`}
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="Ej. ventas@tuempresa.com"
+              value={borradorEmail}
+              onChange={e => { setBorradorEmail(e.target.value); setErrorEmail(null); }}
+              onBlur={guardarEmail}
+              aria-invalid={!!errorEmail}
+              className="w-full max-w-xs h-10 px-3 rounded-lg border border-gray-300 text-sm text-gray-900 outline-none focus:border-gray-900 disabled:bg-gray-50"
+            />
+            {errorEmail
+              ? <span className="text-xs text-red-700">{errorEmail}</span>
+              : <span className="text-xs text-gray-500">
+                  {emailActivo
+                    ? 'Le llega un mail con cada consulta de este proyecto, además de al equipo. No necesita cuenta.'
+                    : 'Apagado: no se le manda nada. El correo queda guardado para cuando lo prendas.'}
+                </span>}
           </div>
 
           {modo === 'whatsapp' && !numeroEfectivo && (

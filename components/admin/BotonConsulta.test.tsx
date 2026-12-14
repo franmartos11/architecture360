@@ -119,4 +119,54 @@ describe('BotonConsulta', () => {
     expect(screen.getByRole('radio', { name: 'WhatsApp directo' }).matches(':disabled')).toBe(true);
     expect(screen.getByLabelText('Número de WhatsApp').matches(':disabled')).toBe(true);
   });
+  it('correo de avisos: al salir del campo guarda el correo normalizado', async () => {
+    const f = stubFetch(null);
+    render(<BotonConsulta {...props} />);
+    const campo = screen.getByLabelText('Correo para avisos de consultas');
+    fireEvent.change(campo, { target: { value: ' Santiago@Gmail.com ' } });
+    fireEvent.blur(campo);
+    await waitFor(() => expect(patches(f)).toHaveLength(1));
+    expect(patches(f)[0].body).toEqual({ consultasEmail: 'santiago@gmail.com' });
+    expect((campo as HTMLInputElement).value).toBe('santiago@gmail.com');
+  });
+
+  it('correo de avisos inválido: muestra el error y no guarda', async () => {
+    const f = stubFetch(null);
+    render(<BotonConsulta {...props} email="a@b.com" />);
+    const campo = screen.getByLabelText('Correo para avisos de consultas');
+    fireEvent.change(campo, { target: { value: 'santiago' } });
+    fireEvent.blur(campo);
+    expect(await screen.findByText(/Revisá el correo/)).toBeTruthy();
+    expect(patches(f)).toHaveLength(0);
+  });
+
+  it('correo de avisos: si falla el guardado, vuelve al anterior', async () => {
+    stubFetch(null, false);
+    render(<BotonConsulta {...props} email="a@b.com" />);
+    const campo = screen.getByLabelText('Correo para avisos de consultas') as HTMLInputElement;
+    fireEvent.change(campo, { target: { value: 'c@d.com' } });
+    fireEvent.blur(campo);
+    await waitFor(() => expect(campo.value).toBe('a@b.com'));
+    expect(toast).toHaveBeenCalled();
+  });
+  it('interruptor del correo: apagarlo guarda consultasEmailActivo false y lo explica', async () => {
+    const f = stubFetch(null);
+    render(<BotonConsulta {...props} email="a@b.com" />);
+    const sw = screen.getByRole('switch', { name: 'Mandar avisos a este correo' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sw);
+    await waitFor(() => expect(patches(f)).toHaveLength(1));
+    expect(patches(f)[0].body).toEqual({ consultasEmailActivo: false });
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText(/Apagado: no se le manda nada/)).toBeTruthy();
+  });
+
+  it('interruptor del correo: si falla el guardado, vuelve como estaba', async () => {
+    stubFetch(null, false);
+    render(<BotonConsulta {...props} email="a@b.com" emailActivo={false} />);
+    const sw = screen.getByRole('switch', { name: 'Mandar avisos a este correo' });
+    fireEvent.click(sw);
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+  });
 });

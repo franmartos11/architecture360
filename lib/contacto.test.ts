@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { normalizarWhatsapp, resolverContacto, mensajeConsulta, urlWhatsapp, abrirWhatsapp } from './contacto';
+import { normalizarEmailAvisos, normalizarWhatsapp, resolverContacto, mensajeConsulta, urlWhatsapp, abrirWhatsapp } from './contacto';
 import { crearT } from '@/lib/i18n/t';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import type { Unit } from '@/types';
@@ -93,5 +93,14 @@ describe('abrirWhatsapp', () => {
     const win = { open: vi.fn(() => null), location: { href: 'https://sitio' } };
     abrirWhatsapp('https://wa.me/1?text=x', win);
     expect(win.location.href).toBe('https://wa.me/1?text=x');
+  });
+});
+
+describe('normalizarEmailAvisos', () => {
+  it('saca espacios y pasa a minúsculas', () => {
+    expect(normalizarEmailAvisos('  Santiagobianchie@Gmail.com ')).toBe('santiagobianchie@gmail.com');
+  });
+  it('vacío, null o inválido → null', () => {
+    for (const v of ['', '   ', null, undefined, 'santiago', 'a@b', 'a b@c.com']) expect(normalizarEmailAvisos(v)).toBeNull();
   });
 });

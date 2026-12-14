@@ -7,7 +7,7 @@ import { parseJsonBody } from '@/lib/api-validate';
 import { sanitizeText, sanitizeMultiline, escapeHtml } from '@/lib/sanitize';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/request-ip';
-import { leadRecipientIds } from '@/lib/lead-recipients';
+import { consultasEmailDe, extraSiFalta, leadRecipientIds } from '@/lib/lead-recipients';
 import { companyLeadRecipientIds, type CompanyRole } from '@/lib/company-roles';
 import { unitOfProject, isUuid } from '@/lib/analytics/project-unit';
 import { normalizeRef } from '@/lib/analytics/ref';
@@ -145,17 +145,18 @@ export async function POST(request: Request) {
       let recipientIds: string[];
       if (project.company_id) {
         // Proyecto de una empresa: avisan sus administradores y gestores. Si no
-        // se puede leer el equipo no se manda nada (no se cae al dueño: puede
-        // que ya no esté en la empresa).
+        // se puede leer el equipo no se avisa a nadie del equipo (no se cae al
+        // dueño: puede que ya no esté en la empresa); el correo del proyecto sí.
         const { data, error: membersError } = await admin
           .from('company_members')
           .select('user_id, role')
           .eq('company_id', project.company_id);
         if (membersError) {
           console.error('[leads] no se pudieron leer los miembros de la empresa', membersError);
-          return;
+          recipientIds = [];
+        } else {
+          recipientIds = companyLeadRecipientIds((data ?? []) as { user_id: string; role: CompanyRole }[]);
         }
-        recipientIds = companyLeadRecipientIds((data ?? []) as { user_id: string; role: CompanyRole }[]);
       } else {
         let members: { user_id: string; role: MemberRole; status: string }[] = [];
         try {
@@ -171,28 +172,36 @@ export async function POST(request: Request) {
         recipientIds = leadRecipientIds(project.owner_id, members);
       }
 
+      // El correo de avisos del proyecto (si hay) va además del equipo, sin la
+      // línea del panel: es alguien que atiende consultas sin cuenta.
+      const datos = `<p><strong>${escapeHtml(name)}</strong> dejó sus datos en <strong>${escapeHtml(project.name)}</strong>.</p>
+            ${marca ? `<p><strong>${marca}</strong></p>` : ''}
+            <p>Email: ${escapeHtml(body.email)}<br>Teléfono: ${escapeHtml(sanitizeText(body.phone, 40))}</p>
+            ${message ? `<p>Mensaje: ${escapeHtml(message)}</p>` : ''}`;
+      const html = `${datos}
+            <p>Entrá a tu panel de administración → Leads para ver el detalle.</p>`;
+      const enviados: string[] = [];
       // Un try/catch por destinatario: que falle un email no corta a los demás.
+      // escapeHtml en el html porque va directo a un email: name/message ya
+      // están sanitizados (texto plano) para el insert, pero un email
+      // interpreta HTML y un "<" o "&" suelto rompería el markup.
       for (const userId of recipientIds) {
         try {
           const { data: { user: recipient } } = await admin.auth.admin.getUserById(userId);
           if (recipient?.email) {
-            // escapeHtml acá porque esto va directo a un email en HTML, no a
-            // la base — name/message ya están sanitizados (texto plano) para
-            // el insert de arriba, pero un email interpreta HTML, así que
-            // igual hay que escapar por si el texto plano contiene "<"/"&"
-            // sueltos que romperían el markup del mensaje.
-            await sendEmail({
-              to: recipient.email,
-              subject: `Nuevo lead en ${project.name}`,
-              html: `<p><strong>${escapeHtml(name)}</strong> dejó sus datos en <strong>${escapeHtml(project.name)}</strong>.</p>
-            ${marca ? `<p><strong>${marca}</strong></p>` : ''}
-            <p>Email: ${escapeHtml(body.email)}<br>Teléfono: ${escapeHtml(sanitizeText(body.phone, 40))}</p>
-            ${message ? `<p>Mensaje: ${escapeHtml(message)}</p>` : ''}
-            <p>Entrá a tu panel de administración → Leads para ver el detalle.</p>`,
-            });
+            await sendEmail({ to: recipient.email, subject: `Nuevo lead en ${project.name}`, html });
+            enviados.push(recipient.email);
           }
         } catch (err) {
           console.error('[leads] no se pudo notificar a', userId, err);
+        }
+      }
+      const extra = extraSiFalta(await consultasEmailDe(admin, project.id), enviados);
+      if (extra) {
+        try {
+          await sendEmail({ to: extra, subject: `Nuevo lead en ${project.name}`, html: datos });
+        } catch (err) {
+          console.error('[leads] no se pudo notificar al correo de avisos del proyecto', err);
         }
       }
     } catch (err) {

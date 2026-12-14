@@ -606,6 +606,32 @@ describe('PATCH /api/admin/project', () => {
       }
     });
 
+    it('correo de avisos: un administrador lo guarda normalizado; vacío lo borra', async () => {
+      const supabase = conRol('administrador', [{ data: { id: 'project-1' }, error: null }, { data: { id: 'project-1' }, error: null }]);
+      expect((await PATCH(jsonRequest('http://localhost/api/admin/project', { consultasEmail: ' Santiago@Gmail.com ' }))).status).toBe(200);
+      expect(supabase.from.mock.results[0].value.update.mock.calls[0][0]).toMatchObject({ consultas_email: 'santiago@gmail.com' });
+      await PATCH(jsonRequest('http://localhost/api/admin/project', { consultasEmail: '' }));
+      expect(supabase.from.mock.results[1].value.update.mock.calls[0][0]).toHaveProperty('consultas_email', null);
+    });
+
+    it('interruptor del correo: un administrador lo guarda; un editor no (403)', async () => {
+      const admin = conRol('administrador');
+      expect((await PATCH(jsonRequest('http://localhost/api/admin/project', { consultasEmailActivo: false }))).status).toBe(200);
+      expect(admin.from.mock.results[0].value.update.mock.calls[0][0]).toHaveProperty('consultas_email_activo', false);
+      const editor = conRol('editor');
+      expect((await PATCH(jsonRequest('http://localhost/api/admin/project', { consultasEmailActivo: true }))).status).toBe(403);
+      expect(editor.from).not.toHaveBeenCalled();
+    });
+
+    it('correo de avisos inválido: 400; un editor no puede: 403', async () => {
+      const dueño = conRol('dueño');
+      expect((await PATCH(jsonRequest('http://localhost/api/admin/project', { consultasEmail: 'santiago' }))).status).toBe(400);
+      expect(dueño.from).not.toHaveBeenCalled();
+      const editor = conRol('editor');
+      expect((await PATCH(jsonRequest('http://localhost/api/admin/project', { consultasEmail: 'a@b.com' }))).status).toBe(403);
+      expect(editor.from).not.toHaveBeenCalled();
+    });
+
     it('modo fuera del enum: 400', async () => {
       conRol('dueño');
       const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { contactoModo: 'otro' }));

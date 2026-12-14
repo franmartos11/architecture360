@@ -28,6 +28,10 @@ export interface ProjectRow {
   contacto_whatsapp_origen?: string | null;
   /** Número manual (solo dígitos, con código de país). */
   contacto_whatsapp_manual?: string | null;
+  /** Correo extra que recibe los avisos de consultas (además del equipo). Sin migrar, undefined. */
+  consultas_email?: string | null;
+  /** Interruptor del correo de avisos: false lo apaga sin borrarlo. Sin migrar, undefined (prendido). */
+  consultas_email_activo?: boolean | null;
   amenities: string[];
   common_areas_tour: TourData | null;
   tour_orientation_degrees: number | null;

@@ -16,7 +16,7 @@ import type {
 import { escapeHtml } from '@/lib/sanitize';
 import { marcaIdioma } from '@/lib/lead-locale';
 import type { Locale } from '@/lib/i18n/locales';
-import { leadRecipientIds } from '@/lib/lead-recipients';
+import { consultasEmailDe, extraSiFalta, leadRecipientIds } from '@/lib/lead-recipients';
 import { companyLeadRecipientIds, type CompanyRole } from '@/lib/company-roles';
 import { LEAD_COLUMNS, phoneTail } from '@/lib/lead-columns';
 import type { RegistroUsoIa } from './ia/uso';
@@ -975,18 +975,39 @@ export async function emailNuevoLead(
   const html = `<p><strong>${escapeHtml(d.nombre?.trim() || 'Sin nombre')}</strong> dejó sus datos ${canal === 'web' ? 'en el chat del sitio de' : 'por WhatsApp en'} <strong>${escapeHtml(proyecto)}</strong>.</p>
             <p>Email: ${escapeHtml(d.email || '—')}<br>Teléfono: ${escapeHtml(telefono)}</p>
             ${marca ? `<p><strong>${marca}</strong></p>` : ''}
-            <p>Mensaje: ${escapeHtml(d.resumen)}</p>
-            <p>Entrá a tu panel de administración → Leads para ver el detalle.</p>`;
-  await emailAlEquipo(sb, projectId, `Nuevo lead en ${proyecto}`, html, 'nuevo lead');
+            <p>Mensaje: ${escapeHtml(d.resumen)}</p>`;
+  await emailAlEquipo(sb, projectId, `Nuevo lead en ${proyecto}`, `${html}
+            <p>Entrá a tu panel de administración → Leads para ver el detalle.</p>`, 'nuevo lead', html);
 }
 
 /**
- * Email al dueño y al equipo comercial del proyecto (ver lib/lead-recipients).
- * Sin RESEND_API_KEY no hace nada. Nunca rechaza: un try/catch por destinatario.
+ * Email al dueño y al equipo comercial del proyecto (ver lib/lead-recipients),
+ * y al correo de avisos del proyecto si tiene uno (con htmlExtra: sin la línea
+ * del panel, no tiene cuenta). Sin RESEND_API_KEY no hace nada. Nunca rechaza:
+ * un try/catch por destinatario, y si falla la lectura del equipo el correo
+ * del proyecto sale igual.
  */
-async function emailAlEquipo(sb: SupabaseClient, projectId: string, asunto: string, html: string, que: string): Promise<void> {
+async function emailAlEquipo(
+  sb: SupabaseClient,
+  projectId: string,
+  asunto: string,
+  html: string,
+  que: string,
+  htmlExtra: string = html,
+): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return;
+  const resend = new Resend(apiKey);
+  const enviar = async (to: string, cuerpo: string) => {
+    const { error } = await resend.emails.send({
+      from: process.env.EMAIL_FROM || 'onboarding@resend.dev',
+      to,
+      subject: asunto,
+      html: cuerpo,
+    });
+    if (error) throw new Error(`resend: ${error.message}`);
+  };
+  const enviados: string[] = [];
   try {
     const { data: p, error } = await sb.from('projects').select('owner_id, company_id').eq('id', projectId).maybeSingle();
     revisar('emailAlEquipo: select projects', error);
@@ -1002,7 +1023,7 @@ async function emailAlEquipo(sb: SupabaseClient, projectId: string, asunto: stri
       destinatarios = companyLeadRecipientIds((data ?? []) as { user_id: string; role: CompanyRole }[]);
     } else {
       const ownerId = proy?.owner_id;
-      if (!ownerId) return;
+      if (!ownerId) throw new Error('el proyecto no tiene dueño');
       let miembros: { user_id: string; role: MemberRole; status: string }[] = [];
       try {
         const { data, error: eM } = await sb
@@ -1020,20 +1041,14 @@ async function emailAlEquipo(sb: SupabaseClient, projectId: string, asunto: stri
       destinatarios = leadRecipientIds(ownerId, miembros);
     }
 
-    const resend = new Resend(apiKey);
     for (const userId of destinatarios) {
       try {
         const { data: u, error: e2 } = await sb.auth.admin.getUserById(userId);
         if (e2) throw new Error(`auth.admin.getUserById: ${e2.message}`);
         const to = u.user?.email;
         if (!to) continue;
-        const { error: e3 } = await resend.emails.send({
-          from: process.env.EMAIL_FROM || 'onboarding@resend.dev',
-          to,
-          subject: asunto,
-          html,
-        });
-        if (e3) throw new Error(`resend: ${e3.message}`);
+        await enviar(to, html);
+        enviados.push(to);
       } catch (err) {
         console.error(
           `[wa repo] no se pudo mandar el email de ${que}:`,
@@ -1044,6 +1059,16 @@ async function emailAlEquipo(sb: SupabaseClient, projectId: string, asunto: stri
   } catch (err) {
     console.error(
       `[wa repo] no se pudo mandar el email de ${que}:`,
+      err instanceof Error ? err.message : 'error desconocido',
+    );
+  }
+  const extra = extraSiFalta(await consultasEmailDe(sb, projectId), enviados);
+  if (!extra) return;
+  try {
+    await enviar(extra, htmlExtra);
+  } catch (err) {
+    console.error(
+      `[wa repo] no se pudo mandar el email de ${que} al correo del proyecto:`,
       err instanceof Error ? err.message : 'error desconocido',
     );
   }

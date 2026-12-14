@@ -4930,3 +4930,81 @@ grant execute on function start_trial_from_whatsapp(text, text, text, uuid) to s
 -- Spec: docs/superpowers/specs/2026-11-25-multi-idioma-design.md (etapa 3)
 -- Idioma del comprador que dejó el contacto. Las filas viejas quedan en 'es'.
 alter table leads add column if not exists locale text not null default 'es' check (locale in ('es', 'en'));
+
+-- ─── Correo de avisos de consultas por proyecto (2026-12-14) ─────────
+-- Además del equipo, a este correo le llega el mail de cada consulta del
+-- proyecto (formulario, chat del sitio, bot). Lo carga un administrador en
+-- Configuración → Botón de consulta. Ver lib/lead-recipients.ts (consultasEmailDe).
+-- Como el resto del botón de consulta, solo lo cambia un administrador o más
+-- (la guarda de abajo es la última versión de guard_project_owner_fields,
+-- igual a la anterior más consultas_email). Correr después del alter.
+alter table projects add column if not exists consultas_email text;
+-- Interruptor: apagado no manda el aviso, pero el correo queda guardado.
+alter table projects add column if not exists consultas_email_activo boolean not null default true;
+
+create or replace function guard_project_owner_fields() returns trigger
+language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_transfer boolean := coalesce(current_setting('app.ownership_transfer', true), '') = 'on';
+begin
+  if new.owner_id is distinct from old.owner_id and not v_transfer then
+    raise exception 'El dueño de un proyecto solo cambia aceptando una transferencia de propiedad'
+      using errcode = '42501';
+  end if;
+
+  if new.company_id is distinct from old.company_id and auth.uid() is not null then
+    raise exception 'Un proyecto no se puede pasar a otra empresa'
+      using errcode = '42501';
+  end if;
+
+  -- if anidado: project_role_rank solo se evalúa con un usuario logueado
+  -- (anon no tiene execute sobre ella).
+  if new.show_in_portfolio is distinct from old.show_in_portfolio
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 4 then
+      raise exception 'Solo un administrador de la empresa puede mostrar u ocultar el proyecto en el portfolio'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  if (new.published is distinct from old.published or new.slug is distinct from old.slug)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador puede publicar, despublicar o cambiar la dirección del proyecto'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  -- Prueba vencida: no vuelve a publicar (ver arriba).
+  if new.published is true
+     and old.published is not true
+     and auth.uid() is not null
+     and not v_transfer
+     and old.company_id is not null then
+    if not company_is_live(old.company_id) then
+      raise exception 'PRUEBA_VENCIDA'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  -- Botón de consulta (a dónde van las consultas del sitio): administrador.
+  -- Sin esto un editor podría mandarse los leads a su número escribiendo
+  -- directo con su sesión, salteando el chequeo de la API.
+  if (new.contacto_modo is distinct from old.contacto_modo
+      or new.contacto_whatsapp_origen is distinct from old.contacto_whatsapp_origen
+      or new.contacto_whatsapp_manual is distinct from old.contacto_whatsapp_manual
+      or new.consultas_email is distinct from old.consultas_email
+      or new.consultas_email_activo is distinct from old.consultas_email_activo)
+     and auth.uid() is not null
+     and not v_transfer then
+    if project_role_rank(old.id) < 3 then
+      raise exception 'Solo un administrador puede cambiar el botón de consulta'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
