@@ -11,6 +11,7 @@ import type { UnitViewTab } from '@/types';
 import { unitIsDwelling, unitCategory, unitCategoryLabel } from '@/lib/units';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import { pickUnitView } from '@/lib/floor-views';
+import { resolveSiteDisplay } from '@/lib/site-display';
 import { findSiteUnit, unitBimModel, unitPathSegment } from '@/lib/site-unit';
 
 const VALID_TABS: UnitViewTab[] = ['planta3d', 'tour360', 'plano', 'galeria', 'vista', 'amenities', 'ubicacion'];
@@ -62,6 +63,7 @@ export default async function UnitPage({ params, searchParams }: PageProps) {
   const typeConfig = getProjectTypeConfig(project.projectType, project.saleMode, await getLocale());
   const basePath = await getProjectBasePath(slug);
 
+  const unitsList = resolveSiteDisplay(project).unitsList;
   const slimUnits = project.units.map(u => ({
     ...u,
     polygon: undefined,
@@ -88,8 +90,10 @@ export default async function UnitPage({ params, searchParams }: PageProps) {
       projectLatitude={project.latitude}
       projectLongitude={project.longitude}
       initialTab={initialTab}
+      tourFirst={!resolveSiteDisplay(project).projectTour}
       typeConfig={typeConfig}
-      backHref={volver ? `${basePath}/unidades?${volver}` : undefined}
+      backHref={volver && unitsList ? `${basePath}/unidades?${volver}` : undefined}
+      showUnitsList={unitsList}
     />
   );
 }

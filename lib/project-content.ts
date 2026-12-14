@@ -1,4 +1,5 @@
 import { buildProjectTour, visibleChapters } from '@/lib/project-tour';
+import { resolveSiteDisplay } from '@/lib/site-display';
 import type { Project } from '@/types';
 
 // Qué apartados del sitio público de un proyecto tienen algo para mostrar.
@@ -24,7 +25,7 @@ export type ProjectContentFlags = {
 type ContentSource = Pick<
   Project,
   'amenities' | 'latitude' | 'longitude' | 'pointsOfInterest' | 'units' | 'aerialSlides' | 'commonAreasTour'
-  | 'buildings' | 'projectType' | 'saleMode' | 'projectTourSettings'
+  | 'buildings' | 'projectType' | 'saleMode' | 'projectTourSettings' | 'siteDisplay'
 >;
 
 export function projectHasContent(project: ContentSource): ProjectContentFlags {
@@ -33,7 +34,9 @@ export function projectHasContent(project: ContentSource): ProjectContentFlags {
     location: (project.latitude != null && project.longitude != null) || project.pointsOfInterest.length > 0,
     units: project.units.length > 0,
     facade: project.aerialSlides.length > 0,
-    // "Recorrido 360°": hay al menos un capítulo visible del recorrido completo.
-    tour: visibleChapters(buildProjectTour({ ...project, buildings: project.buildings ?? [] })).length > 0,
+    // "Recorrido 360°": el interruptor del proyecto está prendido (por defecto
+    // apagado en dúplex) y hay al menos un capítulo visible del recorrido completo.
+    tour: resolveSiteDisplay({ ...project, buildings: project.buildings ?? [] }).projectTour
+      && visibleChapters(buildProjectTour({ ...project, buildings: project.buildings ?? [] })).length > 0,
   };
 }

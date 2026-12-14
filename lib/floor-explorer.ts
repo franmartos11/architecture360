@@ -1,5 +1,5 @@
 import { etiquetaPiso } from '@/lib/i18n/catalogo';
-import type { Amenity, Floor, Unit, UnitParkingSpot } from '@/types';
+import type { Amenity, Floor, Unit, UnitDot, UnitParkingSpot } from '@/types';
 import { polygonCenter } from '@/lib/amenities';
 import type { Locale } from '@/lib/i18n/locales';
 import { crearT } from '@/lib/i18n/t';
@@ -74,4 +74,14 @@ export function mainAmenityFloor(placed: Amenity[], floors: Floor[]): Floor | un
     if (n > bestCount) { best = f; bestCount = n; }
   }
   return best;
+}
+
+/** La pastilla de la unidad: primero por dbId (plano conjunto), después por código (piso real, único por piso). */
+export function unitDotFor(dots: UnitDot[], unit: Pick<Unit, 'id' | 'dbId'>): UnitDot | undefined {
+  return dots.find(d => d.unitId === unit.dbId) ?? dots.find(d => d.unitId === unit.id);
+}
+
+/** La unidad de una pastilla, con la misma regla. */
+export function unitForDot(units: Unit[], dot: Pick<UnitDot, 'unitId'>): Unit | undefined {
+  return units.find(u => u.dbId === dot.unitId) ?? units.find(u => u.id === dot.unitId);
 }

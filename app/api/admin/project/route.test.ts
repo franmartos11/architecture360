@@ -492,6 +492,52 @@ describe('PATCH /api/admin/project', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('siteDisplay parcial se mezcla con lo guardado', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [
+      { data: { site_display: { unitsList: false } }, error: null }, // lectura de lo guardado
+      { data: { id: 'project-1', slug: 'torre' }, error: null }, // update
+    ] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { siteDisplay: { projectTour: true } }));
+    expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[1].value.update.mock.calls[0][0].site_display).toEqual({ unitsList: false, projectTour: true });
+  });
+
+  it('siteDisplay: combinedPlan null borra el plano y conserva el resto', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [
+      { data: { site_display: { unitsPlan: 'combined', combinedPlan: { imageUrl: 'https://x/p.jpg', units: {} } } }, error: null },
+      { data: { id: 'project-1', slug: 'torre' }, error: null },
+    ] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { siteDisplay: { combinedPlan: null } }));
+    expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[1].value.update.mock.calls[0][0].site_display).toEqual({ unitsPlan: 'combined', combinedPlan: null });
+  });
+
+  it('siteDisplay: si falla la lectura de lo guardado, 500 y no se actualiza', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [{ error: { message: 'quota' } }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { siteDisplay: { projectTour: true } }));
+    expect(res.status).toBe(500);
+    expect(supabase.from).toHaveBeenCalledTimes(1);
+    expect(supabase.from.mock.results[0].value.update).not.toHaveBeenCalled();
+  });
+
+  it('siteDisplay: rechaza unitsPlan desconocido', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { siteDisplay: { unitsPlan: 'otro' } }));
+    expect(res.status).toBe(400);
+  });
+
   it('projectTourSettings con 201 capítulos ocultos: 400 sin tocar la base', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     const supabase = mockSupabase({ results: [] });

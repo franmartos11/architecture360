@@ -77,6 +77,12 @@ describe('projectHasContent', () => {
       expect(projectHasContent(project({ projectType: 'loteo', units: [unitWithTour] as unknown as Source['units'] })).tour).toBe(false);
     });
 
+    it('tour: false en duplex sin site_display aunque haya capítulos; true si siteDisplay.projectTour es true', () => {
+      const duplex = { projectType: 'duplex' as const, commonAreasTour: tour, units: [unitWithTour] as unknown as Source['units'] };
+      expect(projectHasContent(project(duplex)).tour).toBe(false);
+      expect(projectHasContent(project({ ...duplex, siteDisplay: { projectTour: true } })).tour).toBe(true);
+    });
+
     it('common areas alone still count', () => {
       expect(projectHasContent(project({ commonAreasTour: tour })).tour).toBe(true);
     });

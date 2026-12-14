@@ -10,6 +10,7 @@ import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import type { Locale } from '@/lib/i18n/locales';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
 import type { Unit } from '@/types';
+import { unitsPageHref } from '@/lib/site-display';
 import type { SectionProps } from './types';
 import { ArrowIcon, Container, Pill } from './ui';
 
@@ -86,7 +87,7 @@ export default function TypologiesSection({ project, typeConfig, basePath, local
               </h2>
             </div>
             {typeConfig.hasUnitStep && (
-              <Pill href={`${basePath}/unidades`} arrow>
+              <Pill href={unitsPageHref(project, basePath)} arrow>
                 {t('sitio.tipologias.verTodas', { count: project.units.length })}
               </Pill>
             )}
@@ -161,7 +162,7 @@ export default function TypologiesSection({ project, typeConfig, basePath, local
               </h2>
             </div>
             {typeConfig.hasUnitStep && (
-              <Pill href={`${basePath}/unidades`} variant="ghost" arrow>
+              <Pill href={unitsPageHref(project, basePath)} variant="ghost" arrow>
                 {project.units.length === 1
                   ? t('sitio.tipologias.verUna', { unidad: typeConfig.unitLabel.toLowerCase() })
                   : t('sitio.tipologias.verN', { count: project.units.length, unidades: label.toLowerCase() })}
@@ -213,7 +214,7 @@ export default function TypologiesSection({ project, typeConfig, basePath, local
             {t('sitio.tipologias.conoceCada')} <br /><span className="text-[var(--theme-text-muted)]">{t('sitio.tipologias.enDetalle')}</span>
           </h2>
           {typeConfig.hasUnitStep && (
-            <Pill href={`${basePath}/unidades`} variant="ghost" arrow>
+            <Pill href={unitsPageHref(project, basePath)} variant="ghost" arrow>
               {project.units.length === 1
                 ? t('sitio.tipologias.verUna', { unidad: typeConfig.unitLabel.toLowerCase() })
                 : t('sitio.tipologias.verLosN', { los: typeConfig.unitLabelGender === 'f' ? 'las' : 'los', count: project.units.length, unidades: label.toLowerCase() })}

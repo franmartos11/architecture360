@@ -5,20 +5,21 @@ import Navbar from './Navbar';
 import { exploreCardsFor } from './ProjectMenu';
 import type { ProjectNavInfo } from '@/lib/project-nav';
 
+const nav = vi.hoisted(() => ({ pathname: '/proyecto/duplex' }));
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/proyecto/duplex',
+  usePathname: () => nav.pathname,
   useRouter: () => ({ push: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 beforeAll(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
 });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); nav.pathname = '/proyecto/duplex'; });
 
 function info(over: Partial<ProjectNavInfo> = {}): ProjectNavInfo {
   return {
     projectName: 'Duplex Rincones', unitsLabel: 'Unidades', projectSlug: 'duplex', showLeads: true,
-    hasTour: false, amenitiesCount: 0, hasAmenities: false, hasLocation: false, hasUnits: false, buildingNames: {}, explore: { hasFacade: false },
+    hasTour: false, amenitiesCount: 0, hasAmenities: false, hasLocation: false, hasUnits: false, unitsList: true, buildingNames: {}, explore: { hasFacade: false },
     ...over,
   } as ProjectNavInfo;
 }
@@ -52,6 +53,18 @@ describe('Navbar', () => {
     expect(screen.getByRole('link', { name: 'Amenities' }).getAttribute('href')).toBe('/amenities');
     expect(screen.getByRole('link', { name: 'Ubicación' }).getAttribute('href')).toBe('/ubicacion');
     expect(screen.getByRole('link', { name: /Unidades/ }).getAttribute('href')).toBe('/unidades');
+  });
+});
+
+describe('con el listado de unidades apagado', () => {
+  const plans = { buildingId: 'b1', label: 'Plano de unidades' };
+  it('sin "Unidades" en la barra; Explorar 3D lleva al plano', () => {
+    const i = info({ hasUnits: true, unitsList: false, explore: { hasFacade: false, plans } });
+    nav.pathname = '/edificio/b1';
+    render(<Navbar info={i} />);
+    expect(screen.queryByRole('link', { name: /Unidades/ })).toBeNull();
+    expect(exploreCardsFor(i, '').map(c => c.href)).toEqual(['/edificio/b1']);
+    expect(screen.getByRole('link', { name: /Explorar 3D/ }).getAttribute('href')).toBe('/edificio/b1');
   });
 });
 

@@ -27,6 +27,8 @@ const SALE_MODE_KEYS = Object.keys(PROJECT_SALE_MODES) as [string, ...string[]];
 // z.unknown() y entraba cualquier cosa de cualquier tamaño, que después se
 // servía (con caché) a cada visitante — en el tema, además, los valores
 // terminan como variables CSS del sitio público.
+const planPoint = z.object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100) });
+
 const projectPatchSchema = z.object({
   name: z.string().max(200).optional(),
   // Link público (/proyecto/[slug]) — editable desde Configuración. Se
@@ -70,6 +72,22 @@ const projectPatchSchema = z.object({
     representatives: z.record(z.string().max(300), z.string().max(100)).optional(),
     look: z.enum(['glass', 'theme']).optional(),
   }).nullable().optional(),
+  // Qué muestra el sitio público. Parcial: lo que llega reemplaza a lo
+  // guardado y lo que no, se conserva (ver el merge más abajo).
+  // combinedPlan: null borra el plano conjunto.
+  siteDisplay: z.object({
+    projectTour: z.boolean().optional(),
+    unitsPlan: z.enum(['per-building', 'combined']).optional(),
+    unitsList: z.boolean().optional(),
+    combinedPlan: z.object({
+      imageUrl: safeUrl,
+      units: z.record(z.string().max(100), z.object({
+        polygon: z.array(planPoint).max(200).optional(),
+        x: z.number().min(0).max(100),
+        y: z.number().min(0).max(100),
+      })).refine(r => Object.keys(r).length <= 500),
+    }).nullable().optional(),
+  }).optional(),
   academicInstitution: z.string().max(200).nullable().optional(),
   academicCareer: z.string().max(200).nullable().optional(),
   academicTutor: z.string().max(200).nullable().optional(),
@@ -272,6 +290,14 @@ export async function PATCH(request: Request) {
   if (body.commonAreasTour !== undefined) updates.common_areas_tour = body.commonAreasTour;
   if (body.tourOrientationDegrees !== undefined) updates.tour_orientation_degrees = body.tourOrientationDegrees;
   if (body.projectTourSettings !== undefined) updates.project_tour_settings = body.projectTourSettings;
+  if (body.siteDisplay !== undefined) {
+    // Mezcla con lo guardado: la tarjeta de Configuración y el editor del
+    // plano conjunto guardan claves distintas y no tienen que pisarse.
+    const { data: row, error: readError } = await supabase.from('projects').select('site_display').eq('id', projectId).maybeSingle();
+    // Sin lo guardado no se puede mezclar: guardar igual pisaría el plano conjunto y los demás interruptores.
+    if (readError) return serverError(readError);
+    updates.site_display = { ...((row?.site_display as object | null) ?? {}), ...body.siteDisplay };
+  }
   if (body.academicInstitution !== undefined) updates.academic_institution = sanitizeText(body.academicInstitution, 200);
   if (body.academicCareer !== undefined) updates.academic_career = sanitizeText(body.academicCareer, 200);
   if (body.academicTutor !== undefined) updates.academic_tutor = sanitizeText(body.academicTutor, 200);

@@ -22,6 +22,7 @@ import { intlLocale, type Locale } from '@/lib/i18n/locales';
 import { crearT, type T } from '@/lib/i18n/t';
 
 import { pluralize } from '@/lib/units';
+import { resolveSiteDisplay } from '@/lib/site-display';
 interface LayoutProps {
   children: React.ReactNode;
   params: Promise<{ slug: string }>;
@@ -82,8 +83,10 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
   const isDefaultLocale = locale === 'es';
   // "Plantas" del menú: el primer edificio con plano cargado. Una casa no
   // tiene plano propio (su edificio redirige a la ficha), así que no va.
-  const plansBuilding = typeConfig.hasUnitStep
-    ? project.buildings.find(b => b.floors.some(f => f.planImage))
+  // Lo resuelve resolveSiteDisplay (con plano conjunto, el primer edificio).
+  const display = resolveSiteDisplay(project);
+  const plansBuilding = display.plansBuildingId
+    ? project.buildings.find(b => b.id === display.plansBuildingId)
     : undefined;
 
   return (
@@ -127,6 +130,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
           hasAmenities={inNav(content.amenities)}
           hasLocation={inNav(content.location)}
           hasUnits={inNav(content.units)}
+          unitsList={display.unitsList}
           buildingNames={Object.fromEntries(project.buildings.map(b => [b.id, b.name]))}
           explore={{
             hasFacade: inNav(content.facade),
@@ -134,7 +138,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
             facadeDetail: project.aerialSlides.length > 1 ? t('sitio.layout.angulos', { n: project.aerialSlides.length }) : t('sitio.layout.vistaAerea'),
             plans: plansBuilding && {
               buildingId: plansBuilding.id,
-              image: plansBuilding.floors.find(f => f.planImage)?.planImage || plansBuilding.coverImage,
+              image: display.combinedPlan?.imageUrl || plansBuilding.floors.find(f => f.planImage)?.planImage || plansBuilding.coverImage,
               label: typeConfig.hasFloorStep ? t('nav.plantas') : t('sitio.layout.planoDe', { unidad: typeConfig.unitLabel, unidades: pluralize(typeConfig.unitLabel, locale) }),
               detail: typeConfig.hasFloorStep && plansBuilding.floors.length > 1
                 ? t('sitio.layout.pisosElegi', { n: plansBuilding.floors.length })

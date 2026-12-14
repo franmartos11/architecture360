@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import type { Building, Unit, Amenity, PointOfInterest, BimModel } from '@/types';
+import type { Building, Floor, Unit, Amenity, PointOfInterest, BimModel } from '@/types';
 import type { ProjectTypeConfig } from '@/lib/project-types';
 
 // Sin ssr:false a propósito: la ficha y el plano tienen que estar en el HTML inicial
@@ -18,6 +18,8 @@ export default function FloorPlanWrapper({
   typeConfig,
   buildings,
   bimModels,
+  showUnitsList,
+  combined,
 }: {
   building: Building;
   units: Unit[];
@@ -28,6 +30,9 @@ export default function FloorPlanWrapper({
   typeConfig: ProjectTypeConfig;
   buildings?: { id: string; name: string }[];
   bimModels?: BimModel[];
+  showUnitsList?: boolean;
+  /** Plano conjunto — ver FloorPlanViewer. */
+  combined?: { floor: Floor; buildingNames: Record<string, string> };
 }) {
   return (
     <FloorPlanViewer
@@ -40,6 +45,8 @@ export default function FloorPlanWrapper({
       typeConfig={typeConfig}
       buildings={buildings}
       bimModels={bimModels}
+      showUnitsList={showUnitsList}
+      combined={combined}
     />
   );
 }

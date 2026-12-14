@@ -27,9 +27,12 @@ interface UnitViewerWrapperProps {
   projectLatitude?: number;
   projectLongitude?: number;
   initialTab?: UnitViewTab;
+  tourFirst?: boolean;
   typeConfig: ProjectTypeConfig;
   /** Listado filtrado del que vino el usuario, para poder volver a él. Ausente si llegó por un link directo. */
   backHref?: string;
+  /** El sitio ofrece el listado /unidades — apagado, la ficha no lo enlaza. */
+  showUnitsList?: boolean;
 }
 
 export default function UnitViewerWrapper(props: UnitViewerWrapperProps) {

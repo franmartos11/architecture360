@@ -42,7 +42,7 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
   if (contactModal.isOpen && !contactoMontado) setContactoMontado(true);
   const t = useT();
   const { locale } = useLocale();
-  const hrefs = projectNavHrefs(basePath, info.singleUnit, info.explore.plans?.buildingId);
+  const hrefs = projectNavHrefs(basePath, info.singleUnit, info.explore.plans?.buildingId, info.unitsList);
   const section = projectSectionFor(pathname, basePath, info, locale);
   const isActive = (href: string) => pathname.replace(/\/+$/, '') === href.replace(/\/+$/, '');
   const unitsLabel = info.singleUnit?.label ?? info.unitsLabel;
@@ -184,7 +184,8 @@ export default function Navbar({ info }: { info: ProjectNavInfo }) {
             </Link>
             <ExploreSwitcher info={info} current={section?.group === exploreGroup(locale) ? section.label : undefined} />
             {/* Cada sección solo si tiene contenido (ver lib/project-content.ts). */}
-            {info.hasUnits && (
+            {/* Sin listado, "Unidades" no va: el plano está en Explorar 3D. */}
+            {info.hasUnits && (info.unitsList || info.singleUnit) && (
               <Link href={hrefs.units} aria-current={unitsActive ? 'page' : undefined} className={`flex items-center gap-2 ${navItemClass(unitsActive)}`}>
                 {unitsLabel}
                 {!info.singleUnit && info.unitsAvailable != null && (

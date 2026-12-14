@@ -4,6 +4,7 @@ import { pluralize } from '@/lib/units';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
 import type { SectionProps } from './types';
 import { projectHasContent } from '@/lib/project-content';
+import { unitsPageHref } from '@/lib/site-display';
 import { ArrowIcon, Container, SectionHeading } from './ui';
 import { crearT } from '@/lib/i18n/t';
 import { intlLocale } from '@/lib/i18n/locales';
@@ -43,7 +44,7 @@ export default function MasterplanCtaSection({ project, basePath, typeConfig, lo
       desc: project.units.length === 1
         ? t('sitio.explorar.unaUnidad', { unidad: typeConfig.unitLabel.toLowerCase(), lista })
         : t('sitio.explorar.variasUnidades', { los: typeConfig.unitLabelGender === 'f' ? 'Las' : 'Los', count: project.units.length, unidades: label.toLowerCase(), lista }),
-      href: `${basePath}/unidades`,
+      href: unitsPageHref(project, basePath),
     });
   }
   if (project.bimModels.length > 0) {

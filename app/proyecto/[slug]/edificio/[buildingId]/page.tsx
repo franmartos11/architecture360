@@ -7,6 +7,8 @@ import FloorPlanWrapper from '@/components/floorplan/FloorPlanWrapper';
 import { getSiteProjectBySlug } from '@/data/project-repository';
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { getProjectBasePath } from '@/lib/project-base-path';
+import { resolveSiteDisplay } from '@/lib/site-display';
+import { buildCombinedPlanView } from '@/lib/combined-plan';
 
 import { pluralize } from '@/lib/units';
 interface PageProps {
@@ -68,17 +70,26 @@ export default async function BuildingPage({ params, searchParams }: PageProps) 
     }
   }
 
+  const { combinedPlan, unitsList } = resolveSiteDisplay(project);
+  // Plano conjunto: todas las unidades sobre una imagen, sin selector de edificio.
+  // Este edificio (el de la URL) solo decide qué unidad arranca elegida.
+  const combinedView = combinedPlan ? buildCombinedPlanView(project.units, combinedPlan) : null;
+
   return (
     <FloorPlanWrapper
       building={building}
-      units={project.units}
+      units={combinedView ? combinedView.units : project.units}
       projectSlug={slug}
       amenities={project.amenities}
       pointsOfInterest={project.pointsOfInterest}
       initialFloor={initialFloor}
       typeConfig={typeConfig}
-      buildings={project.buildings.map(b => ({ id: b.id, name: b.name }))}
+      buildings={combinedView ? [] : project.buildings.map(b => ({ id: b.id, name: b.name }))}
       bimModels={project.bimModels}
+      showUnitsList={unitsList}
+      combined={combinedView
+        ? { floor: combinedView.floor, buildingNames: Object.fromEntries(project.buildings.map(b => [b.id, b.name])) }
+        : undefined}
     />
   );
 }

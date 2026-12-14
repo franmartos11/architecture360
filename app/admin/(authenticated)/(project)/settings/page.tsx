@@ -13,6 +13,7 @@ import TransferOwnershipCard from '@/components/admin/TransferOwnershipCard';
 import CustomDomainsSection from '@/components/admin/CustomDomainsSection';
 import SitioEnIngles from '@/components/admin/SitioEnIngles';
 import BotonConsulta from '@/components/admin/BotonConsulta';
+import SiteDisplaySection from '@/components/admin/SiteDisplaySection';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useActiveProjectId, withActiveProject } from '@/lib/active-project-context';
@@ -218,6 +219,8 @@ export default function SettingsPage() {
           puede={canPublish}
         />
       )}
+
+      {project && <SiteDisplaySection key={project.id} activeProjectId={activeProjectId} />}
 
       {isOwner && project && <CustomDomainsSection projectId={project.id} />}
 

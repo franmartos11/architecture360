@@ -705,7 +705,23 @@ export interface Project {
   tourOrientationDegrees?: number;
   /** Ajustes del recorrido completo del proyecto (capítulos ocultos, unidad que se muestra por tipología). null = todo automático. */
   projectTourSettings?: ProjectTourSettings | null;
+  /** Qué muestra el sitio público. null = valores por defecto (ver lib/site-display.ts). */
+  siteDisplay?: SiteDisplay | null;
   bimModels: BimModel[];
+}
+
+/** Unidad ubicada en el plano conjunto. */
+export interface CombinedPlanUnit { polygon?: { x: number; y: number }[]; x: number; y: number }
+
+/** units: clave = Unit.dbId. x/y y polígono en % sobre imageUrl. */
+export interface CombinedPlan { imageUrl: string; units: Record<string, CombinedPlanUnit> }
+
+/** project.site_display — los tres interruptores del sitio público. */
+export interface SiteDisplay {
+  projectTour?: boolean;
+  unitsPlan?: 'per-building' | 'combined';
+  unitsList?: boolean;
+  combinedPlan?: CombinedPlan | null;
 }
 
 /** project.project_tour_settings */

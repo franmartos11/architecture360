@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parkingSpotsOnFloor, spotLabel, amenitiesPlacedIn, amenitiesWhereLabel, mainAmenityFloor, floorName } from './floor-explorer';
-import type { Amenity, Floor, Unit } from '@/types';
+import { parkingSpotsOnFloor, spotLabel, amenitiesPlacedIn, amenitiesWhereLabel, mainAmenityFloor, floorName, unitDotFor, unitForDot } from './floor-explorer';
+import type { Amenity, Floor, Unit, UnitDot } from '@/types';
 
 const square = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
 
@@ -68,5 +68,31 @@ describe('en inglés', () => {
     const placed = [amenity('Pool', 'f10'), amenity('Cowork', 'f5'), amenity('Gym', 'f10')];
     expect(amenitiesWhereLabel(placed, floors, 'en')).toBe('Cowork on floor 5 · Pool and Gym on floor 10');
     expect(amenitiesWhereLabel(placed, floors)).toBe('Cowork en piso 5 · Pool y Gym en piso 10');
+  });
+});
+
+describe('pastillas y unidades por dbId', () => {
+  const u = (id: string, dbId: string) => ({ id, dbId, name: id }) as Unit;
+  const dot = (unitId: string, x: number) => ({ unitId, x, y: 0 }) as UnitDot;
+
+  it('unitDotFor encuentra por dbId aunque otra unidad tenga el mismo código', () => {
+    const a1 = u('Modelo A', 'uuid-1');
+    const a2 = u('Modelo A', 'uuid-2');
+    const dots = [dot('uuid-1', 10), dot('uuid-2', 90)];
+    expect(unitDotFor(dots, a1)?.x).toBe(10);
+    expect(unitDotFor(dots, a2)?.x).toBe(90);
+  });
+
+  it('unitDotFor cae al código en un piso real', () => {
+    const dots = [dot('101', 10), dot('102', 20)];
+    expect(unitDotFor(dots, u('102', 'uuid-9'))?.x).toBe(20);
+    expect(unitDotFor(dots, u('999', 'uuid-8'))).toBeUndefined();
+  });
+
+  it('unitForDot con dos "Modelo A" devuelve la del dbId de la pastilla', () => {
+    const units = [u('Modelo A', 'uuid-1'), u('Modelo A', 'uuid-2')];
+    expect(unitForDot(units, dot('uuid-2', 0))?.dbId).toBe('uuid-2');
+    expect(unitForDot(units, dot('Modelo A', 0))?.dbId).toBe('uuid-1');
+    expect(unitForDot(units, dot('nada', 0))).toBeUndefined();
   });
 });

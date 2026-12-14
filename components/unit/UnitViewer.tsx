@@ -1,5 +1,6 @@
 'use client';
 
+import { tourFirstOrder } from '@/lib/unit-tabs';
 import VistaTab from '@/components/unit/tabs/VistaTab';
 import { unitPathSegment } from '@/lib/site-unit';
 import type { UnitView } from '@/lib/floor-views';
@@ -72,9 +73,13 @@ interface UnitViewerProps {
   projectLongitude?: number;
   /** Tab con el que arranca el visor — ej. al entrar desde el botón "Amenities"/"Ubicación" del plano de piso */
   initialTab?: UnitViewTab;
+  /** Pasa la pestaña 360° al principio (sitio sin recorrido del proyecto: es la entrada al 360°). */
+  tourFirst?: boolean;
   typeConfig: ProjectTypeConfig;
   /** Listado filtrado del que vino el usuario, para poder volver a él. Ausente si llegó por un link directo. */
   backHref?: string;
+  /** El sitio ofrece el listado /unidades — apagado, la ficha móvil no lo enlaza. */
+  showUnitsList?: boolean;
   bimModel?: import('@/types').BimModel;
 }
 
@@ -141,8 +146,10 @@ export default function UnitViewer({
   projectLatitude,
   projectLongitude,
   initialTab,
+  tourFirst,
   typeConfig,
   backHref,
+  showUnitsList = true,
   bimModel,
 }: UnitViewerProps) {
   // No hay display de precio en este visor (solo el CTA "Consultar
@@ -191,7 +198,10 @@ export default function UnitViewer({
     amenities: amenities.some(a => !a.buildingId || a.buildingId === buildingId),
     ubicacion: pointsOfInterest.length > 0,
   };
-  const visibleTabs = TABS.filter(tab => tabHasContent[tab.id]);
+  const contentTabs = TABS.filter(tab => tabHasContent[tab.id]);
+  const visibleTabs = tourFirst
+    ? [...contentTabs.filter(tab => tab.id === 'tour360'), ...contentTabs.filter(tab => tab.id !== 'tour360')]
+    : contentTabs;
   const firstTab = visibleTabs[0]?.id;
 
   // Comparar necesita al menos otra unidad — una casa (o un proyecto con
@@ -506,8 +516,9 @@ export default function UnitViewer({
       galeria: tabHasContent.galeria,
       vista: tabHasContent.vista,
     };
-    const mediaTabs = MOBILE_MEDIA.filter(mt => mobileHas[mt]);
-    // Arranca en el orden del selector (Plano primero), salvo que la URL
+    // Con tourFirst el 360° pasa al frente y es la vista por defecto (mediaTabs[0]).
+    const mediaTabs = tourFirstOrder(MOBILE_MEDIA.filter(mt => mobileHas[mt]), tourFirst);
+    // Arranca en el orden del selector (Plano primero, o 360° con tourFirst), salvo que la URL
     // pida una vista (?tab=tour360, comparador) que tenga contenido.
     const requested = (initialTab || initialCompareUnitId) && startTab && (MOBILE_MEDIA as UnitViewTab[]).includes(startTab)
       ? (startTab as MobileMediaTab) : null;
@@ -559,6 +570,7 @@ export default function UnitViewer({
     return (
       <>
         <UnitMobileView
+          showUnitsList={showUnitsList}
           unit={unit}
           allUnits={allUnits}
           buildingName={buildingName}

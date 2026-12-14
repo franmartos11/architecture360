@@ -15,7 +15,8 @@ import { getStatusColor, getStatusLabel, formatPrice, unitCategory, unitIsDwelli
 import { floorKindLabel } from '@/lib/floorKinds';
 import { useLocale, useT } from '@/lib/i18n/client';
 import type { T } from '@/lib/i18n/t';
-import { parkingSpotsOnFloor, spotLabel, amenitiesPlacedIn, amenitiesWhereLabel, mainAmenityFloor, floorName } from '@/lib/floor-explorer';
+import { parkingSpotsOnFloor, spotLabel, amenitiesPlacedIn, amenitiesWhereLabel, mainAmenityFloor, floorName, unitDotFor, unitForDot } from '@/lib/floor-explorer';
+import { firstUnitOfBuilding } from '@/lib/combined-plan';
 import { ELEVATOR_EASE, floorDirection, floorSteps, floorTransitionMs, type FloorDirection } from '@/lib/floor-transition';
 import { UnitSheet, WIDE_QUERY } from './UnitSheet';
 import Segmented from '@/components/ui/Segmented';
@@ -164,6 +165,12 @@ interface FloorPlanViewerProps {
    *  selector de torre. Con uno solo, no se muestra ningún tab. */
   buildings?: BuildingTab[];
   bimModels?: BimModel[];
+  /** El sitio ofrece el listado /unidades — apagado, no hay "Ver lista". */
+  showUnitsList?: boolean;
+  /** Plano conjunto (lib/combined-plan): todas las unidades de todos los edificios sobre
+   *  un piso virtual, sin selector de edificio ni de piso. buildingNames: id → nombre,
+   *  para decir el edificio real de cada unidad. */
+  combined?: { floor: Floor; buildingNames: Record<string, string> };
 }
 
 export default function FloorPlanViewer({
@@ -176,8 +183,17 @@ export default function FloorPlanViewer({
   typeConfig,
   buildings = [],
   bimModels = [],
+  showUnitsList = true,
+  combined,
 }: FloorPlanViewerProps) {
-  const { showPrice, showStatus, showLeads, unitIsLand, hasFloorStep } = typeConfig;
+  const { showPrice, showStatus, showLeads, unitIsLand } = typeConfig;
+  // El plano conjunto es un solo plano: no hay pisos que recorrer.
+  const hasFloorStep = typeConfig.hasFloorStep && !combined;
+  const combinedFloor = combined?.floor;
+  // Pisos que navega el visor: en el plano conjunto, solo el piso virtual.
+  const floors = useMemo(() => (combinedFloor ? [combinedFloor] : building.floors), [combinedFloor, building.floors]);
+  // Selector de edificio: no en el plano conjunto (ya están todas las unidades).
+  const showBuildingTabs = !combined && buildings.length > 1;
   const t = useT();
   const { locale } = useLocale();
   const router = useTransitionRouter();
@@ -192,9 +208,10 @@ export default function FloorPlanViewer({
   // HTML inicial, para buscadores y para no esperar el bundle): ahí no hay
   // `window`, y el servidor ya recibió el ?piso= de la request como initialFloor.
   const [startFloor] = useState(() => {
+    if (combinedFloor) return combinedFloor.number;
     if (typeof window === 'undefined') return initialFloor;
     const q = Number(new URLSearchParams(window.location.search).get('piso'));
-    return building.floors.some(f => f.number === q) && window.location.search.includes('piso=') ? q : initialFloor;
+    return floors.some(f => f.number === q) && window.location.search.includes('piso=') ? q : initialFloor;
   });
   const [activeFloor, setActiveFloor] = useState(startFloor);
   const [requestedFloor, setRequestedFloor] = useState(startFloor);
@@ -210,13 +227,16 @@ export default function FloorPlanViewer({
   // la tarjeta de abajo aparecía un momento después, achicaba el área del
   // plano y el plano saltaba a otro encuadre.
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(
-    () => getUnitsByBuildingAndFloor(allUnits, building.id, startFloor)[0] ?? null,
+    () => (combined
+      ? firstUnitOfBuilding(allUnits, building.id)
+      : getUnitsByBuildingAndFloor(allUnits, building.id, startFloor)[0] ?? null),
   );
   // Abrir una unidad en el plano cuenta como verla, igual que entrar a su ficha.
   useUnitViewTracking(selectedUnit?.dbId);
   // Lo que no es una unidad: una amenity ubicada en el plano o una cochera
   // del piso de cocheras. Excluyente con selectedUnit.
   const [selOther, setSelOther] = useState<{ kind: 'amenity' | 'spot'; id: string } | null>(null);
+  // dbId de la unidad bajo el cursor (el código se repite en el plano conjunto).
   const [hoveredUnit, setHoveredUnit] = useState<string | null>(null);
   // Hoja inferior con la ficha (solo mobile) — ver UnitSheet más abajo.
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -259,7 +279,7 @@ export default function FloorPlanViewer({
   // Arranca con lo ya medido en esta visita (planRatioCache): al volver a un
   // edificio el plano entra sin esperar la medición.
   const [planRatios, setPlanRatiosState] = useState<Record<string, number>>(() =>
-    Object.fromEntries(building.floors.flatMap(f => (f.planImage && planRatioCache.has(f.planImage) ? [[f.planImage, planRatioCache.get(f.planImage)!]] : []))),
+    Object.fromEntries(floors.flatMap(f => (f.planImage && planRatioCache.has(f.planImage) ? [[f.planImage, planRatioCache.get(f.planImage)!]] : []))),
   );
   const setPlanRatios = useCallback((update: (prev: Record<string, number>) => Record<string, number>) => {
     setPlanRatiosState(prev => {
@@ -272,9 +292,10 @@ export default function FloorPlanViewer({
 
   // Precarga de todos los planos del edificio, con el mismo srcSet/sizes que
   // el <Image> del plano: el cambio de piso no espera ninguna descarga.
+  // En el plano conjunto, el del piso virtual.
   useEffect(() => {
     let alive = true;
-    for (const f of building.floors) {
+    for (const f of floors) {
       if (!f.planImage) continue;
       const src = f.planImage;
       const p = getImageProps({ src, alt: '', fill: true, sizes: PLAN_SIZES, unoptimized: src.endsWith('.svg') }).props;
@@ -287,7 +308,7 @@ export default function FloorPlanViewer({
         .then(ratio => { if (alive) setPlanRatios(prev => (src in prev ? prev : { ...prev, [src]: ratio })); });
     }
     return () => { alive = false; };
-  }, [building.floors, setPlanRatios]);
+  }, [floors, setPlanRatios]);
 
   // Área disponible para el plano (sin el padding), para calcular el ajuste
   // en el render — así cada piso entra con su tamaño desde el primer cuadro.
@@ -313,7 +334,8 @@ export default function FloorPlanViewer({
 
   const handleShare = async () => {
     if (!selectedUnit) return;
-    const url = `${window.location.origin}${basePath}/edificio/${building.id}/unidad/${unitPathSegment(selectedUnit, allUnits)}`;
+    // Por el edificio de la unidad: en el plano conjunto puede no ser el de la URL.
+    const url = `${window.location.origin}${basePath}/edificio/${selectedUnit.buildingId}/unidad/${unitPathSegment(selectedUnit, allUnits)}`;
     const modelSuffix = !unitIsLand && selectedUnit.modelName ? ` (${selectedUnit.modelName})` : '';
     await shareLink(
       url,
@@ -322,15 +344,15 @@ export default function FloorPlanViewer({
     );
   };
 
-  const floor: Floor | undefined = building.floors.find(f => f.number === activeFloor);
+  const floor: Floor | undefined = floors.find(f => f.number === activeFloor);
 
   // El piso pedido se muestra recién cuando su plano está listo; hasta
   // entonces queda el anterior. Al pasar, se calcula el viaje (dirección y
   // duración) y se cierra el BIM. Ajuste de estado durante el render, no en
   // un efecto — ver react-hooks/set-state-in-effect.
-  const requested = building.floors.find(f => f.number === requestedFloor);
+  const requested = floors.find(f => f.number === requestedFloor);
   if (requestedFloor !== activeFloor && (!requested?.planImage || requested.planImage in planRatios)) {
-    const order = building.floors.map(f => f.number).sort((a, b) => a - b);
+    const order = floors.map(f => f.number).sort((a, b) => a - b);
     setActiveFloor(requestedFloor);
     setTrip({
       dir: floorDirection(activeFloor, requestedFloor),
@@ -363,9 +385,10 @@ export default function FloorPlanViewer({
     planFitSize = { w, h };
   }
 
+  // En el plano conjunto están todas las unidades, de todos los edificios.
   const unitsOnFloor = useMemo(
-    () => getUnitsByBuildingAndFloor(allUnits, building.id, activeFloor),
-    [allUnits, building.id, activeFloor]
+    () => (combined ? allUnits : getUnitsByBuildingAndFloor(allUnits, building.id, activeFloor)),
+    [combined, allUnits, building.id, activeFloor]
   );
   // Piso de uso especial (cocheras, amenities…) SIN unidades propias: se
   // muestra la tarjeta "no tiene unidades a la venta". Si tiene unidades
@@ -390,14 +413,14 @@ export default function FloorPlanViewer({
   // estado) y dónde va el número — donde el admin puso la etiqueta; si no,
   // el centro de la silueta.
   const unitMarkColor = (u: Unit) => {
-    const custom = floor?.unitDots.find(d => d.unitId === u.id)?.color;
+    const custom = (floor ? unitDotFor(floor.unitDots, u) : undefined)?.color;
     if (custom) return custom;
     const cat = CATEGORY_COLOR[unitCategory(u)];
     if (cat && (!showStatus || u.status === 'available')) return cat;
     return showStatus ? getStatusColor(u.status) : NEUTRAL_DOT_COLOR;
   };
   const unitMarkPoint = (u: Unit): { x: number; y: number } | null => {
-    const dot = floor?.unitDots.find(d => d.unitId === u.id);
+    const dot = floor ? unitDotFor(floor.unitDots, u) : undefined;
     if (dot) return dot;
     const poly = u.polygon;
     if (!poly?.length) return null;
@@ -411,7 +434,7 @@ export default function FloorPlanViewer({
   if (planArea?.narrow && planFitSize && floor) {
     const pts = [
       ...polygonUnits.flatMap(u => u.polygon!),
-      ...floor.unitDots.filter(d => unitsOnFloor.some(u => u.id === d.unitId)),
+      ...floor.unitDots.filter(d => unitForDot(unitsOnFloor, d)),
     ];
     if (pts.length > 0) {
       const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
@@ -429,10 +452,12 @@ export default function FloorPlanViewer({
     () => (floor ? amenities.filter(a => a.floorId === floor.id && a.pin) : []),
     [amenities, floor]
   );
-  const placedAmenities = useMemo(() => amenitiesPlacedIn(amenities, building.floors), [amenities, building.floors]);
+  const placedAmenities = useMemo(() => amenitiesPlacedIn(amenities, floors), [amenities, floors]);
+  // Las amenities que "incluye" la unidad son las de su edificio (en el plano conjunto, el de la unidad).
+  const amenitiesBuildingId = combined && selectedUnit ? selectedUnit.buildingId : building.id;
   const buildingAmenityCount = useMemo(
-    () => amenities.filter(a => !a.buildingId || a.buildingId === building.id).length,
-    [amenities, building.id]
+    () => amenities.filter(a => !a.buildingId || a.buildingId === amenitiesBuildingId).length,
+    [amenities, amenitiesBuildingId]
   );
   const floorSpots = useMemo(() => (floor ? parkingSpotsOnFloor(allUnits, floor.id, locale) : []), [allUnits, floor, locale]);
   const selectedAmenity = selOther?.kind === 'amenity' ? floorAmenities.find(a => a.id === selOther.id) ?? null : null;
@@ -440,7 +465,11 @@ export default function FloorPlanViewer({
 
   // Unidades de todo el edificio (todas las plantas) — para "disponibles"
   // totales y "siguiente disponible".
-  const buildingUnits = useMemo(() => allUnits.filter(u => u.buildingId === building.id), [allUnits, building.id]);
+  // En el plano conjunto, todas.
+  const buildingUnits = useMemo(
+    () => (combined ? allUnits : allUnits.filter(u => u.buildingId === building.id)),
+    [combined, allUnits, building.id]
+  );
   const availableInBuilding = useMemo(() => buildingUnits.filter(u => u.status === 'available'), [buildingUnits]);
 
   const passesFilter = useCallback(
@@ -450,7 +479,7 @@ export default function FloorPlanViewer({
 
   const nextAvailableUnit = useMemo(() => {
     if (!showStatus) return null;
-    const candidates = availableInBuilding.filter(u => u.id !== selectedUnit?.id);
+    const candidates = availableInBuilding.filter(u => u.dbId !== selectedUnit?.dbId);
     if (candidates.length === 0) return null;
     const referenceFloor = selectedUnit?.floor ?? activeFloor;
     return [...candidates].sort((a, b) => Math.abs(a.floor - referenceFloor) - Math.abs(b.floor - referenceFloor))[0];
@@ -459,7 +488,9 @@ export default function FloorPlanViewer({
   // Al llegar a un piso sin nada elegido: la primera unidad; si el piso no
   // tiene unidades, su primera amenity; si es de cocheras, la primera
   // cochera cuya unidad sigue disponible.
-  const hasSelectionOnFloor = (!!selectedUnit && selectedUnit.floor === activeFloor) || !!selectedAmenity || !!selectedSpot;
+  // En el plano conjunto toda unidad está en el piso virtual (su `floor` sigue siendo el real).
+  const unitOnActiveFloor = (u: Unit) => !!combined || u.floor === activeFloor;
+  const hasSelectionOnFloor = (!!selectedUnit && unitOnActiveFloor(selectedUnit)) || !!selectedAmenity || !!selectedSpot;
   useEffect(() => {
     if (hasSelectionOnFloor) return;
     startTransition(() => {
@@ -518,7 +549,9 @@ export default function FloorPlanViewer({
     setSelOther({ kind, id });
   }, []);
 
-  const floorNumberById = useCallback((floorId?: string) => building.floors.find(f => f.id === floorId)?.number, [building.floors]);
+  const floorNumberById = useCallback((floorId?: string) => floors.find(f => f.id === floorId)?.number, [floors]);
+  // Piso donde se ve una unidad: en el plano conjunto, siempre el virtual.
+  const unitFloorNumber = useCallback((u: Unit) => combinedFloor?.number ?? u.floor, [combinedFloor]);
 
   const handleSelectAmenity = useCallback((a: Amenity) => {
     const n = floorNumberById(a.floorId);
@@ -532,22 +565,22 @@ export default function FloorPlanViewer({
 
   const handleGoNextAvailable = useCallback(() => {
     if (!nextAvailableUnit) return;
-    setRequestedFloor(nextAvailableUnit.floor);
+    setRequestedFloor(unitFloorNumber(nextAvailableUnit));
     handleSelectUnit(nextAvailableUnit);
-  }, [nextAvailableUnit, handleSelectUnit]);
+  }, [nextAvailableUnit, handleSelectUnit, unitFloorNumber]);
 
   const handleEnterUnit = useCallback(() => {
     if (!selectedUnit) return;
-    router.push(`${basePath}/edificio/${building.id}/unidad/${unitPathSegment(selectedUnit, allUnits)}`);
-  }, [selectedUnit, allUnits, basePath, building.id, router]);
+    router.push(`${basePath}/edificio/${selectedUnit.buildingId}/unidad/${unitPathSegment(selectedUnit, allUnits)}`);
+  }, [selectedUnit, allUnits, basePath, router]);
 
   // Entra a la unidad directo en el tab de Amenities/Ubicación — misma
   // experiencia inmersiva que ya tiene el visor de la unidad, en vez de
   // un popup aparte acá.
   const handleEnterUnitTab = useCallback((tab: 'amenities' | 'ubicacion') => {
     if (!selectedUnit) return;
-    router.push(`${basePath}/edificio/${building.id}/unidad/${unitPathSegment(selectedUnit, allUnits)}?tab=${tab}`);
-  }, [selectedUnit, allUnits, basePath, building.id, router]);
+    router.push(`${basePath}/edificio/${selectedUnit.buildingId}/unidad/${unitPathSegment(selectedUnit, allUnits)}?tab=${tab}`);
+  }, [selectedUnit, allUnits, basePath, router]);
 
   // Cambiar de edificio es cambiar de página. La pastilla se mueve al tocar
   // (sin esperar a la página nueva) y el selector queda quieto durante la
@@ -577,13 +610,15 @@ export default function FloorPlanViewer({
     for (const b of buildings) if (b.id !== building.id) router.prefetch(`${basePath}/edificio/${b.id}`);
   }, [buildings, building.id, basePath, router]);
 
-  const floorNumbers = building.floors
+  const floorNumbers = floors
     .map(f => f.number)
     .sort((a, b) => b - a); // descending (top = highest)
 
-  const mainAmenityFloorNumber = mainAmenityFloor(placedAmenities, building.floors)?.number;
+  const mainAmenityFloorNumber = mainAmenityFloor(placedAmenities, floors)?.number;
+  // En el plano conjunto dos unidades pueden llamarse igual: se suma su edificio.
+  const nextAvailableBuilding = combined && nextAvailableUnit ? combined.buildingNames[nextAvailableUnit.buildingId] : undefined;
   const nextAvailableLabel = nextAvailableUnit
-    ? `${nextAvailableUnit.name} · ${t('plano.piso.n', { n: nextAvailableUnit.floor })} · ${nextAvailableUnit.totalArea} m²${showPrice && nextAvailableUnit.price ? ` · ${formatPrice(nextAvailableUnit.price, nextAvailableUnit.currency, locale)}` : ''}`
+    ? `${nextAvailableUnit.name}${nextAvailableBuilding ? ` · ${nextAvailableBuilding}` : ''} · ${t('plano.piso.n', { n: nextAvailableUnit.floor })} · ${nextAvailableUnit.totalArea} m²${showPrice && nextAvailableUnit.price ? ` · ${formatPrice(nextAvailableUnit.price, nextAvailableUnit.currency, locale)}` : ''}`
     : null;
 
   const parkingLegend = [
@@ -672,7 +707,7 @@ export default function FloorPlanViewer({
           primary: {
             label: t('plano.verUnidadN', { nombre: selectedSpot.unit.name }),
             icon: 'arrow',
-            onClick: () => { setRequestedFloor(selectedSpot.unit.floor); handleSelectUnit(selectedSpot.unit); },
+            onClick: () => { setRequestedFloor(unitFloorNumber(selectedSpot.unit)); handleSelectUnit(selectedSpot.unit); },
           },
         }
       : {};
@@ -691,7 +726,7 @@ export default function FloorPlanViewer({
   const pisoDeCocheras = floor?.floorKind === 'parking';
   const pisoDeAmenities = floor?.floorKind === 'amenity';
   const sufijoPiso = pisoDeCocheras ? ` · ${t('plano.cocherasTitulo')}` : pisoDeAmenities ? ` · ${t('plano.amenities')}` : '';
-  const amenityWhere = amenitiesWhereLabel(placedAmenities, building.floors, locale);
+  const amenityWhere = amenitiesWhereLabel(placedAmenities, floors, locale);
   const mobilePhotos = selectedUnit
     ? [...new Set([selectedUnit.interiorImageUrl, ...(selectedUnit.galleryImages ?? [])].filter((x): x is string => !!x))]
     : [];
@@ -702,8 +737,12 @@ export default function FloorPlanViewer({
   // (primario relleno, secundario con borde); las características en dos
   // columnas; un link a ubicación y la siguiente disponible.
   const unitIsDwellingSel = !!selectedUnit && !unitIsLand && unitIsDwellingCat(selectedUnit);
+  // Edificio de la unidad elegida: en el plano conjunto, el suyo (no el de la URL).
+  const selectedBuildingName = combined
+    ? (selectedUnit ? combined.buildingNames[selectedUnit.buildingId] ?? '' : '')
+    : building.name;
   const panelEyebrow = selectedUnit
-    ? [building.name, hasFloorStep ? pisoLabel(selectedUnit.floor, t) : null, !unitIsLand && selectedUnit.modelName ? selectedUnit.modelName : null]
+    ? [selectedBuildingName, hasFloorStep ? pisoLabel(selectedUnit.floor, t) : null, !unitIsLand && selectedUnit.modelName ? selectedUnit.modelName : null]
         .filter(Boolean).join(' · ')
     : '';
   const panelSummary = selectedUnit
@@ -723,7 +762,7 @@ export default function FloorPlanViewer({
   };
   // ¿La unidad elegida ya muestra su etiqueta (pill) en el plano de escritorio?
   // Ahí el atajo va pegado a la etiqueta; si no, junto a su marca.
-  const selectedDot = selectedUnit ? floor?.unitDots.find(d => d.unitId === selectedUnit.id) : undefined;
+  const selectedDot = selectedUnit && floor ? unitDotFor(floor.unitDots, selectedUnit) : undefined;
   const selectedHasPill = layers.etiquetas && !!selectedDot;
   const nextPanelLabel = nextAvailableUnit
     ? [
@@ -875,7 +914,7 @@ export default function FloorPlanViewer({
         : placedAmenities.filter(a => a.id !== selectedAmenity.id)}
       siblingsTitle={floorAmenities.length > 1 ? t('plano.enEstePiso') : t('plano.otrasAmenities')}
       siblingFloorLabel={a => {
-        const f = building.floors.find(fl => fl.id === a.floorId);
+        const f = floors.find(fl => fl.id === a.floorId);
         return f ? floorName(f, locale) : '';
       }}
       onSelectSibling={handleSelectAmenity}
@@ -889,7 +928,7 @@ export default function FloorPlanViewer({
       showStatus={showStatus}
       showPrice={showPrice}
       onGoOwner={() => {
-        setRequestedFloor(selectedSpot.unit.floor);
+        setRequestedFloor(unitFloorNumber(selectedSpot.unit));
         handleSelectUnit(selectedSpot.unit);
       }}
     />
@@ -974,8 +1013,8 @@ export default function FloorPlanViewer({
 
       {/* ── Franja superior (solo pantallas angostas): torre, filtro y
           selector de piso. ─────────────────────────────────────────── */}
-      <div className={`order-1 wide:hidden w-full flex-none flex-col gap-2.5 bg-white px-4 pt-3 ${buildings.length > 1 || hasFloorStep ? 'flex' : 'hidden'}`}>
-        {buildings.length > 1 && (
+      <div className={`order-1 wide:hidden w-full flex-none flex-col gap-2.5 bg-white px-4 pt-3 ${showBuildingTabs || hasFloorStep ? 'flex' : 'hidden'}`}>
+        {showBuildingTabs && (
           // Centrado, con la pastilla que se desliza (como Pisos / Plantas).
           <div data-building-tabs="" className="self-center max-w-full">
             <Segmented
@@ -1058,7 +1097,7 @@ export default function FloorPlanViewer({
           </div>
 
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
-            {buildings.length > 1 && (
+            {showBuildingTabs && (
               <div data-building-tabs="" role="group" aria-label={t('plano.edificios')} className="h-11 flex items-center gap-1 p-1 bg-white/95 rounded-full shadow-sm">
                 {buildings.map(b => (
                   <button
@@ -1097,7 +1136,7 @@ export default function FloorPlanViewer({
           <div className="wide:hidden flex-1 min-h-0 flex flex-col gap-2 px-4 pt-3">
             <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {floorNumbers.map((num, i) => {
-                const fl = building.floors.find(f => f.number === num);
+                const fl = floors.find(f => f.number === num);
                 const kind = fl?.floorKind;
                 const special = !!kind && kind !== 'units';
                 const fu = getUnitsByBuildingAndFloor(allUnits, building.id, num);
@@ -1233,14 +1272,14 @@ export default function FloorPlanViewer({
                       <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
                         {polygonUnits.map(unit => (
                           <polygon
-                            key={unit.id}
+                            key={unit.dbId}
                             points={unit.polygon!.map(p => `${p.x},${p.y}`).join(' ')}
                             vectorEffect="non-scaling-stroke"
-                            className={`unit-hover-zone pointer-events-auto${layers.siluetas ? ' unit-hover-zone--outlined' : ''}${hoveredUnit === unit.id ? ' unit-hover-zone--active' : ''}`}
+                            className={`unit-hover-zone pointer-events-auto${layers.siluetas ? ' unit-hover-zone--outlined' : ''}${hoveredUnit === unit.dbId ? ' unit-hover-zone--active' : ''}`}
                             opacity={passesFilter(unit) ? 1 : 0.3}
-                            onMouseEnter={() => setHoveredUnit(unit.id)}
+                            onMouseEnter={() => setHoveredUnit(unit.dbId)}
                             onMouseLeave={() => setHoveredUnit(null)}
-                            onFocus={() => setHoveredUnit(unit.id)}
+                            onFocus={() => setHoveredUnit(unit.dbId)}
                             onBlur={() => setHoveredUnit(null)}
                             onClick={() => handleSelectUnit(unit)}
                             role="button"
@@ -1360,16 +1399,16 @@ export default function FloorPlanViewer({
                     })}
 
                     {hoveredUnit && (() => {
-                      const hu = polygonUnits.find(u => u.id === hoveredUnit);
+                      const hu = polygonUnits.find(u => u.dbId === hoveredUnit);
                       const poly = hu?.polygon;
                       if (!hu || !poly || poly.length === 0) return null;
                       // Si la unidad ya tiene su propia etiqueta (pill) visible,
                       // esa etiqueta muestra la info al hacer hover/selección —
                       // esta tarjeta queda solo para unidades sin etiqueta cargada.
-                      const dotForUnit = floor.unitDots.find(d => d.unitId === hu.id);
+                      const dotForUnit = unitDotFor(floor.unitDots, hu);
                       if (layers.etiquetas && dotForUnit && dotForUnit.style !== 'dot') return null;
                       // La elegida ya muestra su tarjeta (con la franja para ingresar).
-                      if (hu.id === selectedUnit?.id) return null;
+                      if (hu.dbId === selectedUnit?.dbId) return null;
                       const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length;
                       const cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
                       return (
@@ -1389,7 +1428,7 @@ export default function FloorPlanViewer({
                       const cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
                       return (
                         <button
-                          key={`foto-${unit.id}`}
+                          key={`foto-${unit.dbId}`}
                           onClick={() => handleSelectUnit(unit)}
                           aria-label={t('plano.ver', { nombre: unit.name })}
                           className="absolute pointer-events-auto -translate-x-1/2 -translate-y-1/2 rounded-lg overflow-hidden ring-2 ring-white shadow-lg hover:ring-emerald-400 transition-all"
@@ -1409,20 +1448,20 @@ export default function FloorPlanViewer({
                         className="absolute inset-0 pointer-events-none hidden wide:block"
                       >
                         {floor.unitDots.map(dot => {
-                          const unit = unitsOnFloor.find(u => u.id === dot.unitId);
+                          const unit = unitForDot(unitsOnFloor, dot);
                           // Pin que apunta a una unidad que no está en este
                           // piso (borrada, renombrada o movida): en el sitio
                           // público no se muestra; se corrige desde el admin.
                           if (!unit) return null;
                           return (
                             <UnitDotMarker
-                              key={dot.unitId} dot={dot} unit={unit}
-                              isSelected={selectedUnit?.id === dot.unitId}
+                              key={unit.dbId} dot={dot} unit={unit}
+                              isSelected={selectedUnit?.dbId === unit.dbId}
                               onSelect={handleSelectUnit}
                               showStatus={showStatus}
                               dimmed={!passesFilter(unit)}
-                              isHovered={hoveredUnit === dot.unitId}
-                              onHoverChange={hovered => setHoveredUnit(hovered ? dot.unitId : null)}
+                              isHovered={hoveredUnit === unit.dbId}
+                              onHoverChange={hovered => setHoveredUnit(hovered ? unit.dbId : null)}
                               unitIsLand={unitIsLand}
                               enter={enterOnPlan}
                             />
@@ -1435,12 +1474,12 @@ export default function FloorPlanViewer({
                         vista (sin pin cargado o capa de etiquetas apagada),
                         su tarjeta con la franja para ingresar va sobre la marca. */}
                     <AnimatePresence>
-                      {selectedUnit && selectedUnit.floor === activeFloor && !selectedHasPill && (() => {
+                      {selectedUnit && unitOnActiveFloor(selectedUnit) && !selectedHasPill && (() => {
                         const at = unitMarkPoint(selectedUnit);
                         if (!at) return null;
                         return (
                           <motion.div
-                            key={`enter-${selectedUnit.id}`}
+                            key={`enter-${selectedUnit.dbId}`}
                             initial={{ opacity: 0, scale: 0.92, x: '-50%', y: '-50%' }}
                             animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
                             exit={{ opacity: 0, scale: 0.92, x: '-50%', y: '-50%' }}
@@ -1461,10 +1500,10 @@ export default function FloorPlanViewer({
                     <svg className="wide:hidden absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
                       {polygonUnits.map(unit => {
                         const c = unitMarkColor(unit);
-                        const cur = selectedUnit?.id === unit.id;
+                        const cur = selectedUnit?.dbId === unit.dbId;
                         return (
                           <polygon
-                            key={unit.id}
+                            key={unit.dbId}
                             points={unit.polygon!.map(p => `${p.x},${p.y}`).join(' ')}
                             vectorEffect="non-scaling-stroke"
                             // Como estilo (no atributo) para que el cambio de
@@ -1489,11 +1528,11 @@ export default function FloorPlanViewer({
                       {unitsOnFloor.map(unit => {
                         const at = unitMarkPoint(unit);
                         if (!at) return null;
-                        const cur = selectedUnit?.id === unit.id;
+                        const cur = selectedUnit?.dbId === unit.dbId;
                         const hasShape = !!unit.polygon?.length;
                         return (
                           <span
-                            key={unit.id}
+                            key={unit.dbId}
                             className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 whitespace-nowrap"
                             style={{ left: `${at.x}%`, top: `${at.y}%`, opacity: passesFilter(unit) ? 1 : 0.4, zIndex: cur ? 2 : 1 }}
                           >
@@ -1580,7 +1619,7 @@ export default function FloorPlanViewer({
             ) : (
               <span className="flex-1 min-w-0 truncate text-[13px] text-[#5F6368]">{floorSummary}</span>
             )}
-            {unitsOnFloor.length > 0 && (
+            {showUnitsList && unitsOnFloor.length > 0 && (
               <TransitionLink
                 href={`${basePath}/unidades`}
                 className="hit-44 text-[13px] font-semibold text-gray-900 underline underline-offset-2 whitespace-nowrap"
@@ -1615,10 +1654,10 @@ export default function FloorPlanViewer({
             ) : (
               <div className="flex gap-2 overflow-x-auto mt-2 pb-0.5">
                 {unitsOnFloor.map(u => {
-                  const cur = selectedUnit?.id === u.id;
+                  const cur = selectedUnit?.dbId === u.dbId;
                   return (
                     <button
-                      key={u.id}
+                      key={u.dbId}
                       onClick={() => handleSelectUnit(u)}
                       style={{ opacity: passesFilter(u) ? 1 : 0.42 }}
                       aria-pressed={cur}
@@ -1666,11 +1705,11 @@ export default function FloorPlanViewer({
       </div>
 
       {/* ── Selector de piso vertical (solo desktop) ─────────────── */}
-      {floorNumbers.length > 1 && (
+      {!combined && floorNumbers.length > 1 && (
         <div className="hidden wide:flex order-3 w-14 flex-shrink-0 flex-col items-center gap-1.5 py-3.5 bg-white border-l border-gray-100 overflow-y-auto">
           <p className="text-[8.5px] font-semibold tracking-[0.12em] text-gray-300 pb-1">{t('plano.piso.titulo')}</p>
           {floorNumbers.map(num => {
-            const fl = building.floors.find(f => f.number === num);
+            const fl = floors.find(f => f.number === num);
             const kind = fl?.floorKind;
             const special = !!kind && kind !== 'units';
             const fu = getUnitsByBuildingAndFloor(allUnits, building.id, num);
@@ -1699,14 +1738,14 @@ export default function FloorPlanViewer({
                   <span className="flex gap-0.5 flex-wrap justify-center max-w-[48px]">
                     {showStatus && fu.slice(0, 4).map(u => (
                       <span
-                        key={u.id}
+                        key={u.dbId}
                         onClick={e => { e.stopPropagation(); setRequestedFloor(num); handleSelectUnit(u); }}
                         title={`${u.name} · ${getStatusLabel(u.status, locale)}`}
                         className="w-[7px] h-[7px] rounded-[2px] cursor-pointer"
                         style={{
                           background: getStatusColor(u.status),
                           opacity: passesFilter(u) ? 1 : 0.3,
-                          boxShadow: selectedUnit?.id === u.id ? `0 0 0 1.5px ${active ? '#1b1e1c' : '#fff'}, 0 0 0 2.5px ${getStatusColor(u.status)}` : 'none',
+                          boxShadow: selectedUnit?.dbId === u.dbId ? `0 0 0 1.5px ${active ? '#1b1e1c' : '#fff'}, 0 0 0 2.5px ${getStatusColor(u.status)}` : 'none',
                         }}
                       />
                     ))}
@@ -1754,7 +1793,7 @@ export default function FloorPlanViewer({
         <div className="order-4 wide:hidden flex-none">
           <MobileSelectionCard
             summary={mobileSummary}
-            selectionKey={selectedUnit?.id ?? selOther?.id ?? ''}
+            selectionKey={selectedUnit?.dbId ?? selOther?.id ?? ''}
             actions={mobileActions}
             onExpand={() => setSheetOpen(true)}
           />
@@ -1764,12 +1803,12 @@ export default function FloorPlanViewer({
         open={sheetOpen && !!mobileSummary}
         onClose={() => setSheetOpen(false)}
         label={selectionTitle ?? ''}
-        contentKey={selectedUnit?.id ?? selOther?.id ?? ''}
+        contentKey={selectedUnit?.dbId ?? selOther?.id ?? ''}
         handleOverContent={!!selectedUnit}
       >
         {selectedUnit && mobileSummary ? (
           <MobileUnitDetail
-            summary={{ ...mobileSummary, subtitle: [unitTypeLabel(selectedUnit), floorLabel, building.name].filter(Boolean).join(' · ') }}
+            summary={{ ...mobileSummary, subtitle: [unitTypeLabel(selectedUnit), floorLabel, selectedBuildingName].filter(Boolean).join(' · ') }}
             photos={mobilePhotos}
             specs={mobileSpecs}
             actions={mobileActions}

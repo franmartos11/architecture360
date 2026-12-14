@@ -273,6 +273,13 @@ describe('typologyUnitsHref', () => {
     expect(typologyUnitsHref('/proyecto/x', t, false, true)).toBe('/proyecto/x/unidades?modelo=Studio&estado=available');
   });
 
+  it('typologyUnitsHref usa unitsListHref cuando viene (salvo una unidad sin tipología, que va a su ficha)', () => {
+    const t = buildProjectTour(project({ units: [unit({ modelName: 'Studio', nodes: 1 })] }))[0].typology!;
+    expect(typologyUnitsHref('/proyecto/x', t, true, true, '/proyecto/x/edificio/torre-a')).toBe('/proyecto/x/edificio/torre-a');
+    const sinModelo = buildProjectTour(project({ units: [unit({ id: '3 B', modelName: '', nodes: 1 })] }))[0].typology!;
+    expect(typologyUnitsHref('/proyecto/x', sinModelo, true, true, '/proyecto/x/edificio/torre-a')).toBe('/proyecto/x/edificio/torre-a/unidad/3%20B');
+  });
+
   it('a unit without typology name links to its own page (the list filter by modelo would be empty)', () => {
     const t = buildProjectTour(project({ units: [unit({ id: '3 B', modelName: '', nodes: 1 })] }))[0].typology!;
     expect(typologyUnitsHref('/proyecto/x', t, true, true)).toBe('/proyecto/x/edificio/torre-a/unidad/3%20B');

@@ -38,6 +38,8 @@ create table if not exists projects (
 alter table projects add column if not exists latitude numeric;
 alter table projects add column if not exists longitude numeric;
 alter table projects add column if not exists tour_orientation_degrees int;
+-- Qué muestra el sitio público (recorrido, plano conjunto, listado de unidades). Ver lib/site-display.ts.
+alter table projects add column if not exists site_display jsonb;
 
 -- ─── Dueño del proyecto (Fase 0 — fundación de cuentas) ─────────────
 -- Sin esto cualquier sesión válida administra cualquier proyecto. Se

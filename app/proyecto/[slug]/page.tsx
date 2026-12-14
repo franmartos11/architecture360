@@ -15,6 +15,7 @@ import { formatPrice, pluralize } from '@/lib/units';
 import { getProjectBasePath } from '@/lib/project-base-path';
 import { progressHeadline, showsConstructionProgress } from '@/lib/construction-progress-view';
 import { projectHasContent } from '@/lib/project-content';
+import { unitsPageHref } from '@/lib/site-display';
 import { resolveWebTemplateKey } from '@/lib/web-templates';
 import { resumenCorto } from '@/lib/meta-description';
 
@@ -121,10 +122,11 @@ export default async function ProjectLandingPage({ params }: PageProps) {
         meta={heroMetaLine || undefined}
         // Sin fachada cargada no hay botón a /masterplan (daría 404).
         primary={typeConfig.saleMode === 'venta' && content.units
-          ? { href: `${basePath}/unidades`, label: t('sitio.portada.verDisponibilidad') }
+          ? { href: unitsPageHref(project, basePath), label: t('sitio.portada.verDisponibilidad') }
           : content.facade
             ? { href: `${basePath}/masterplan`, label: typeConfig.hasUnitStep ? t('sitio.about.verMasterplan') : t('sitio.about.verVistaFrontal') }
             : undefined}
+        // Recorrido del proyecto apagado: sin segundo botón (el 360° está en la ficha).
         secondary={content.tour ? { href: `${basePath}/recorrido`, label: t('sitio.about.tour360') } : undefined}
         progress={progressText ? { href: '#avance', text: progressText } : undefined}
         briefUrl={project.briefPdfUrl}

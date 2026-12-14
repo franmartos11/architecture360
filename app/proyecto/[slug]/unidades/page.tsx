@@ -1,10 +1,12 @@
 import { alternatesFor } from '@/lib/i18n/alternates';
 import { getLocale, getT } from '@/lib/i18n/server';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getSiteProjectBySlug } from '@/data/project-repository';
 import UnitsListView from '@/components/units/UnitsListView';
 import { getProjectTypeConfig } from '@/lib/project-types';
+import { getProjectBasePath } from '@/lib/project-base-path';
+import { resolveSiteDisplay, unitsPageHref } from '@/lib/site-display';
 
 import { pluralize } from '@/lib/units';
 interface PageProps {
@@ -32,6 +34,11 @@ export default async function UnidadesPage({ params, searchParams }: PageProps) 
   const sp = await searchParams;
   const project = await getSiteProjectBySlug(slug);
   if (!project) notFound();
+
+  // Listado apagado: los links viejos van al plano de unidades (la query de filtros se descarta).
+  if (!resolveSiteDisplay(project).unitsList) {
+    redirect(unitsPageHref(project, await getProjectBasePath(slug)));
+  }
 
   // Los filtros llegan por query string para que un listado filtrado sea una
   // dirección a la que se puede volver desde la ficha de una unidad (y que se

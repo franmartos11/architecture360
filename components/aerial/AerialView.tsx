@@ -29,6 +29,8 @@ const CARET: Partial<Record<PopoverSide, { className: string; eje: 'left' | 'top
 };
 interface AerialViewProps {
   project: Project;
+  /** Adónde lleva el chip "Unidades" (el listado o, con el listado apagado, el plano). Por defecto /unidades. */
+  unitsHref?: string;
 }
 
 // Celular parado: el mismo corte que la portada (ProjectHero) — desde 640px,
@@ -46,7 +48,7 @@ function useIsMobile() {
   return useSyncExternalStore(subscribeMobile, () => mobileMql()?.matches ?? false, () => false);
 }
 
-export default function AerialView({ project }: AerialViewProps) {
+export default function AerialView({ project, unitsHref }: AerialViewProps) {
   const basePath = useProjectBasePath();
   // Dentro del sitio del proyecto la barra global reemplaza a la barra
   // propia de la vista, que solo queda fuera de él.
@@ -522,7 +524,7 @@ export default function AerialView({ project }: AerialViewProps) {
         >
           {(singleUnit || project.units.length > 0) && (
             <Link
-              href={singleUnit ? singleUnit.href : `${basePath}/unidades`}
+              href={singleUnit ? singleUnit.href : (unitsHref ?? `${basePath}/unidades`)}
               aria-label={singleUnit ? singleUnit.label : pluralize(typeConfig.unitLabel, locale)}
               className="flex items-center gap-2 bg-white/10 backdrop-blur-md border border-white/20 hover:bg-white/20 text-white text-sm font-medium p-2.5 sm:px-4 sm:py-2.5 rounded-xl transition-colors shadow-lg"
             >

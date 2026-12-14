@@ -181,13 +181,20 @@ export interface TourEntry {
   nodeId?: string;
 }
 
-/** Qué mostrar en /recorrido según el link: capítulo, escena, focus (viejo) y embed. */
-export function resolveTourEntry(all: TourChapter[], params: TourEntryParams): TourEntry | null {
+/** El capítulo que piden los params: ?capitulo=, o la escena (?escena=/?focus=) buscada en espacios comunes. */
+export function findTourTarget(all: TourChapter[], params: TourEntryParams): TourChapter | undefined {
   const wanted = params.escena ?? params.focus;
   let target = params.capitulo ? all.find(c => c.id === params.capitulo) : undefined;
   if (!target && wanted) {
     target = all.find(c => c.kind === 'common' && c.tour.nodes.some(n => n.id === wanted));
   }
+  return target;
+}
+
+/** Qué mostrar en /recorrido según el link: capítulo, escena, focus (viejo) y embed. */
+export function resolveTourEntry(all: TourChapter[], params: TourEntryParams): TourEntry | null {
+  const wanted = params.escena ?? params.focus;
+  const target = findTourTarget(all, params);
 
   const visible = visibleChapters(all);
   const embed = params.embed === 'true';
@@ -215,8 +222,11 @@ export function typologyUnitsHref(
   t: Pick<TypologyInfo, 'modelName' | 'buildingId' | 'unitCode'>,
   multiTower: boolean,
   onlyAvailable = false,
+  unitsListHref?: string,
 ): string {
   if (t.unitCode) return `${basePath}/edificio/${t.buildingId}/unidad/${encodeURIComponent(t.unitCode)}`;
+  // Sin listado no hay filtro por modelo: se va al plano de unidades.
+  if (unitsListHref) return unitsListHref;
   return `${basePath}/unidades?modelo=${encodeURIComponent(t.modelName)}`
     + (multiTower ? `&edificio=${t.buildingId}` : '')
     + (onlyAvailable ? '&estado=available' : '');
@@ -279,6 +289,8 @@ export interface ChapterView {
 export interface ChapterViewContext {
   project: Pick<Project, 'buildings' | 'tourOrientationDegrees' | 'projectType' | 'saleMode'>;
   basePath: string;
+  /** Con el listado de unidades apagado: adónde llevar "Ver unidades" en lugar de /unidades?modelo=. */
+  unitsListHref?: string;
   /** Nombres de la planta baja del minimapa, ya traducidos. */
   miniMapLabels: { base: string; baseShort: string };
 }
@@ -299,7 +311,7 @@ export function toChapterView(c: TourChapter, ctx: ChapterViewContext): ChapterV
     view.typology = {
       modelName: c.typology.modelName,
       available: c.typology.available,
-      unitsHref: typologyUnitsHref(ctx.basePath, c.typology, ctx.project.buildings.length > 1, config.showStatus),
+      unitsHref: typologyUnitsHref(ctx.basePath, c.typology, ctx.project.buildings.length > 1, config.showStatus, ctx.unitsListHref),
     };
     if (config.showPrice && c.typology.fromPrice) view.typology.fromPrice = c.typology.fromPrice;
     const tower = ctx.project.buildings.length > 1 ? ctx.project.buildings.find(b => b.id === c.buildingId)?.name : undefined;

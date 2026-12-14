@@ -7,6 +7,7 @@ import { resolveProjectSlugForHost } from '@/lib/project-host';
 import { DEFAULT_PROJECT_SLUG } from '@/lib/constants';
 import type { Project } from '@/types';
 import { projectHasContent } from '@/lib/project-content';
+import { resolveSiteDisplay } from '@/lib/site-display';
 import { siteUrl } from '@/lib/site-url';
 
 const SITE_URL = siteUrl();
@@ -59,11 +60,17 @@ function rutasEnUnIdioma(project: Project, base: string): MetadataRoute.Sitemap 
   const content = projectHasContent(project);
   const rutas: MetadataRoute.Sitemap = [{ url: base, changeFrequency: 'weekly', priority: 0.9 }];
   if (content.facade) rutas.push({ url: `${base}/masterplan`, changeFrequency: 'weekly', priority: 0.8 });
-  if (content.units) rutas.push({ url: `${base}/unidades`, changeFrequency: 'weekly', priority: 0.8 });
+  // Con el listado apagado /unidades redirige: no se ofrece a los buscadores.
+  if (content.units && resolveSiteDisplay(project).unitsList) rutas.push({ url: `${base}/unidades`, changeFrequency: 'weekly', priority: 0.8 });
   if (content.tour) rutas.push({ url: `${base}/recorrido`, changeFrequency: 'monthly', priority: 0.6 });
   if (content.amenities) rutas.push({ url: `${base}/amenities`, changeFrequency: 'monthly', priority: 0.6 });
   if (content.location) rutas.push({ url: `${base}/ubicacion`, changeFrequency: 'monthly', priority: 0.6 });
-  for (const building of project.buildings) {
+  // Con el plano conjunto todos los edificios muestran la misma página: solo se lista una.
+  const display = resolveSiteDisplay(project);
+  const edificios = display.combinedPlan
+    ? project.buildings.filter(b => b.id === display.plansBuildingId)
+    : project.buildings;
+  for (const building of edificios) {
     rutas.push({ url: `${base}/edificio/${building.id}`, changeFrequency: 'weekly', priority: 0.7 });
   }
 

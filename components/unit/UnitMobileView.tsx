@@ -52,6 +52,8 @@ interface UnitMobileViewProps {
   buildingName: string;
   floorNumber: number;
   basePath: string;
+  /** El sitio ofrece el listado /unidades — apagado, no hay "Ver N más". */
+  showUnitsList?: boolean;
   /** Título de la barra: "Unidad 107", "Lote 12"… */
   title: string;
   /** Tipología (h1): modelo, categoría o el nombre si no hay. */
@@ -87,7 +89,7 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
     unit, allUnits, buildingName, floorNumber, basePath, title, heading, typeLabel,
     showStatus, showPrice, showLeads, showCalculator, hasFloorStep, unitIsLand, isDwelling, projectSlug,
     mediaTabs, mediaTab, onMediaTabChange, renderMedia, amenities, hasPointsOfInterest,
-    scrollToSection, shareUrl, shareText, onBack, backLabel, onCompare, onContact,
+    scrollToSection, showUnitsList = true, shareUrl, shareText, onBack, backLabel, onCompare, onContact,
   } = props;
   const t = useT();
   const { locale } = useLocale();
@@ -318,7 +320,7 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
                   </span>
                 </TransitionLink>
               ))}
-              {sameType.length > sameTypeShown.length && (
+              {showUnitsList && sameType.length > sameTypeShown.length && (
                 <TransitionLink href={`${basePath}/unidades`} className="h-11 flex items-center text-sm font-semibold">
                   {t('unidad.m.verMasEnUnidades', { n: sameType.length - sameTypeShown.length })}
                 </TransitionLink>

@@ -31,6 +31,8 @@ export interface ProjectNavInfo {
   /** Mapa o puntos de interés. */
   hasLocation: boolean;
   hasUnits: boolean;
+  /** El sitio ofrece el listado /unidades; apagado, "Unidades" sale de la barra y sus links llevan al plano. */
+  unitsList: boolean;
   /** Nombre de cada edificio por id — para "Plantas · Torre A" en la barra. */
   buildingNames: Record<string, string>;
   /** Tarjetas de "Explorar 3D" del menú. plans: el primer edificio con plano. */
@@ -50,6 +52,7 @@ export function projectNavHrefs(
   basePath: string,
   singleUnit?: ProjectNavInfo['singleUnit'],
   plansBuildingId?: string,
+  unitsList = true,
 ) {
   return {
     // Con el fallback a "/" solo el inicio: el resto concatena sobre el
@@ -59,7 +62,9 @@ export function projectNavHrefs(
     tour: `${basePath}/recorrido`,
     units: singleUnit
       ? `${basePath}/edificio/${singleUnit.buildingId}/unidad/${singleUnit.unitId}`
-      : `${basePath}/unidades`,
+      : !unitsList && plansBuildingId
+        ? `${basePath}/edificio/${plansBuildingId}`
+        : `${basePath}/unidades`,
     amenities: `${basePath}/amenities`,
     location: `${basePath}/ubicacion`,
     calculator: `${basePath}#cotizador`,

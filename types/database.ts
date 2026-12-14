@@ -4,7 +4,7 @@
 // propia copia a mano de estas mismas interfaces — un rename de columna
 // obligaba a cazar N archivos. Las páginas que solo necesitan un
 // subconjunto de columnas usan `Pick<...>` sobre estos tipos completos.
-import type { UnitType, UnitCategory, UnitStatus, PoiCategory, TourData, Room, UnitLevel, ParkingSpot, ProjectType, ProjectSaleMode, BeforeAfterPair, ProfileExperience, ProfileEducation, ProfileCertification, ProfileAward, ProfileSkill, ProfileAvailability, ThemeConfig, BimModelStatus, BimSourceFormat, BimModelStats, ProjectTourSettings } from './index';
+import type { UnitType, UnitCategory, UnitStatus, PoiCategory, TourData, Room, UnitLevel, ParkingSpot, ProjectType, ProjectSaleMode, BeforeAfterPair, ProfileExperience, ProfileEducation, ProfileCertification, ProfileAward, ProfileSkill, ProfileAvailability, ThemeConfig, BimModelStatus, BimSourceFormat, BimModelStats, ProjectTourSettings, SiteDisplay } from './index';
 
 export interface ProjectRow {
   id: string;
@@ -33,6 +33,8 @@ export interface ProjectRow {
   tour_orientation_degrees: number | null;
   /** Ajustes del recorrido completo (capítulos ocultos, unidad por tipología). Sin migrar, undefined. */
   project_tour_settings?: ProjectTourSettings | null;
+  /** Qué muestra el sitio público. Sin migrar, undefined. */
+  site_display?: SiteDisplay | null;
   owner_id: string;
   project_type: ProjectType;
   sale_mode: ProjectSaleMode;

@@ -88,7 +88,7 @@ export interface ExploreCard { href: string; label: string; image?: string; deta
 // migas de pan (ExploreSwitcher), así los dos listan lo mismo.
 export function exploreCardsFor(info: ProjectNavInfo, basePath: string, locale: Locale = 'es'): ExploreCard[] {
   const t = crearT(locale);
-  const hrefs = projectNavHrefs(basePath, info.singleUnit, info.explore.plans?.buildingId);
+  const hrefs = projectNavHrefs(basePath, info.singleUnit, info.explore.plans?.buildingId, info.unitsList);
   // Solo las vistas con contenido: una tarjeta que lleva a una pantalla
   // vacía ("Todavía no hay vista aérea…") no le sirve a nadie.
   const cards: (ExploreCard | null)[] = [
@@ -120,7 +120,7 @@ function ProjectMenuOverlay({ open, info, onClose, onContact }: {
 }) {
   const pathname = usePathname();
   const basePath = useProjectBasePath();
-  const hrefs = projectNavHrefs(basePath, info.singleUnit, info.explore.plans?.buildingId);
+  const hrefs = projectNavHrefs(basePath, info.singleUnit, info.explore.plans?.buildingId, info.unitsList);
   const unitsLabel = info.singleUnit?.label ?? info.unitsLabel;
 
   const titleId = useId();
@@ -136,7 +136,8 @@ function ProjectMenuOverlay({ open, info, onClose, onContact }: {
   // Unidades, Amenities, Ubicación → Contactar (el brief va como botón abajo).
   // Cada sección solo si tiene contenido (ver lib/project-content.ts).
   const after = [
-    info.hasUnits && {
+    // Sin listado, "Unidades" no va: el plano está en Explorar 3D.
+    info.hasUnits && (info.unitsList || info.singleUnit) && {
       href: hrefs.units,
       label: unitsLabel,
       detail: !info.singleUnit && info.unitsAvailable != null ? t('sitio.menu.disponibles', { count: info.unitsAvailable }) : undefined,
