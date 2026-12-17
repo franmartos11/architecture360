@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { accessGateDecision, isMissingFunctionError, type AccessState } from '@/lib/access-gate';
-import { isAllowedOrigin, corsHeaders } from '@/lib/cors';
+import { isAllowedOrigin, isSameRequestOrigin, corsHeaders } from '@/lib/cors';
 import { rateLimitOrRespond } from '@/lib/rate-limit';
 import { separarIdioma } from '@/lib/i18n/path';
 import { LOCALE_HEADER, type Locale } from '@/lib/i18n/locales';
@@ -55,9 +55,15 @@ export async function proxy(request: NextRequest) {
   // de que el handler llegue a correr — así no hace falta repetir este
   // chequeo en cada una de las ~53 rutas.
   if (isApiRoute) {
+    const apiHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || request.nextUrl.host;
+    const apiProto = request.headers.get('x-forwarded-proto') || request.nextUrl.protocol;
+    const sameOriginPlatform =
+      isSameRequestOrigin(origin, apiHost, apiProto) &&
+      isPlatformHost(normalizeHost(apiHost.split(',')[0]));
+
     // Un dominio propio activo (project_domains) también es "el propio frontend":
     // el sitio de un cliente en torre.com hace fetch a /api/leads con ese Origin.
-    if (!isAllowedOrigin(origin) && !(await isActiveCustomDomainOrigin(origin))) {
+    if (!isAllowedOrigin(origin) && !sameOriginPlatform && !(await isActiveCustomDomainOrigin(origin))) {
       return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });
     }
     if (request.method === 'OPTIONS') {

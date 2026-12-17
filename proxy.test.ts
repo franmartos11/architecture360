@@ -130,6 +130,36 @@ describe('proxy: CORS de /api con dominio propio', () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it('deja pasar same-origin en alias *.vercel.app y rechaza cross-origin desde otro *.vercel.app', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'www.atrium360.app');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', '');
+    vi.stubEnv('NEXT_PUBLIC_ROOT_DOMAIN', '');
+    try {
+      const same = await proxy(get('https://architecture360.vercel.app/api/settings', {
+        method: 'POST',
+        headers: { origin: 'https://architecture360.vercel.app', host: 'architecture360.vercel.app' },
+      }));
+      expect(same.status).toBe(200);
+
+      const cross = await proxy(get('https://www.atrium360.app/api/settings', {
+        method: 'POST',
+        headers: { origin: 'https://atacante.vercel.app', host: 'www.atrium360.app' },
+      }));
+      expect(cross.status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('rechaza con 403 un dominio propio no activo aunque coincida Origin y Host', async () => {
+    const res = await proxy(get('https://desconocido.com/api/leads', {
+      method: 'POST',
+      headers: { origin: 'https://desconocido.com', host: 'desconocido.com' },
+    }));
+    expect(res.status).toBe(403);
+  });
 });
 
 describe('proxy: el panel no se sirve en el dominio de un cliente', () => {

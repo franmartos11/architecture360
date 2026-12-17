@@ -109,3 +109,20 @@ describe('corsHeaders', () => {
     expect(headers.Vary).toBe('Origin');
   });
 });
+
+describe('isSameRequestOrigin', () => {
+  it('acepta cuando scheme y host coinciden (incluso con puertos por defecto o proxies)', async () => {
+    const { isSameRequestOrigin } = await load({});
+    expect(isSameRequestOrigin('https://www.atrium360.app', 'www.atrium360.app', 'https')).toBe(true);
+    expect(isSameRequestOrigin('https://www.atrium360.app', 'www.atrium360.app:443', 'https, http')).toBe(true);
+    expect(isSameRequestOrigin('http://localhost:3000', 'localhost:3000', 'http:')).toBe(true);
+  });
+
+  it('rechaza cuando difiere el host o el protocolo', async () => {
+    const { isSameRequestOrigin } = await load({});
+    expect(isSameRequestOrigin('https://evil.vercel.app', 'www.atrium360.app', 'https')).toBe(false);
+    expect(isSameRequestOrigin('http://www.atrium360.app', 'www.atrium360.app', 'https')).toBe(false);
+    expect(isSameRequestOrigin('https://www.atrium360.app', 'www.atrium360.app:8443', 'https')).toBe(false);
+    expect(isSameRequestOrigin(null, 'www.atrium360.app', 'https')).toBe(false);
+  });
+});

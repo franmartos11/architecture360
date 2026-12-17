@@ -86,6 +86,38 @@ export function isAllowedOrigin(origin: string | null): boolean {
   return false;
 }
 
+function normalizePortlessHost(host: string, proto: string): string {
+  const clean = host.trim().toLowerCase();
+  if (proto === 'https' && clean.endsWith(':443')) return clean.slice(0, -4);
+  if (proto === 'http' && clean.endsWith(':80')) return clean.slice(0, -3);
+  return clean;
+}
+
+/**
+ * ¿El Origin del browser coincide exactamente (esquema + host + puerto) con
+ * el Host que recibió este pedido? En un navegador tanto Origin como Host son
+ * headers protegidos (el JS de otro sitio no puede falsificarlos), así que
+ * coinciden solo en peticiones same-origin reales.
+ */
+export function isSameRequestOrigin(
+  origin: string | null,
+  requestHost: string | null,
+  requestProto: string | null
+): boolean {
+  if (!origin || !requestHost || !requestProto) return false;
+  const originUrl = parseOrigin(origin);
+  if (!originUrl) return false;
+
+  const proto = requestProto.split(',')[0].trim().toLowerCase().replace(/:$/, '');
+  const originProto = originUrl.protocol.replace(/:$/, '').toLowerCase();
+  if (!proto || originProto !== proto) return false;
+
+  const targetHost = requestHost.split(',')[0].trim();
+  if (!targetHost) return false;
+
+  return normalizePortlessHost(originUrl.host, originProto) === normalizePortlessHost(targetHost, proto);
+}
+
 /**
  * Headers a sumarle a CUALQUIER respuesta de /api/** cuando el origin está
  * permitido (o no vino ninguno) — tanto la respuesta real como el preflight
