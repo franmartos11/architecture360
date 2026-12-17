@@ -184,9 +184,14 @@ export function newPlan(): FinancingPlan {
  * se calcula sobre un valor inventado) y, en un lote, planes cargados (un
  * simulador hipotecario sobre un lote confunde).
  */
-export function showUnitCalculator(o: { showCalculator: boolean; price: number | null | undefined; unitIsLand: boolean; plansCount: number }): boolean {
+export function showUnitCalculator(o: {
+  showCalculator: boolean; price: number | null | undefined; unitIsLand: boolean; plansCount: number;
+  /** false = la unidad está en otra moneda que la del simulador (ver lib/mortgage simulatorFits). */
+  simulatorFits?: boolean;
+}): boolean {
   if (!o.showCalculator || !o.price || o.price <= 0) return false;
-  return !o.unitIsLand || o.plansCount > 0;
+  if (o.plansCount > 0) return true;
+  return !o.unitIsLand && o.simulatorFits !== false;
 }
 
 /** "Ejemplo sobre 100.000: anticipo 30.000 · 36 cuotas de 1.111 · …" (para el bot: montos ya calculados). */

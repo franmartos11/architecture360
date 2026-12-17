@@ -10,15 +10,16 @@ afterEach(() => cleanup());
 
 describe('useCalculatorSettings', () => {
   it('null mientras carga; después la config con planes', async () => {
-    const body = { interestRate: 6, maxYears: 20, minDownPayment: 10, financingPlans: [] };
+    const body = { interestRate: 6, maxInstallments: 240, minDownPayment: 10, financingPlans: [] };
     global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(body) }) as never;
     const { result } = renderHook(() => useCalculatorSettings('torre-a'));
     expect(result.current).toBeNull();
-    await waitFor(() => expect(result.current).toEqual(body));
+    await waitFor(() => expect(result.current).toMatchObject(body));
+    expect(result.current?.rateType).toBe('TNA');
   });
 
   it('dos calculadoras del mismo proyecto hacen un solo pedido', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxYears: 20, minDownPayment: 10, financingPlans: [] }) }) as never;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxInstallments: 240, minDownPayment: 10, financingPlans: [] }) }) as never;
     const a = renderHook(() => useCalculatorSettings('torre-b'));
     const b = renderHook(() => useCalculatorSettings('torre-b'));
     await waitFor(() => expect(a.result.current).not.toBeNull());
@@ -29,11 +30,14 @@ describe('useCalculatorSettings', () => {
   it('si falla el pedido: valores por defecto sin planes (sigue el hipotecario)', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('offline')) as never;
     const { result } = renderHook(() => useCalculatorSettings('torre-c'));
-    await waitFor(() => expect(result.current).toEqual({ interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] }));
+    await waitFor(() => expect(result.current).toEqual({
+      interestRate: 5.5, rateType: 'TNA', maxInstallments: 360, downPaymentMode: 'pct',
+      minDownPayment: 20, minDownPaymentAmount: 0, currency: null, financingPlans: [],
+    }));
   });
 
   it('respuesta sin financingPlans (base sin la columna): lista vacía', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxYears: 20, minDownPayment: 10 }) }) as never;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxInstallments: 240, minDownPayment: 10 }) }) as never;
     const { result } = renderHook(() => useCalculatorSettings('torre-d'));
     await waitFor(() => expect(result.current?.financingPlans).toEqual([]));
   });
@@ -49,7 +53,7 @@ describe('useCalculatorSettings — revisión', () => {
   });
 
   it('invalidateCalculatorSettings: después de guardar en el panel se vuelve a pedir', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxYears: 20, minDownPayment: 10, financingPlans: [] }) }) as never;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxInstallments: 240, minDownPayment: 10, financingPlans: [] }) }) as never;
     const a = renderHook(() => useCalculatorSettings('torre-f'));
     await waitFor(() => expect(a.result.current).not.toBeNull());
     invalidateCalculatorSettings();
@@ -58,7 +62,7 @@ describe('useCalculatorSettings — revisión', () => {
   });
 
   it('ya resuelto: el siguiente montaje arranca con el valor, sin un render vacío', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxYears: 20, minDownPayment: 10, financingPlans: [] }) }) as never;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ interestRate: 6, maxInstallments: 240, minDownPayment: 10, financingPlans: [] }) }) as never;
     const a = renderHook(() => useCalculatorSettings('torre-g'));
     await waitFor(() => expect(a.result.current).not.toBeNull());
     const b = renderHook(() => useCalculatorSettings('torre-g'));
@@ -68,7 +72,7 @@ describe('useCalculatorSettings — revisión', () => {
 
 describe('useCalculatorSettings — idioma', () => {
   it('en inglés pide los planes con locale=en, aparte del castellano', async () => {
-    const body = { interestRate: 6, maxYears: 20, minDownPayment: 10, financingPlans: [] };
+    const body = { interestRate: 6, maxInstallments: 240, minDownPayment: 10, financingPlans: [] };
     global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(body) }) as never;
     const ingles = ({ children }: { children: ReactNode }) => <LocaleProvider locale="en" disponibles={['es', 'en']}>{children}</LocaleProvider>;
     const en = renderHook(() => useCalculatorSettings('torre-idioma'), { wrapper: ingles });

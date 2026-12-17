@@ -19,7 +19,10 @@ import { GET, POST } from './route';
 import { newPlan } from '@/lib/financing';
 import { huella } from '@/lib/i18n/contenido/campos';
 
-const DEFAULTS = { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] };
+const DEFAULTS = {
+  interestRate: 5.5, rateType: 'TNA', maxInstallments: 360, downPaymentMode: 'pct',
+  minDownPayment: 20, minDownPaymentAmount: 0, currency: null, financingPlans: [],
+};
 
 function get(url: string) {
   return new Request(url);
@@ -81,7 +84,25 @@ describe('GET /api/settings', () => {
 
     const res = await GET(get('http://localhost/api/settings?projectSlug=torre'));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ interestRate: 6.5, maxYears: 25, minDownPayment: 15, financingPlans: [] });
+    expect(await res.json()).toEqual({ ...DEFAULTS, interestRate: 6.5, maxInstallments: 300, minDownPayment: 15 });
+  });
+
+  it('con las columnas nuevas: tipo de tasa, cuotas, anticipo en monto y moneda', async () => {
+    const supabase = mockSupabase({
+      results: [
+        { data: { id: 'project-1' } },
+        { data: { interest_rate: 12, max_years: 5, min_down_payment: 20, rate_type: 'TEA', max_installments: 60, down_payment_mode: 'amount', min_down_payment_amount: '100000', currency: 'USD' } },
+      ],
+    });
+    vi.mocked(createClient).mockResolvedValue(supabase as never);
+
+    const res = await GET(get('http://localhost/api/settings?projectSlug=torre'));
+    expect(await res.json()).toEqual({
+      interestRate: 12, rateType: 'TEA', maxInstallments: 60, downPaymentMode: 'amount',
+      minDownPayment: 20, minDownPaymentAmount: 100000, currency: 'USD', financingPlans: [],
+    });
+    // select('*'): si el SQL nuevo todavía no corrió, la lectura no falla.
+    expect(supabase.from.mock.results[1].value.select).toHaveBeenCalledWith('*');
   });
 
   it('?projectSlug=... sin proyecto encontrado: DEFAULTS, no consulta calculator_settings', async () => {
@@ -141,7 +162,7 @@ describe('POST /api/settings', () => {
   it('proyecto no resuelto (sin cookie ni ?projectId): 404, no chequea acceso', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue(null);
 
-    const res = await POST(req({ interestRate: 5, maxYears: 20, minDownPayment: 10 }));
+    const res = await POST(req({ interestRate: 5, maxInstallments: 240, minDownPayment: 10 }));
     expect(res.status).toBe(404);
     expect(requireProjectAccess).not.toHaveBeenCalled();
   });
@@ -150,7 +171,7 @@ describe('POST /api/settings', () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     vi.mocked(requireProjectAccess).mockResolvedValue(null);
 
-    const res = await POST(req({ interestRate: 5, maxYears: 20, minDownPayment: 10 }));
+    const res = await POST(req({ interestRate: 5, maxInstallments: 240, minDownPayment: 10 }));
     expect(res.status).toBe(401);
   });
 
@@ -159,7 +180,7 @@ describe('POST /api/settings', () => {
     const supabase = mockSupabase({ results: [] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
 
-    const res = await POST(req({ interestRate: 500, maxYears: 20, minDownPayment: 10 }));
+    const res = await POST(req({ interestRate: 5000, maxInstallments: 240, minDownPayment: 10 }));
     expect(res.status).toBe(400);
     expect(supabase.from).not.toHaveBeenCalled();
   });
@@ -169,23 +190,54 @@ describe('POST /api/settings', () => {
     const supabase = mockSupabase({ results: [{ data: null, error: { message: 'upsert failed' } }] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
 
-    const res = await POST(req({ interestRate: 5, maxYears: 20, minDownPayment: 10 }));
+    const res = await POST(req({ interestRate: 5, maxInstallments: 240, minDownPayment: 10 }));
     expect(res.status).toBe(500);
   });
 
   it('feliz: el dueño del proyecto actualiza la config', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     const supabase = mockSupabase({
-      results: [{ data: { interest_rate: 7, max_years: 15, min_down_payment: 25 } }],
+      results: [{ data: { interest_rate: 12, max_years: 5, min_down_payment: 20, rate_type: 'TNA', max_installments: 60, down_payment_mode: 'amount', min_down_payment_amount: 100000, currency: 'USD' } }],
     });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
 
-    const res = await POST(req({ interestRate: 7, maxYears: 15, minDownPayment: 25 }));
+    const res = await POST(req({ interestRate: 12, rateType: 'TNA', maxInstallments: 60, downPaymentMode: 'amount', minDownPaymentAmount: 100000, currency: 'USD' }));
     expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[0].value.upsert.mock.calls[0][0]).toEqual({
+      project_id: 'project-1', interest_rate: 12, rate_type: 'TNA', max_installments: 60, max_years: 5,
+      down_payment_mode: 'amount', min_down_payment_amount: 100000, currency: 'USD',
+    });
     expect(await res.json()).toEqual({
       success: true,
-      settings: { interestRate: 7, maxYears: 15, minDownPayment: 25, financingPlans: [] },
+      settings: { ...DEFAULTS, interestRate: 12, maxInstallments: 60, downPaymentMode: 'amount', minDownPaymentAmount: 100000, currency: 'USD' },
     });
+  });
+
+  it('currency null vuelve a la moneda de las unidades', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [{ data: { interest_rate: 5.5, max_years: 30, min_down_payment: 20 } }] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+
+    const res = await POST(req({ currency: null }));
+    expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[0].value.upsert.mock.calls[0][0]).toEqual({ project_id: 'project-1', currency: null });
+  });
+
+  it.each([
+    [{ rateType: 'TEM' }],
+    [{ maxInstallments: 0 }],
+    [{ maxInstallments: 1.5 }],
+    [{ minDownPaymentAmount: -1 }],
+    [{ downPaymentMode: 'fijo' }],
+    [{ currency: 'EUR' }],
+  ])('rechaza %j', async (body) => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' } } as never);
+
+    const res = await POST(req(body));
+    expect(res.status).toBe(400);
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 });
 
@@ -225,7 +277,7 @@ describe('/api/settings — planes de pago en pozo', () => {
     const supabase = mockSupabase({ results: [{ data: { interest_rate: 7, max_years: 15, min_down_payment: 25, financing_plans: [] } }] });
     vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'u' } } as never);
 
-    await POST(req({ interestRate: 7, maxYears: 15, minDownPayment: 25 }));
+    await POST(req({ interestRate: 7, maxInstallments: 180, minDownPayment: 25 }));
 
     expect(supabase.from.mock.results[0].value.upsert.mock.calls[0][0]).not.toHaveProperty('financing_plans');
   });

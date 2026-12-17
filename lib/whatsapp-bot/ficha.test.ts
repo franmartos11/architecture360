@@ -164,6 +164,19 @@ describe('armarFicha', () => {
     expect(t).toContain('## Simulador de cuotas de referencia (no es una oferta de financiación del desarrollador)');
     expect(t).not.toContain('## Financiación');
   });
+  it('el simulador configurable: tipo de tasa, cuotas máximas, anticipo en monto fijo y moneda', () => {
+    const t = armarFicha({ ...base, calculadora: { interest_rate: 12, max_years: 5, min_down_payment: 20, rate_type: 'TNA', max_installments: 60, down_payment_mode: 'amount', min_down_payment_amount: 100000, currency: 'USD' } }, { conocimiento: null });
+    expect(t).toContain('TNA 12%');
+    expect(t).toContain('hasta 60 cuotas');
+    expect(t).toContain('anticipo desde USD 100.000');
+    expect(t).toContain('en dólares');
+  });
+  it('sin las columnas nuevas: el plazo en años pasa a cuotas y la tasa es TNA', () => {
+    const t = armarFicha({ ...base, calculadora: { interest_rate: 8, max_years: 20, min_down_payment: 30 } }, { conocimiento: null });
+    expect(t).toContain('TNA 8%');
+    expect(t).toContain('hasta 240 cuotas');
+    expect(t).toContain('anticipo desde 30% del precio');
+  });
   it('con planes de pago en pozo los da como condiciones oficiales y no menciona el simulador hipotecario', () => {
     const plan = { id: 'p1', name: 'Plan 36', downPaymentPct: 30, installments: 36, installmentsPct: 40, boosts: 3, boostEveryMonths: 6, boostsPct: 15, priceAdjustmentPct: 0, index: 'CAC' as const };
     const t = armarFicha({ ...base, calculadora: { interest_rate: 8, max_years: 20, min_down_payment: 30, financing_plans: [plan] } }, { conocimiento: null });

@@ -111,14 +111,8 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.m.planesDePago': 'Payment plans',
   'unidad.m.sobre': 'on {precio}',
   'unidad.m.calculaCuota': 'Estimate your payment',
-  'unidad.m.anticipo': 'Down payment',
-  'unidad.m.plazo': 'Term',
-  'unidad.m.anios_one': '{count} year',
-  'unidad.m.anios_other': '{count} years',
   'unidad.m.cuotaMensual': 'Approx. monthly payment',
-  'unidad.m.anticipoMonto': 'Down payment {precio}',
   'unidad.m.financias': 'Financed {precio}',
-  'unidad.m.tasa': 'Rate {tasa}% per year',
   'unidad.m.aviso': 'Estimate only: principal and interest. Does not include insurance, fees or other charges.',
 
   // Ficha PDF

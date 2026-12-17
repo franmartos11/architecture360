@@ -15,6 +15,18 @@ export const comun: Record<keyof typeof es, string> = {
   'unidades.disponibles_one': '{count} available',
   'unidades.disponibles_other': '{count} available',
 
+  'simulador.anticipo': 'Down payment',
+  'simulador.anticipoAria': 'Down payment ({moneda})',
+  'simulador.minimo': 'Minimum {monto}',
+  'simulador.bajoMinimo': 'The minimum down payment is {monto}.',
+  'simulador.cuotas': 'Number of installments',
+  'simulador.nCuotas_one': '{count} installment',
+  'simulador.nCuotas_other': '{count} installments',
+  'simulador.tasa': '{tipo} {pct}',
+  'simulador.TNA': 'Nominal annual rate',
+  'simulador.TEA': 'Effective annual rate',
+  'simulador.sinFinanciar': 'That down payment covers the full price: nothing left to finance.',
+
   'comun.linkCopiado': 'Link copied to clipboard',
 
   'chat.saludoConNombre': "Hi! I'm {nombre}, the project's virtual assistant. How can I help you?",

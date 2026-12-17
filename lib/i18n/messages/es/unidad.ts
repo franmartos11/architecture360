@@ -110,14 +110,8 @@ export const unidad = {
   'unidad.m.planesDePago': 'Planes de pago',
   'unidad.m.sobre': 'sobre {precio}',
   'unidad.m.calculaCuota': 'Calculá tu cuota',
-  'unidad.m.anticipo': 'Anticipo',
-  'unidad.m.plazo': 'Plazo',
-  'unidad.m.anios_one': '{count} año',
-  'unidad.m.anios_other': '{count} años',
   'unidad.m.cuotaMensual': 'Cuota mensual aprox.',
-  'unidad.m.anticipoMonto': 'Anticipo {precio}',
   'unidad.m.financias': 'Financiás {precio}',
-  'unidad.m.tasa': 'Tasa {tasa}% anual',
   'unidad.m.aviso': 'Cálculo orientativo: solo capital e intereses. No incluye seguros, comisiones ni otros recargos.',
 
   // Ficha PDF

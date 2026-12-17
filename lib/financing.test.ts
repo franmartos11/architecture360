@@ -149,6 +149,11 @@ describe('showUnitCalculator', () => {
     expect(showUnitCalculator({ ...ok, price: undefined })).toBe(false);
     expect(showUnitCalculator({ ...ok, price: 0 })).toBe(false);
   });
+  it('unidad en otra moneda que la del simulador: no (salvo con planes, que van en %)', () => {
+    expect(showUnitCalculator({ ...ok, simulatorFits: false })).toBe(false);
+    expect(showUnitCalculator({ ...ok, simulatorFits: false, plansCount: 1 })).toBe(true);
+    expect(showUnitCalculator({ ...ok, simulatorFits: true })).toBe(true);
+  });
   it('lote: solo con planes cargados (un hipotecario en un lote confunde)', () => {
     expect(showUnitCalculator({ ...ok, unitIsLand: true, plansCount: 0 })).toBe(false);
     expect(showUnitCalculator({ ...ok, unitIsLand: true, plansCount: 2 })).toBe(true);

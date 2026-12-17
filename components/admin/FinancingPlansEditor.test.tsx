@@ -20,7 +20,7 @@ function setup(initialPlans: unknown[] = []) {
       const body = JSON.parse(String(init.body));
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, settings: { financingPlans: body.financingPlans } }) });
     }
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: initialPlans }) });
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ interestRate: 5.5, maxInstallments: 360, minDownPayment: 20, financingPlans: initialPlans }) });
   }) as never;
   render(<MotionProvider><ToastProvider><FinancingPlansEditor /></ToastProvider></MotionProvider>);
   return calls;

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 vi.mock('@/hooks/useCalculatorSettings', () => ({
-  useCalculatorSettings: () => ({ interestRate: 7, maxYears: 20, minDownPayment: 20, financingPlans: [] }),
+  useCalculatorSettings: () => ({ interestRate: 7, maxInstallments: 240, minDownPayment: 20, financingPlans: [] }),
 }));
 vi.mock('@/components/ui/LeadCaptureModal', () => ({ default: () => null }));
 

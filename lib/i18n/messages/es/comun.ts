@@ -16,6 +16,19 @@ export const comun = {
   'unidades.disponibles_one': '{count} disponible',
   'unidades.disponibles_other': '{count} disponibles',
 
+  // Simulador de cuotas (los tres: Cotizador, modal de la ficha y celular)
+  'simulador.anticipo': 'Anticipo',
+  'simulador.anticipoAria': 'Anticipo ({moneda})',
+  'simulador.minimo': 'Mínimo {monto}',
+  'simulador.bajoMinimo': 'El anticipo mínimo es {monto}.',
+  'simulador.cuotas': 'Cantidad de cuotas',
+  'simulador.nCuotas_one': '{count} cuota',
+  'simulador.nCuotas_other': '{count} cuotas',
+  'simulador.tasa': '{tipo} {pct}',
+  'simulador.TNA': 'TNA',
+  'simulador.TEA': 'TEA',
+  'simulador.sinFinanciar': 'Con ese anticipo pagás el total: no queda nada para financiar.',
+
   'comun.linkCopiado': 'Link copiado al portapapeles',
 
   // Chat del sitio

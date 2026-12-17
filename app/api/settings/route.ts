@@ -8,27 +8,50 @@ import { financingPlansSchema, parseStoredPlans } from '@/lib/financing';
 import { isLocale } from '@/lib/i18n/locales';
 import { localizarPlanes } from '@/lib/i18n/contenido/localizar';
 import type { TraduccionGuardada } from '@/types';
+import { RATE_TYPES, SIMULATOR_CURRENCIES, SIMULATOR_DEFAULTS, type RateType, type SimulatorCurrency } from '@/lib/mortgage';
 
-const DEFAULTS = { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] };
+const DEFAULTS = { ...SIMULATOR_DEFAULTS, financingPlans: [] };
 
 // Cualquier subconjunto: se actualiza solo lo que llega (guardar el simulador
 // hipotecario no pisa los planes de pago en pozo y viceversa).
 const calculatorSettingsSchema = z.object({
-  interestRate: z.number().min(0).max(100).optional(),
-  maxYears: z.number().int().min(1).max(100).optional(),
+  interestRate: z.number().min(0).max(1000).optional(),
+  rateType: z.enum(['TNA', 'TEA']).optional(),
+  maxInstallments: z.number().int().min(1).max(600).optional(),
+  downPaymentMode: z.enum(['pct', 'amount']).optional(),
   minDownPayment: z.number().min(0).max(100).optional(),
+  minDownPaymentAmount: z.number().min(0).max(1e12).optional(),
+  // null = la moneda de las unidades.
+  currency: z.enum(['USD', 'ARS']).nullable().optional(),
   financingPlans: financingPlansSchema.optional(),
 }).refine(b => Object.values(b).some(v => v !== undefined), { message: 'Nada para guardar' });
 
-const SETTINGS_COLUMNS = 'interest_rate, max_years, min_down_payment, financing_plans';
+// '*': las columnas del simulador configurable (2026-12-17) pueden no estar
+// todavía en una base sin el SQL; leer todo no falla y toSettings completa.
+const SETTINGS_COLUMNS = '*';
 
-type SettingsRow = { interest_rate: number | string; max_years: number; min_down_payment: number | string; financing_plans?: unknown };
+type SettingsRow = {
+  interest_rate: number | string;
+  max_years: number;
+  min_down_payment: number | string;
+  financing_plans?: unknown;
+  rate_type?: string | null;
+  max_installments?: number | null;
+  down_payment_mode?: string | null;
+  min_down_payment_amount?: number | string | null;
+  currency?: string | null;
+};
 
 function toSettings(row: SettingsRow) {
   return {
     interestRate: Number(row.interest_rate),
-    maxYears: row.max_years,
+    rateType: RATE_TYPES.includes(row.rate_type as RateType) ? (row.rate_type as RateType) : 'TNA',
+    // Antes del SQL nuevo el plazo estaba en años.
+    maxInstallments: row.max_installments ? Number(row.max_installments) : Number(row.max_years) * 12,
+    downPaymentMode: row.down_payment_mode === 'amount' ? 'amount' as const : 'pct' as const,
     minDownPayment: Number(row.min_down_payment),
+    minDownPaymentAmount: Number(row.min_down_payment_amount ?? 0),
+    currency: SIMULATOR_CURRENCIES.includes(row.currency as SimulatorCurrency) ? (row.currency as SimulatorCurrency) : null,
     financingPlans: parseStoredPlans(row.financing_plans),
   };
 }
@@ -93,8 +116,16 @@ export async function POST(request: Request) {
 
   const row: Record<string, unknown> = { project_id: projectId };
   if (body.interestRate !== undefined) row.interest_rate = body.interestRate;
-  if (body.maxYears !== undefined) row.max_years = body.maxYears;
+  if (body.rateType !== undefined) row.rate_type = body.rateType;
+  if (body.maxInstallments !== undefined) {
+    row.max_installments = body.maxInstallments;
+    // La columna vieja sigue al día para lo que todavía la lea (bot sin reiniciar).
+    row.max_years = Math.max(1, Math.ceil(body.maxInstallments / 12));
+  }
+  if (body.downPaymentMode !== undefined) row.down_payment_mode = body.downPaymentMode;
   if (body.minDownPayment !== undefined) row.min_down_payment = body.minDownPayment;
+  if (body.minDownPaymentAmount !== undefined) row.min_down_payment_amount = body.minDownPaymentAmount;
+  if (body.currency !== undefined) row.currency = body.currency;
   if (body.financingPlans !== undefined) row.financing_plans = body.financingPlans;
 
   const { data, error } = await supabase

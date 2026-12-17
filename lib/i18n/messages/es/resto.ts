@@ -200,14 +200,7 @@ export const resto = {
   'resto.calc.hipotecaEyebrow': 'Cotizador',
   'resto.calc.hipotecaTitulo': 'Calculá tu cuota.',
   'resto.calc.hipotecaMuted': 'En segundos.',
-  'resto.calc.anticipo': 'Anticipo',
-  'resto.calc.tasaInteres': 'Tasa de interés anual',
-  'resto.calc.plazo': 'Plazo',
-  'resto.calc.anios_one': '{count} año',
-  'resto.calc.anios_other': '{count} años',
   'resto.calc.valor': 'Valor {monto}',
-  'resto.calc.pctAnticipo': '{pct}% de anticipo',
-  'resto.calc.tasaAnual': '{pct} anual',
   'resto.calc.montoFinanciar': 'Monto a financiar',
   'resto.calc.cuotaAproximada': 'Cuota mensual aproximada',
   'resto.calc.solicitarInfo': 'Solicitar información',
@@ -215,7 +208,7 @@ export const resto = {
   // Mensajes prearmados de la calculadora (los ve y los manda el comprador)
   'resto.calc.msgPlan': 'Hola, me interesa el {plan}.',
   'resto.calc.msgSujetoModelo': 'el modelo {modelo}',
-  'resto.calc.msgHipoteca': 'Hola, me interesa recibir información sobre financiación{sujeto}. Cuota mensual estimada: {cuota} (monto a financiar: {monto}, {plazo} años, {tasa}% de interés).',
+  'resto.calc.msgHipoteca': 'Hola, me interesa recibir información sobre financiación{sujeto}. Cuota mensual estimada: {cuota} (anticipo: {anticipo}, monto a financiar: {monto}, {plazo}, {tasa}).',
   'resto.calc.msgDelModelo': ' del modelo {modelo}',
   'resto.calc.msgParaValor': ' para un valor de {monto}',
 

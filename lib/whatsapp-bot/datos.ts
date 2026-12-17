@@ -136,7 +136,8 @@ export async function cargarDatosProyecto(sb: SupabaseClient, projectId: string)
   );
   const { data: calc, error: errCalc } = await sb
     .from('calculator_settings')
-    .select('interest_rate, max_years, min_down_payment, financing_plans')
+    // '*': las columnas del simulador configurable pueden faltar en una base sin el SQL.
+    .select('*')
     .eq('project_id', projectId)
     .maybeSingle();
   if (errCalc) throw new Error(`No se pudo leer la calculadora: ${errCalc.message}`);
@@ -171,6 +172,11 @@ export async function cargarDatosProyecto(sb: SupabaseClient, projectId: string)
           max_years: Number(calc.max_years),
           min_down_payment: Number(calc.min_down_payment),
           financing_plans: parseStoredPlans(calc.financing_plans),
+          rate_type: calc.rate_type ?? null,
+          max_installments: calc.max_installments != null ? Number(calc.max_installments) : null,
+          down_payment_mode: calc.down_payment_mode ?? null,
+          min_down_payment_amount: calc.min_down_payment_amount != null ? Number(calc.min_down_payment_amount) : null,
+          currency: calc.currency ?? null,
         }
       : null,
     slides,

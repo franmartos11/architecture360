@@ -10,6 +10,7 @@ import { planLeadMessage, type FinancingPlan } from '@/lib/financing';
 import { PlanBreakdown, PlanSelector } from '@/components/financing/PlanBreakdown';
 import type { Unit } from '@/types';
 import { useLocale, useT } from '@/lib/i18n/client';
+import { DownPaymentInput, useRateLabel, useSimulator } from '@/components/financing/Simulator';
 
 interface MortgageCalculatorModalProps {
   isOpen: boolean;
@@ -87,90 +88,65 @@ function PlansContent({ unitPrice, currency = 'USD', unit, plans, onConsult }: M
   );
 }
 
-function MortgageContent({ unitPrice, currency, settings }: MortgageCalculatorModalProps & { settings: CalculatorSettings }) {
-  const [downPaymentPct, setDownPaymentPct] = useState(settings.minDownPayment);
-  const [years, setYears] = useState(settings.maxYears);
+function MortgageContent({ unitPrice, currency = 'USD', settings }: MortgageCalculatorModalProps & { settings: CalculatorSettings }) {
+  const sim = useSimulator(unitPrice, settings);
+  const rate = useRateLabel(settings);
   const t = useT();
   const { locale } = useLocale();
-
-  // Derived values
-  const downPayment = (unitPrice * downPaymentPct) / 100;
-  const loanAmount = unitPrice - downPayment;
-  
-  // Monthly payment calculation
-  const monthlyInterestRate = (settings.interestRate / 100) / 12;
-  const numberOfPayments = years * 12;
-  
-  const monthlyPayment = loanAmount <= 0
-    ? 0
-    : monthlyInterestRate === 0
-      ? loanAmount / numberOfPayments
-      : (loanAmount * monthlyInterestRate * Math.pow(1 + monthlyInterestRate, numberOfPayments)) / (Math.pow(1 + monthlyInterestRate, numberOfPayments) - 1);
+  const ready = !sim.belowMin;
 
   return (
-      <div className="space-y-6">
-              {/* Unit Price Display */}
-              <div className="flex justify-between items-end pb-4 border-b border-gray-100">
-                <span className="text-sm font-medium text-gray-500">{t('sitio.hipoteca.precioUnidad')}</span>
-                <span className="text-xl font-bold text-gray-900">{formatPrice(unitPrice, currency, locale)}</span>
-              </div>
-
-              {/* Sliders */}
-              <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between items-center mb-2">
-                    <label className="text-sm font-semibold text-gray-700">{t('sitio.hipoteca.anticipo')}</label>
-                    <span className="text-sm font-bold text-brand-600">{downPaymentPct}%</span>
-                  </div>
-                  <input 
-                    type="range" 
-                    min={settings.minDownPayment} 
-                    max="100" 
-                    value={downPaymentPct}
-                    onChange={(e) => setDownPaymentPct(Number(e.target.value))}
-                    className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-brand-500"
-                  />
-                  <div className="flex justify-between mt-1">
-                    <span className="text-xs text-gray-400">{t('sitio.hipoteca.minimo', { pct: settings.minDownPayment })}</span>
-                    <span className="text-xs font-medium text-gray-600">{formatPrice(downPayment, currency, locale)}</span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between items-center mb-2">
-                    <label className="text-sm font-semibold text-gray-700">{t('sitio.hipoteca.plazo')}</label>
-                    <span className="text-sm font-bold text-brand-600">{t('sitio.hipoteca.anios', { count: years })}</span>
-                  </div>
-                  <input 
-                    type="range" 
-                    min="1" 
-                    max={settings.maxYears} 
-                    value={years}
-                    onChange={(e) => setYears(Number(e.target.value))}
-                    className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-brand-500"
-                  />
-                  <div className="flex justify-between mt-1">
-                    <span className="text-xs text-gray-400">{t('sitio.hipoteca.maximo', { count: settings.maxYears })}</span>
-                    <span className="text-xs font-medium text-gray-600">{t('sitio.hipoteca.meses', { count: years * 12 })}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Results */}
-              <div className="bg-gray-900 rounded-xl p-5 text-white flex justify-between items-center shadow-lg">
-                <div>
-                  <p className="text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">{t('sitio.hipoteca.cuotaEstimada')}</p>
-                  <p className="text-3xl font-bold tracking-tight">{formatPrice(monthlyPayment, currency, locale)}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[10px] text-gray-400">{t('sitio.hipoteca.tasa', { tasa: settings.interestRate })}</p>
-                  <p className="text-[10px] text-gray-400">{t('sitio.hipoteca.monto', { monto: formatPrice(loanAmount, currency, locale) })}</p>
-                </div>
-              </div>
-              
-              <p className="text-[10px] text-center text-gray-400 leading-tight">
-                {t('sitio.hipoteca.aviso')}
-              </p>
+    <div className="space-y-6">
+      <div className="flex justify-between items-end pb-4 border-b border-gray-100">
+        <span className="text-sm font-medium text-gray-500">{t('sitio.hipoteca.precioUnidad')}</span>
+        <span className="text-xl font-bold text-gray-900">{formatPrice(unitPrice, currency, locale)}</span>
       </div>
+
+      <DownPaymentInput
+        sim={sim}
+        currency={currency}
+        className="flex flex-col gap-2"
+        label={<span className="text-sm font-semibold text-gray-700">{t('simulador.anticipo')} ({currency})</span>}
+        inputClassName="h-11 px-3 rounded-lg border border-gray-300 text-base font-medium text-gray-900 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-500/30 aria-[invalid]:border-red-600"
+        noteClassName="m-0 text-xs text-gray-500"
+        errorClassName="m-0 text-xs font-medium text-red-700"
+      />
+
+      <div className="flex flex-col gap-2" role="group" aria-label={t('simulador.cuotas')}>
+        <span className="text-sm font-semibold text-gray-700">{t('simulador.cuotas')}</span>
+        <div className="flex flex-wrap gap-2">
+          {sim.options.map(n => {
+            const on = n === sim.installments;
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={on}
+                onClick={() => sim.setInstallments(n)}
+                className={`h-10 px-3.5 rounded-lg border text-sm font-semibold transition-colors ${on ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-900 border-gray-300 hover:border-gray-500'}`}
+              >
+                {t('simulador.nCuotas', { count: n })}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="bg-gray-900 rounded-xl p-5 text-white flex justify-between items-center gap-4 shadow-lg">
+        <div>
+          <p className="text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">{t('sitio.hipoteca.cuotaEstimada')}</p>
+          <p data-testid="cuota" className="text-3xl font-bold tracking-tight tabular-nums">{ready ? formatPrice(sim.payment ?? 0, currency, locale) : '—'}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[10px] text-gray-400">{rate}</p>
+          <p className="text-[10px] text-gray-400">{t('sitio.hipoteca.monto', { monto: ready ? formatPrice(sim.loan, currency, locale) : '—' })}</p>
+        </div>
+      </div>
+      {ready && sim.loan === 0 && <p className="text-xs text-gray-500">{t('simulador.sinFinanciar')}</p>}
+
+      <p className="text-[10px] text-center text-gray-400 leading-tight">
+        {t('sitio.hipoteca.aviso')}
+      </p>
+    </div>
   );
 }

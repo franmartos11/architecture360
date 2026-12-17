@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { FinancingPlan } from '@/lib/financing';
+import { SIMULATOR_DEFAULTS, type SimulatorSettings } from '@/lib/mortgage';
 import { useLocale } from '@/lib/i18n/client';
 import type { Locale } from '@/lib/i18n/locales';
 
@@ -10,14 +11,11 @@ import type { Locale } from '@/lib/i18n/locales';
 // modal de la unidad y el bloque de cuota en celular: un solo pedido por
 // proyecto y por carga de página.
 
-export interface CalculatorSettings {
-  interestRate: number;
-  maxYears: number;
-  minDownPayment: number;
+export interface CalculatorSettings extends SimulatorSettings {
   financingPlans: FinancingPlan[];
 }
 
-const DEFAULTS: CalculatorSettings = { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] };
+const DEFAULTS: CalculatorSettings = { ...SIMULATOR_DEFAULTS, financingPlans: [] };
 
 // Claves `${slug}|${locale}`: en /en los planes vienen traducidos.
 const cache = new Map<string, Promise<CalculatorSettings>>();

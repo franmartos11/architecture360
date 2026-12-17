@@ -3252,6 +3252,21 @@ where l.id = m.lead_id;
 -- del simulador hipotecario.
 alter table calculator_settings add column if not exists financing_plans jsonb not null default '[]'::jsonb;
 
+-- ═══ Simulador de cuotas configurable (2026-12-17) ══════════════════════
+-- Spec: docs/superpowers/specs/2026-12-17-cotizador-configurable-design.md
+-- Por proyecto: moneda (null = la de cada unidad), tipo de tasa (TNA o TEA),
+-- cuotas máximas (reemplaza a max_years, que queda al día para lo que
+-- todavía la lea) y anticipo mínimo en % del precio o en monto fijo.
+-- /api/settings y el bot leen con select('*'): sin estas columnas siguen
+-- andando con los valores de antes.
+alter table calculator_settings
+  add column if not exists currency text check (currency in ('USD', 'ARS')),
+  add column if not exists rate_type text not null default 'TNA' check (rate_type in ('TNA', 'TEA')),
+  add column if not exists max_installments int check (max_installments between 1 and 600),
+  add column if not exists down_payment_mode text not null default 'pct' check (down_payment_mode in ('pct', 'amount')),
+  add column if not exists min_down_payment_amount numeric not null default 0 check (min_down_payment_amount >= 0);
+update calculator_settings set max_installments = least(greatest(max_years, 1) * 12, 600) where max_installments is null;
+
 -- ═══ Chat en el sitio (2026-11-24) ══════════════════════════════════════
 -- Spec: docs/superpowers/specs/2026-11-24-chat-web-design.md
 -- El cerebro del bot de WhatsApp atiende un chat en el sitio público. Las

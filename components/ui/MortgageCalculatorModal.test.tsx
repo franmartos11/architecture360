@@ -8,9 +8,9 @@ vi.mock('@/components/ui/LeadCaptureModal', () => ({
   default: ({ isOpen, initialMessage }: { isOpen: boolean; initialMessage?: string }) => (isOpen ? <p data-testid="lead">{initialMessage}</p> : null),
 }));
 const SETTINGS: Record<string, unknown> = {
-  pozo: { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [{ ...newPlan(), name: 'Plan 36' }] },
-  hipo: { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [] },
-  cero: { interestRate: 0, maxYears: 10, minDownPayment: 20, financingPlans: [] },
+  pozo: { interestRate: 5.5, maxInstallments: 360, minDownPayment: 20, financingPlans: [{ ...newPlan(), name: 'Plan 36' }] },
+  hipo: { interestRate: 5.5, maxInstallments: 360, minDownPayment: 20, financingPlans: [] },
+  cero: { interestRate: 0, maxInstallments: 120, minDownPayment: 20, financingPlans: [] },
 };
 vi.stubGlobal('fetch', (url: string) => {
   const slug = new URL(url, 'http://x').searchParams.get('projectSlug') ?? '';
@@ -33,7 +33,7 @@ describe('Calculadora de la unidad', () => {
   it('con planes: desglose sobre el precio de la unidad y consulta con el plan', async () => {
     render(<MortgageCalculatorModal isOpen onClose={() => {}} unitPrice={100_000} currency="USD" projectSlug="pozo" unit={UNIT} />);
     await screen.findByText('36 cuotas de');
-    expect(screen.queryByText('Plazo del crédito')).toBeNull();
+    expect(screen.queryByText('Cantidad de cuotas')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Consultar por este plan' }));
     expect(screen.getByTestId('lead').textContent).toContain('Plan 36 para la unidad N01-07');
   });
@@ -60,13 +60,13 @@ describe('Calculadora de la unidad', () => {
 
   it('sin planes: el simulador hipotecario de siempre', async () => {
     render(<MortgageCalculatorModal isOpen onClose={() => {}} unitPrice={100_000} currency="USD" projectSlug="hipo" unit={UNIT} />);
-    await screen.findByText('Plazo del crédito');
+    await screen.findByText('Cantidad de cuotas');
     expect(screen.queryByText('36 cuotas de')).toBeNull();
   });
 
   it('tasa 0%: la cuota es el monto dividido, no NaN', async () => {
     render(<MortgageCalculatorModal isOpen onClose={() => {}} unitPrice={120_000} currency="USD" projectSlug="cero" unit={UNIT} />);
-    await screen.findByText('Plazo del crédito');
+    await screen.findByText('Cantidad de cuotas');
     expect(document.body.textContent).not.toContain('NaN');
   });
 });

@@ -44,7 +44,12 @@ export type DatosProyecto = {
   unidades: UnidadBot[];
   amenities: AmenityRow[];
   pois: PointOfInterestRow[];
-  calculadora: { interest_rate: number; max_years: number; min_down_payment: number; financing_plans?: FinancingPlan[] } | null;
+  calculadora: {
+    interest_rate: number; max_years: number; min_down_payment: number; financing_plans?: FinancingPlan[];
+    // Simulador configurable (2026-12-17); pueden faltar en una base sin el SQL.
+    rate_type?: string | null; max_installments?: number | null; down_payment_mode?: string | null;
+    min_down_payment_amount?: number | null; currency?: string | null;
+  } | null;
   /** Vistas aéreas / renders del masterplan. */
   slides: SlideAerea[];
   /** Avance de obra, solo si la sección está visible en el sitio. */
@@ -271,7 +276,7 @@ export function armarFicha(
   } else if (d.calculadora) {
     const c = d.calculadora;
     s.push(
-      `\n## Simulador de cuotas de referencia (no es una oferta de financiación del desarrollador)\nEl sitio del proyecto trae un simulador con estos valores de ejemplo: tasa anual ${c.interest_rate}%, plazo hasta ${c.max_years} años, anticipo desde ${c.min_down_payment}%. Son solo para simular: no los presentes como condiciones de pago ni como financiación ofrecida.`,
+      `\n## Simulador de cuotas de referencia (no es una oferta de financiación del desarrollador)\nEl sitio del proyecto trae un simulador con estos valores: ${textoSimulador(c)}. Son solo para simular: no los presentes como condiciones de pago ni como financiación ofrecida.`,
     );
   }
   if (d.visitas?.activo) {
@@ -293,4 +298,17 @@ export function armarFicha(
     s.push(`\n## Información adicional del vendedor\n${bot.conocimiento}`);
   }
   return s.join('\n');
+}
+
+/** "tasa TNA 12%, hasta 60 cuotas, anticipo desde USD 100.000, en dólares" (sistema francés). */
+function textoSimulador(c: NonNullable<DatosProyecto['calculadora']>): string {
+  const tipo = c.rate_type === 'TEA' ? 'TEA' : 'TNA';
+  const cuotas = c.max_installments ? Number(c.max_installments) : Number(c.max_years) * 12;
+  const moneda = c.currency === 'USD' || c.currency === 'ARS' ? c.currency : null;
+  const anticipo = c.down_payment_mode === 'amount'
+    ? `${moneda ?? '$'} ${Number(c.min_down_payment_amount ?? 0).toLocaleString('es-AR')}`
+    : `${c.min_down_payment}% del precio`;
+  const partes = [`tasa ${tipo} ${c.interest_rate}%`, `hasta ${cuotas} cuotas mensuales (sistema francés)`, `anticipo desde ${anticipo}`];
+  if (moneda) partes.push(moneda === 'USD' ? 'en dólares' : 'en pesos');
+  return partes.join(', ');
 }

@@ -13,7 +13,7 @@ const SETTINGS: Record<string, unknown> = {
   y: null,
   lote: null,
   carga: null,
-  pozo: { interestRate: 5.5, maxYears: 30, minDownPayment: 20, financingPlans: [{ ...newPlan(), name: 'Plan 36' }, { ...newPlan(), id: 'contado', name: 'Contado', downPaymentPct: 100, installments: 0, installmentsPct: 0, boosts: 0, boostsPct: 0, priceAdjustmentPct: -10, index: 'ninguno' }] },
+  pozo: { interestRate: 5.5, maxInstallments: 360, minDownPayment: 20, financingPlans: [{ ...newPlan(), name: 'Plan 36' }, { ...newPlan(), id: 'contado', name: 'Contado', downPaymentPct: 100, installments: 0, installmentsPct: 0, boosts: 0, boostsPct: 0, priceAdjustmentPct: -10, index: 'ninguno' }] },
 };
 vi.stubGlobal('fetch', (url: string) => {
   const slug = new URL(url, 'http://x').searchParams.get('projectSlug') ?? '';
@@ -36,11 +36,11 @@ describe('Cotizador · otro monto', () => {
   it('con modelos ofrece "Otro monto" y calcula sobre lo tipeado', async () => {
     render(createElement(Calculator, { projectSlug: 'x', models }));
     await screen.findByText('Monto a financiar');
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /^Monto/ })).toBeNull();
     expect(texto()).toContain('80000'); // 100.000 - 20%
 
     fireEvent.click(screen.getByRole('button', { name: 'Otro monto' }));
-    const input = screen.getByRole('textbox');
+    const input = screen.getByRole('textbox', { name: /^Monto/ });
     expect(texto()).toContain('—');
 
     fireEvent.change(input, { target: { value: '200000' } });
@@ -49,7 +49,7 @@ describe('Cotizador · otro monto', () => {
     expect(screen.getByText('Anticipo (20%)').parentElement!.textContent!.replace(/[.,]/g, '')).toContain('40000');
 
     fireEvent.click(screen.getByRole('button', { name: /Casa A/ }));
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /^Monto/ })).toBeNull();
     expect(texto()).toContain('80000');
   });
 
@@ -57,7 +57,7 @@ describe('Cotizador · otro monto', () => {
     render(createElement(Calculator, { projectSlug: 'y', models: [] }));
     await screen.findByText('Monto a financiar');
     expect(screen.queryByRole('button', { name: 'Otro monto' })).toBeNull();
-    expect(screen.getByRole('textbox')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /^Valor de la propiedad/ })).toBeTruthy();
   });
 });
 

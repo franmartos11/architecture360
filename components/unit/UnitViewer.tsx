@@ -14,6 +14,7 @@ import Image from 'next/image';
 import MortgageCalculatorModal from '@/components/ui/MortgageCalculatorModal';
 import { useCalculatorSettings } from '@/hooks/useCalculatorSettings';
 import { showUnitCalculator } from '@/lib/financing';
+import { simulatorFits } from '@/lib/mortgage';
 import { m as motion, AnimatePresence } from 'framer-motion';
 import type { Unit, UnitViewTab, Room, Amenity, PointOfInterest } from '@/types';
 import type { ProjectTypeConfig } from '@/lib/project-types';
@@ -164,6 +165,7 @@ export default function UnitViewer({
     price: unit.price,
     unitIsLand,
     plansCount: calcSettings?.financingPlans.length ?? 0,
+    simulatorFits: !calcSettings || simulatorFits(unit.currency, calcSettings),
   });
   const router = useTransitionRouter();
   const basePath = useProjectBasePath();

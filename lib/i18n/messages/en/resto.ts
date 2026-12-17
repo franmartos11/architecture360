@@ -201,14 +201,7 @@ export const resto: Record<keyof typeof es, string> = {
   'resto.calc.hipotecaEyebrow': 'Calculator',
   'resto.calc.hipotecaTitulo': 'Estimate your payment.',
   'resto.calc.hipotecaMuted': 'In seconds.',
-  'resto.calc.anticipo': 'Down payment',
-  'resto.calc.tasaInteres': 'Annual interest rate',
-  'resto.calc.plazo': 'Term',
-  'resto.calc.anios_one': '{count} year',
-  'resto.calc.anios_other': '{count} years',
   'resto.calc.valor': 'Value {monto}',
-  'resto.calc.pctAnticipo': '{pct}% down',
-  'resto.calc.tasaAnual': '{pct} per year',
   'resto.calc.montoFinanciar': 'Amount financed',
   'resto.calc.cuotaAproximada': 'Estimated monthly payment',
   'resto.calc.solicitarInfo': 'Request information',
@@ -216,7 +209,7 @@ export const resto: Record<keyof typeof es, string> = {
   // Mensajes prearmados de la calculadora (los ve y los manda el comprador)
   'resto.calc.msgPlan': "Hi, I'm interested in {plan}.",
   'resto.calc.msgSujetoModelo': 'the {modelo} model',
-  'resto.calc.msgHipoteca': "Hi, I'd like information about financing{sujeto}. Estimated monthly payment: {cuota} (amount financed: {monto}, {plazo}-year term, {tasa}% interest).",
+  'resto.calc.msgHipoteca': "Hi, I'd like information about financing{sujeto}. Estimated monthly payment: {cuota} (down payment: {anticipo}, amount financed: {monto}, {plazo}, {tasa}).",
   'resto.calc.msgDelModelo': ' for the {modelo} model',
   'resto.calc.msgParaValor': ' for a price of {monto}',
 

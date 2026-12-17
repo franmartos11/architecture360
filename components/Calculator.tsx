@@ -9,22 +9,15 @@ import { useCalculatorSettings, type CalculatorSettings } from '@/hooks/useCalcu
 import { planLeadMessage, type FinancingPlan } from '@/lib/financing';
 import { PlanBreakdown, PlanSelector } from '@/components/financing/PlanBreakdown';
 import { useLocale, useT } from '@/lib/i18n/client';
-import { intlLocale, type Locale } from '@/lib/i18n/locales';
+import { intlLocale } from '@/lib/i18n/locales';
+import { simulatorCurrency, simulatorFits } from '@/lib/mortgage';
+import { DownPaymentInput, useRateLabel, useSimulator } from '@/components/financing/Simulator';
 
 export interface CalculatorModel {
   label: string;
   price: number;
   currency: string;
 }
-
-// Mezcla el valor configurado por el admin en las opciones fijas, para que
-// quede seleccionable aunque no coincida con ninguna de las predefinidas
-// (ej. una tasa de 5.5% con opciones 6.5/7/8).
-function withValue(options: number[], value: number) {
-  return options.includes(value) ? options : [...options, value].sort((a, b) => a - b);
-}
-
-const fmtPct = (n: number, locale: Locale) => `${n.toLocaleString(intlLocale(locale))}%`;
 
 function Segmented<T extends string | number>({ label, options, value, onChange, format }: {
   label: string;
@@ -89,13 +82,13 @@ export default function Calculator({ projectSlug, models, plansOnly = false }: {
  * vez de inventar modelos con precios que no existen. Con modelos, la opción
  * "Otro monto" deja tipear un valor propio igual.
  */
-function usePriceChoice(models: CalculatorModel[]) {
+function usePriceChoice(models: CalculatorModel[], fixedCurrency?: string) {
   const t = useT();
   const { locale } = useLocale();
   const [modelIndex, setModelIndex] = useState(0);
   const [manualPrice, setManualPrice] = useState('');
   const model = modelIndex === CUSTOM ? undefined : models[modelIndex];
-  const currency = model?.currency ?? models[0]?.currency ?? 'USD';
+  const currency = model?.currency ?? fixedCurrency ?? models[0]?.currency ?? 'USD';
   const price = model ? model.price : Number(manualPrice.replace(/\D/g, '')) || 0;
 
   const controls = (
@@ -172,43 +165,32 @@ function PozoCalculator({ projectSlug, models, plans }: { projectSlug: string; m
   );
 }
 
-function MortgageCalculator({ projectSlug, models, settings }: { projectSlug: string; models: CalculatorModel[]; settings: CalculatorSettings }) {
-  const { model, currency, price, controls } = usePriceChoice(models);
+function MortgageCalculator({ projectSlug, models: allModels, settings }: { projectSlug: string; models: CalculatorModel[]; settings: CalculatorSettings }) {
+  // Con la moneda fijada, los modelos en otra moneda no entran (el mínimo no se compara entre monedas).
+  const models = allModels.filter(m => simulatorFits(m.currency, settings));
+  const { model, currency, price, controls } = usePriceChoice(models, settings.currency ? simulatorCurrency(settings, undefined) : undefined);
   const t = useT();
   const { locale } = useLocale();
-  const [prima, setPrima] = useState(settings.minDownPayment);
-  const [tasa, setTasa] = useState(settings.interestRate);
-  const [plazo, setPlazo] = useState(settings.maxYears);
-  const primaOptions = withValue([15, 20, 25, 30], settings.minDownPayment);
-  const tasaOptions = withValue([6.5, 7, 8], settings.interestRate);
-  const plazoOptions = withValue([20, 25, 30], settings.maxYears);
+  const sim = useSimulator(price, settings);
+  const rate = useRateLabel(settings);
   const contactModal = useContactModal();
 
-  // Monto: valor - anticipo.
-  const monto = price - (price * prima / 100);
-
-  // Cuota (sistema francés): derivada de monto/tasa/plazo en cada render.
-  const resultado = (() => {
-    const r = tasa / 12 / 100;
-    const n = plazo * 12;
-    if (r === 0) return monto / n;
-    const pow = Math.pow(1 + r, n);
-    return (monto * (r * pow)) / (pow - 1);
-  })();
-
+  const ready = price > 0 && !sim.belowMin;
   const fmt = (n: number) => formatPrice(Math.round(n), currency, locale);
+  const downPct = price > 0 && sim.down !== null ? Math.round((Math.min(sim.down, price) / price) * 100) : 0;
+  const cuotas = t('simulador.nCuotas', { count: sim.installments });
   const summary = [
     model?.label ?? (models.length > 0 && price > 0 ? t('resto.calc.valor', { monto: fmt(price) }) : undefined),
-    t('resto.calc.pctAnticipo', { pct: prima }),
-    t('resto.calc.tasaAnual', { pct: fmtPct(tasa, locale) }),
-    t('resto.calc.anios', { count: plazo }),
+    cuotas,
+    rate,
   ].filter(Boolean).join(' · ');
   const leadMessage = t('resto.calc.msgHipoteca', {
     sujeto: model ? t('resto.calc.msgDelModelo', { modelo: model.label }) : price > 0 ? t('resto.calc.msgParaValor', { monto: fmt(price) }) : '',
-    cuota: fmt(resultado),
-    monto: fmt(monto),
-    plazo,
-    tasa,
+    cuota: ready ? fmt(sim.payment ?? 0) : '—',
+    anticipo: sim.down !== null ? fmt(sim.down) : '—',
+    monto: ready ? fmt(sim.loan) : '—',
+    plazo: cuotas,
+    tasa: rate,
   });
 
   return (
@@ -218,25 +200,36 @@ function MortgageCalculator({ projectSlug, models, settings }: { projectSlug: st
         <div className="flex flex-wrap gap-5">
           <div className="flex-[999_1_520px] min-w-0 border border-[var(--theme-border)] rounded-[calc(var(--theme-radius)*1.4)] p-5 sm:p-8 flex flex-col gap-7">
             {controls}
-            <Segmented label={t('resto.calc.anticipo')} options={primaOptions} value={prima} onChange={setPrima} format={p => `${p}%`} />
-            <Segmented label={t('resto.calc.tasaInteres')} options={tasaOptions} value={tasa} onChange={setTasa} format={p => fmtPct(p, locale)} />
-            <Segmented label={t('resto.calc.plazo')} options={plazoOptions} value={plazo} onChange={setPlazo} format={p => t('resto.calc.anios', { count: p })} />
+            {price > 0 && (
+              <DownPaymentInput
+                sim={sim}
+                currency={currency}
+                className="flex flex-col gap-3"
+                label={<span className="text-[13px] font-semibold text-[var(--theme-text-muted)]">{t('simulador.anticipo')} ({currency})</span>}
+                inputClassName="h-12 px-4 rounded-[calc(var(--theme-radius)*0.6)] border border-[var(--theme-border)] bg-transparent text-base font-medium text-[var(--theme-text)] outline-none focus:border-[var(--theme-text)] aria-[invalid]:border-red-600"
+                noteClassName="m-0 text-[13px] text-[var(--theme-text-muted)]"
+                errorClassName="m-0 text-[13px] font-medium text-red-700"
+              />
+            )}
+            <Segmented label={t('simulador.cuotas')} options={sim.options} value={sim.installments} onChange={sim.setInstallments} format={n => t('simulador.nCuotas', { count: n })} />
+            <p className="m-0 text-[13px] text-[var(--theme-text-muted)]">{rate}</p>
           </div>
 
           <div className="flex-[1_1_340px] bg-[var(--theme-bg-alt)] text-[var(--theme-text-on-dark)] rounded-[calc(var(--theme-radius)*1.4)] p-6 sm:p-8 flex flex-col justify-between gap-8">
             <div className="flex flex-col gap-5" aria-live="polite">
               <div className="flex justify-between gap-3 text-sm text-[var(--theme-text-on-dark-muted)]">
-                <span>{t('resto.financiacion.anticipo', { pct: `${prima}%` })}</span>
-                <strong className="text-[var(--theme-text-on-dark)] font-semibold">{price > 0 ? fmt(price - monto) : '—'}</strong>
+                <span>{ready ? t('resto.financiacion.anticipo', { pct: `${downPct}%` }) : t('simulador.anticipo')}</span>
+                <strong className="text-[var(--theme-text-on-dark)] font-semibold">{ready && sim.down !== null ? fmt(Math.min(sim.down, price)) : '—'}</strong>
               </div>
               <div className="flex justify-between gap-3 text-sm text-[var(--theme-text-on-dark-muted)] pb-4 border-b border-[var(--theme-border-on-dark)]">
                 <span>{t('resto.calc.montoFinanciar')}</span>
-                <strong className="text-[var(--theme-text-on-dark)] font-semibold">{price > 0 ? fmt(monto) : '—'}</strong>
+                <strong className="text-[var(--theme-text-on-dark)] font-semibold">{ready ? fmt(sim.loan) : '—'}</strong>
               </div>
               <p className="m-0 text-sm text-[var(--theme-text-on-dark-muted)]">{t('resto.calc.cuotaAproximada')}</p>
-              <p className="m-0 -mt-2 font-[family-name:var(--theme-font-heading)] text-[clamp(40px,5vw,64px)] leading-none font-semibold tracking-[-0.04em] tabular-nums">
-                {price > 0 ? fmt(resultado) : '—'}
+              <p data-testid="cuota" className="m-0 -mt-2 font-[family-name:var(--theme-font-heading)] text-[clamp(40px,5vw,64px)] leading-none font-semibold tracking-[-0.04em] tabular-nums">
+                {ready ? fmt(sim.payment ?? 0) : '—'}
               </p>
+              {ready && sim.loan === 0 && <p className="m-0 text-[13px] text-[var(--theme-text-on-dark-muted)]">{t('simulador.sinFinanciar')}</p>}
               <p className="m-0 text-[13px] text-[var(--theme-text-on-dark-muted)]">{summary}</p>
             </div>
             <div className="flex flex-col gap-3.5">

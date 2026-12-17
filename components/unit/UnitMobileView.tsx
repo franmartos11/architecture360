@@ -3,7 +3,7 @@
 import DownloadFichaButton from '@/components/unit/DownloadFichaButton';
 import { unitPathSegment } from '@/lib/site-unit';
 import Segmented from '@/components/ui/Segmented';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import { AnimatePresence } from 'framer-motion';
 import { TransitionLink } from '@/components/ui/TransitionUtils';
@@ -13,8 +13,7 @@ import { useProjectNav } from '@/lib/project-nav-context';
 import BotonAbrirChat from '@/components/chat/BotonAbrirChat';
 import { formatPrice, getStatusColor, getStatusLabel, cocheraLabel } from '@/lib/units';
 import type { Amenity, Unit, UnitViewTab } from '@/types';
-import { useCalculatorSettings } from '@/hooks/useCalculatorSettings';
-import UnitPlans from '@/components/financing/UnitPlans';
+import QuotaCalculator from '@/components/unit/QuotaCalculator';
 import { useLocale, useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
@@ -366,95 +365,3 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
   );
 }
 
-// ── Cuota ────────────────────────────────────────────────────────
-// Misma fuente que MortgageCalculatorModal (/api/settings, vía
-// useCalculatorSettings). Con planes de pago en pozo cargados muestra los
-// planes; si no, el simulador hipotecario: tasa, plazo máximo y anticipo
-// mínimo del proyecto (la tasa se muestra pero no se elige).
-function QuotaCalculator({ price, currency, projectSlug, unit }: { price: number; currency: string; projectSlug: string; unit: Unit }) {
-  const t = useT();
-  const { locale } = useLocale();
-  const loaded = useCalculatorSettings(projectSlug);
-  const [down, setDown] = useState<number | null>(null);
-  const [years, setYears] = useState<number | null>(null);
-  if (!loaded) return null;
-  const settings = loaded;
-
-  if (settings.financingPlans.length > 0) {
-    return (
-      <section aria-labelledby="unit-m-cuota" className="flex flex-col gap-3.5 px-4 py-[18px] rounded-2xl border border-[#E6E8EB]">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 id="unit-m-cuota" className="m-0 text-lg font-bold">{t('unidad.m.planesDePago')}</h2>
-          <span className="text-xs text-[#5B6472] whitespace-nowrap">{t('unidad.m.sobre', { precio: formatPrice(price, currency, locale) })}</span>
-        </div>
-        <UnitPlans plans={settings.financingPlans} price={price} currency={currency} projectSlug={projectSlug} unit={unit} />
-      </section>
-    );
-  }
-
-  const downOptions = [...new Set([0, 10, 20, 30].map(d => Math.min(settings.minDownPayment + d, 90)))];
-  const yearOptions = [...new Set([Math.round(settings.maxYears / 3), Math.round((settings.maxYears * 2) / 3), settings.maxYears].map(y => Math.max(1, y)))];
-  const downPct = down !== null && downOptions.includes(down) ? down : downOptions[0];
-  const term = years !== null && yearOptions.includes(years) ? years : yearOptions[yearOptions.length - 1];
-
-  const downAmount = (price * downPct) / 100;
-  const loan = price - downAmount;
-  const r = settings.interestRate / 100 / 12;
-  const n = term * 12;
-  const monthly = loan > 0 ? (r > 0 ? (loan * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1) : loan / n) : 0;
-
-  return (
-    <section aria-labelledby="unit-m-cuota" className="flex flex-col gap-3.5 px-4 py-[18px] rounded-2xl border border-[#E6E8EB]">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="unit-m-cuota" className="m-0 text-lg font-bold">{t('unidad.m.calculaCuota')}</h2>
-        <span className="text-xs text-[#5B6472] whitespace-nowrap">{t('unidad.m.sobre', { precio: formatPrice(price, currency, locale) })}</span>
-      </div>
-      <OptionRow label={t('unidad.m.anticipo')} options={downOptions} value={downPct} format={v => `${v}%`} onChange={setDown} />
-      <OptionRow label={t('unidad.m.plazo')} options={yearOptions} value={term} format={v => t('unidad.m.anios', { count: v })} onChange={setYears} />
-      <div className="flex items-end justify-between gap-3 pt-3.5 border-t border-[#ECEEF1]">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-xs text-[#5B6472]">{t('unidad.m.cuotaMensual')}</span>
-          <span className="text-[26px] leading-[30px] font-bold tabular-nums">{formatPrice(monthly, currency, locale)}</span>
-        </div>
-        <div className="flex flex-col gap-0.5 text-right text-xs text-[#5B6472] tabular-nums">
-          <span>{t('unidad.m.anticipoMonto', { precio: formatPrice(downAmount, currency, locale) })}</span>
-          <span>{t('unidad.m.financias', { precio: formatPrice(loan, currency, locale) })}</span>
-          <span>{t('unidad.m.tasa', { tasa: locale === 'es' ? String(settings.interestRate).replace('.', ',') : String(settings.interestRate) })}</span>
-        </div>
-      </div>
-      <p className="m-0 text-xs leading-[17px] text-[#5B6472]">
-        {t('unidad.m.aviso')}
-      </p>
-    </section>
-  );
-}
-
-function OptionRow({ label, options, value, format, onChange }: {
-  label: string;
-  options: number[];
-  value: number;
-  format: (v: number) => string;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-2" role="group" aria-label={label}>
-      <span className="text-[13px] font-semibold">{label}</span>
-      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-        {options.map(o => {
-          const on = o === value;
-          return (
-            <button
-              key={o}
-              type="button"
-              onClick={() => onChange(o)}
-              aria-pressed={on}
-              className={`h-11 rounded-[10px] text-sm font-semibold border transition-colors ${on ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-900 border-[#D5D9DE]'}`}
-            >
-              {format(o)}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
