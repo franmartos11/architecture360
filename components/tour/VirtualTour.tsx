@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { TourData } from '@/types';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import type { TourData, TourLinkHotspot } from '@/types';
 import { buildTourSteps, type MiniMapModel } from '@/lib/tour-minimap';
-import { panoramaLevels, neighborImageUrls } from './panorama-levels';
+import { panoramaLevels } from './panorama-levels';
+import { createTransitionRunner, type TransitionRunner } from './scene-transition';
+import { planLegs, type TransitionLeg } from './tour-path';
+import { arrivalView, planKeyFor, MAX_FOV, WIDE_MAX_FOV } from './transition-math';
+import { preloadQueue, preloadPlan } from './preload-queue';
 import TourStepper from './TourStepper';
 import TourLoading, { TourLoadingPill } from './TourLoading';
 import { whenSceneReady } from './scene-ready';
@@ -12,6 +16,7 @@ import TourMiniMap from './TourMiniMap';
 import type { Scene, Viewer } from 'marzipano';
 import type { SunAzimuths } from '@/lib/sun-position';
 import { useT } from '@/lib/i18n/client';
+import { useTourTransitions } from '@/lib/tour-transitions-context';
 
 interface VirtualTourProps {
   imageUrl?: string;
@@ -47,6 +52,8 @@ interface VirtualTourProps {
   miniMapVariant?: 'card' | 'glass';
   /** 'pill': flecha y destino en una sola píldora blanca (recorrido del proyecto). */
   hotspotStyle?: 'classic' | 'pill';
+  /** Orden de pasos de todas las escenas del visor (el recorrido del proyecto cruza capítulos); si no, el del minimapa o el de los nodos. Ordena la precarga. */
+  stepOrder?: string[];
 }
 
 export interface TourControl {
@@ -57,14 +64,12 @@ const CHROME_GAP = 12;
 
 const NOTE_HIDE_MS = 5000;
 
-/** Fundido entre escenas. */
-const SCENE_FADE_MS = 1000;
-/** Si la escena nueva tarda más que esto, aparece el aviso de carga (menos, sería un parpadeo). */
-const SCENE_LOADING_HINT_MS = 300;
+/** Vuelta sola cuando nadie toca nada. */
+const IDLE_AUTOROTATE_MS = 3000;
 /** La panorámica se suelta cuando la escena ya se dibujó: soltarla antes la descartaría. */
 const RELEASE_MARGIN_MS = 500;
 
-export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen, onNodeChange, controlRef, chromeBottom, chromeLeft, chromeRight, miniMapVariant = 'card', hotspotStyle = 'classic' }: VirtualTourProps) {
+export default function VirtualTour({ imageUrl, tourData, initialView, focusNodeId, hideNodeNav, orientationDegrees, sunAzimuths, miniMap, onYawChange, fullscreen, onNodeChange, controlRef, chromeBottom, chromeLeft, chromeRight, miniMapVariant = 'card', hotspotStyle = 'classic', stepOrder }: VirtualTourProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<ReturnType<typeof Object> | null>(null);
   const scenesRef = useRef<Record<string, Scene>>({});
@@ -101,49 +106,28 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
   // dice que la vista cambió, en vez de leerla en cada frame.
   const yawListenersRef = useRef(new Set<(yaw: number) => void>());
 
-  // Cambio de escena: la nueva entra (con el fundido) recién cuando su
-  // panorámica nítida está lista (ver scene-ready); mientras, queda la
-  // actual y, si tarda, el aviso de carga. Si se pide otra antes, gana la
-  // última.
-  const navRef = useRef<{ token: number; release: (() => void) | null; hint: ReturnType<typeof setTimeout> | null }>({ token: 0, release: null, hint: null });
+  // Cambio de escena con movimiento (ver scene-transition): la cámara avanza
+  // en el acto hacia la flecha mientras la nueva se carga; el aviso de carga
+  // aparece recién si tarda. El runner vive con el visor de Marzipano.
+  const runnerRef = useRef<TransitionRunner | null>(null);
+  const navigateRef = useRef<(toId: string, hotspot?: TourLinkHotspot) => void>(() => {});
+  /** La escena a la vista (el estado llega un render después). */
+  const currentIdRef = useRef<string | null>(currentNodeId);
   const [sceneLoading, setSceneLoading] = useState(false);
-
-  const cancelPendingScene = useCallback(() => {
-    const nav = navRef.current;
-    nav.token += 1;
-    nav.release?.();
-    nav.release = null;
-    if (nav.hint) clearTimeout(nav.hint);
-    nav.hint = null;
-    setSceneLoading(false);
-  }, []);
-
-  const showScene = useCallback((nodeId: string, onShown?: (scene: Scene) => void) => {
-    const scene = scenesRef.current[nodeId];
-    if (!scene) return;
-    cancelPendingScene();
-    const nav = navRef.current;
-    const token = nav.token;
-    const { ready, release } = whenSceneReady(scene);
-    nav.release = release;
-    nav.hint = setTimeout(() => setSceneLoading(true), SCENE_LOADING_HINT_MS);
-    void ready.then(() => {
-      if (nav.token !== token) return; // se pidió otra, o se desmontó
-      if (nav.hint) clearTimeout(nav.hint);
-      nav.hint = null;
-      nav.release = null;
-      setSceneLoading(false);
-      scene.switchTo({ transitionDuration: SCENE_FADE_MS });
-      onShown?.(scene);
-      setCurrentNodeId(nodeId);
-      setTimeout(release, SCENE_FADE_MS + RELEASE_MARGIN_MS);
-    });
-  }, [cancelPendingScene]);
+  /** La vuelta sola de Marzipano: se frena durante un cambio de escena. */
+  const autorotateRef = useRef<object | null>(null);
+  const wideFovRef = useRef(false);
+  // Apagadas en el proyecto: todo cambio va como con movimiento reducido
+  // (espera la nítida y funde, sin vuelo).
+  const animated = useTourTransitions();
+  const animatedRef = useRef(animated);
+  useEffect(() => { animatedRef.current = animated; }, [animated]);
+  const miniMapRef = useRef(miniMap);
+  useEffect(() => { miniMapRef.current = miniMap; }, [miniMap]);
 
   useEffect(() => {
     let viewer: Viewer | null = null;
-    // Siempre el mismo objeto (no se reasigna): la limpieza lo usa abajo.
-    const nav = navRef.current;
+    let runner: TransitionRunner | null = null;
     // Si se desmonta (o cambian las props) mientras Marzipano todavía se está
     // cargando, este montaje no crea su visor: si no, quedaría uno huérfano
     // debajo del nuevo, con sus flechas duplicadas y bajando imágenes.
@@ -178,10 +162,11 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
             geometry: new Marzipano.EquirectGeometry(l.levels),
           };
         };
-        const limiter = Marzipano.RectilinearView.limit.traditional(
-          4096,
-          100 * Math.PI / 180
-        );
+        // Límite normal del visor; durante el vuelo de una transición la
+        // escena que entra viene más abierta (ver flight.ts).
+        const normalLimit = Marzipano.RectilinearView.limit.traditional(4096, MAX_FOV);
+        const wideLimit = Marzipano.RectilinearView.limit.traditional(4096, WIDE_MAX_FOV, WIDE_MAX_FOV);
+        const limiter = (params: Parameters<typeof normalLimit>[0]) => (wideFovRef.current ? wideLimit : normalLimit)(params);
 
         let firstScene: Scene | null = null;
         if (tourData && tourData.nodes.length > 0) {
@@ -223,18 +208,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
               `;
               if (hotspotStyle === 'pill' && label) el.querySelector('.hotspot-label')!.textContent = label;
 
-              const activate = () => {
-                showScene(hotspot.targetNodeId, targetScene => {
-                  // Update view if targets specified
-                  if (hotspot.targetYaw !== undefined || hotspot.targetPitch !== undefined) {
-                    const targetView = targetScene.view();
-                    targetView.setParameters({
-                      yaw: hotspot.targetYaw ?? targetView.yaw(),
-                      pitch: hotspot.targetPitch ?? targetView.pitch()
-                    });
-                  }
-                });
-              };
+              const activate = () => navigateRef.current(hotspot.targetNodeId, hotspot);
 
               el.addEventListener('click', activate);
               el.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -286,8 +260,93 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           if (initialScene) {
             initialScene.switchTo({ transitionDuration: 0 });
             setCurrentNodeId(startNodeId);
+            currentIdRef.current = startNodeId;
             firstScene = initialScene;
           }
+
+          // Livianas como escenas aparte, solo mientras hacen falta: como
+          // nivel de la misma escena, algunos visores nunca pedían la nítida.
+          const nodesById = new Map(tourData.nodes.map(n => [n.id, n]));
+          const previewScenes = new Map<string, Scene>();
+          const reducedMotion = () => !animatedRef.current || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+          runner = createTransitionRunner({
+            sceneFor: id => scenesRef.current[id],
+            previewSceneFor: id => {
+              const node = nodesById.get(id);
+              if (!node?.previewUrl || !preloadQueue.isLoaded(node.previewUrl)) return null;
+              let scene = previewScenes.get(id);
+              if (!scene) {
+                const previewUrl = node.previewUrl;
+                scene = created.createScene({
+                  source: new Marzipano.ImageUrlSource(() => ({ url: previewUrl })),
+                  geometry: new Marzipano.EquirectGeometry([{ width: 1024 }]),
+                  view: new Marzipano.RectilinearView({ yaw: 0, pitch: 0, fov: Math.PI / 2 }, limiter),
+                });
+                previewScenes.set(id, scene);
+              }
+              return scene;
+            },
+            dropPreviewScene: id => {
+              const scene = previewScenes.get(id);
+              if (!scene) return;
+              previewScenes.delete(id);
+              created.destroyScene(scene);
+            },
+            currentScene: () => created.scene(),
+            restView: id => {
+              const v = nodesById.get(id)?.initialView;
+              return { yaw: v?.yaw ?? 0, pitch: v?.pitch ?? 0, fov: v?.fov ?? Math.PI / 2 };
+            },
+            setBlur: on => containerRef.current?.classList.toggle('vt-blur', on),
+            setLoadingHint: setSceneLoading,
+            setWideFov: on => { wideFovRef.current = on; },
+            pauseAutorotate: paused => {
+              if (paused) {
+                created.setIdleMovement(Infinity, autorotateRef.current!);
+                created.stopMovement();
+              } else {
+                created.setIdleMovement(IDLE_AUTOROTATE_MS, autorotateRef.current!);
+                created.breakIdleMovement();
+              }
+            },
+            pauseQueue: paused => (paused ? preloadQueue.pause() : preloadQueue.resume()),
+            reducedMotion,
+            onArrive: id => {
+              currentIdRef.current = id;
+              setCurrentNodeId(id);
+            },
+          });
+          runnerRef.current = runner;
+
+          navigateRef.current = (toId, hotspot) => {
+            const from = currentIdRef.current;
+            const r = runner;
+            if (!r || !from || !scenesRef.current[toId]) return;
+            // Ya va (o ya llegó, con la liviana a la vista) a esa: que siga.
+            if (toId === r.destination()) return;
+            const reduced = reducedMotion();
+            // Volver a la de origen mientras va a otra: se queda en esta (se
+            // acomoda a su vista). En reposo, ya está ahí.
+            if (toId === from) {
+              if (r.destination() !== null) r.go([{ toNodeId: toId, via: null, hotspot: null }], null);
+              return;
+            }
+            const legs: TransitionLeg[] = hotspot && !reduced
+              ? [{ toNodeId: toId, via: { yaw: hotspot.yaw, pitch: hotspot.pitch }, hotspot }]
+              : planLegs(tourData, from, toId, { reducedMotion: reduced });
+            const last = legs[legs.length - 1];
+            const prevId = legs.length > 1 ? legs[legs.length - 2].toNodeId : from;
+            const prevPlan = planKeyFor(prevId, miniMapRef.current);
+            const arrival = last.hotspot && nodesById.get(prevId) && nodesById.get(last.toNodeId)
+              ? arrivalView({
+                hotspot: last.hotspot,
+                from: nodesById.get(prevId)!,
+                to: nodesById.get(last.toNodeId)!,
+                samePlan: prevPlan != null && prevPlan === planKeyFor(last.toNodeId, miniMapRef.current),
+              })
+              : null;
+            r.go(legs, arrival);
+          };
 
         } else if (imageUrl) {
           // Legacy single image
@@ -313,7 +372,8 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
           targetFov: Math.PI / 2,
         });
 
-        viewer.setIdleMovement(3000, autorotate);
+        autorotateRef.current = autorotate;
+        viewer.setIdleMovement(IDLE_AUTOROTATE_MS, autorotate);
         viewer.startMovement(autorotate);
 
         viewerRef.current = viewer;
@@ -337,38 +397,35 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
     return () => {
       cancelled = true;
       // Un cambio de escena pendiente es de este visor: no tiene que llegar al próximo.
-      nav.token += 1;
-      nav.release = null;
-      if (nav.hint) clearTimeout(nav.hint);
-      nav.hint = null;
+      runner?.dispose();
+      if (runnerRef.current === runner) runnerRef.current = null;
+      navigateRef.current = () => {};
       if (viewer && typeof viewer.destroy === 'function') {
         viewer.destroy();
       }
       viewerRef.current = null;
       scenesRef.current = {};
     };
-  }, [imageUrl, tourData, initialView, focusNodeId, hotspotStyle, showScene]);
+  }, [imageUrl, tourData, initialView, focusNodeId, hotspotStyle]);
 
-  // Escena actual → aviso al llamador y precarga de las completas vecinas
-  // (destinos de las flechas y la siguiente en el orden de pasos, de a 3).
+  // Escena actual → aviso al llamador y plan de precarga de la página:
+  // primero las vecinas, después las livianas de todo y después el resto
+  // (ver preload-queue). Una sola cola para todos los visores de la página.
   const onNodeChangeRef = useRef(onNodeChange);
   useEffect(() => { onNodeChangeRef.current = onNodeChange; }, [onNodeChange]);
-  const prefetchedRef = useRef(new Set<string>());
+  const ownerId = useId();
+  const order = useMemo(
+    () => stepOrder ?? (tourData ? (miniMap ? buildTourSteps(miniMap, tourData.nodes).order : tourData.nodes.map(n => n.id)) : []),
+    [stepOrder, tourData, miniMap],
+  );
   useEffect(() => {
     if (isLoading || error || !currentNodeId || !tourData) return;
     if (!tourData.nodes.some(n => n.id === currentNodeId)) return;
     onNodeChangeRef.current?.(currentNodeId);
-    const order = miniMap ? buildTourSteps(miniMap, tourData.nodes).order : tourData.nodes.map(n => n.id);
-    for (const url of neighborImageUrls(tourData, currentNodeId, order)) {
-      if (prefetchedRef.current.has(url)) continue;
-      prefetchedRef.current.add(url);
-      const img = new Image();
-      // Igual que la pide Marzipano: si no, el navegador no reusa la descarga.
-      img.crossOrigin = 'anonymous';
-      img.decoding = 'async';
-      img.src = url;
-    }
-  }, [currentNodeId, isLoading, error, tourData, miniMap]);
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+    preloadQueue.setPlan(ownerId, preloadPlan(tourData, currentNodeId, order, { saveData }));
+  }, [currentNodeId, isLoading, error, tourData, order, ownerId]);
+  useEffect(() => () => preloadQueue.remove(ownerId), [ownerId]);
 
   // Marzipano solo redimensiona su canvas interno cuando cambia la ventana
   // — si el contenedor cambia de tamaño por CSS/flexbox (ej. al arrastrar
@@ -444,11 +501,7 @@ export default function VirtualTour({ imageUrl, tourData, initialView, focusNode
     const el = nav.querySelector<HTMLElement>(`[data-node="${CSS.escape(currentNodeId)}"]`);
     if (el) nav.scrollTo({ left: el.offsetLeft - (nav.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' });
   }, [currentNodeId, showNodeNav]);
-  const goToNode = (nodeId: string) => {
-    // Volver a la que se está viendo mientras otra carga: se queda en esta.
-    if (nodeId === currentNodeId) cancelPendingScene();
-    else showScene(nodeId);
-  };
+  const goToNode = (nodeId: string) => navigateRef.current(nodeId);
   const goToNodeRef = useRef(goToNode);
   useEffect(() => { goToNodeRef.current = goToNode; });
   useEffect(() => {

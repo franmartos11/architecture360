@@ -23,6 +23,7 @@ import { crearT, type T } from '@/lib/i18n/t';
 
 import { pluralize } from '@/lib/units';
 import { resolveSiteDisplay } from '@/lib/site-display';
+import { TourTransitionsProvider } from '@/lib/tour-transitions-context';
 interface LayoutProps {
   children: React.ReactNode;
   params: Promise<{ slug: string }>;
@@ -95,6 +96,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
     <ProjectBasePathProvider basePath={basePath}>
       <ProjectWhatsappProvider numero={project.whatsappNumber}>
       <ProjectContactoProvider contacto={project.contacto}>
+      <TourTransitionsProvider animated={display.tourTransitions}>
       <SiteTracker projectSlug={project.slug} isDraftPreview={isDraftPreview} briefUrl={project.briefPdfUrl ?? undefined}>
       <div
         data-project-theme
@@ -156,6 +158,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
         {project.chat && !isDraftPreview && <ChatWidgetLoader projectSlug={project.slug} nombreBot={project.chat.nombreBot} formulario={typeConfig.showLeads} />}
       </div>
       </SiteTracker>
+      </TourTransitionsProvider>
       </ProjectContactoProvider>
       </ProjectWhatsappProvider>
     </ProjectBasePathProvider>

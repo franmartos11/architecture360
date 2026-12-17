@@ -9,6 +9,9 @@ type FakeScene = {
   pins: number;
   loaded: boolean;
   shown: number;
+  /** Veces que se movió su cámara (setParameters). */
+  viewSets: number;
+  obj?: unknown;
   levels: unknown;
   urlFor: (tile: { z: number }) => { url: string };
   onLoad: Array<() => void>;
@@ -21,6 +24,7 @@ const pano = vi.hoisted(() => ({
   scenes: [] as FakeScene[],
   hotspots: [] as HTMLElement[],
   autoLoad: true,
+  current: null as FakeScene | null,
   load(scene: FakeScene) {
     scene.loaded = true;
     scene.onLoad.slice().forEach(l => l());
@@ -32,12 +36,26 @@ vi.mock('marzipano', () => {
     addEventListener(event: string, listener: () => void) { if (event === 'viewChange') pano.viewChange.push(listener); }
     removeEventListener() {}
     createScene(opts: { pinFirstLevel?: boolean; geometry: { levels: unknown }; source: { fn: (tile: { z: number }) => { url: string } } }) {
-      const entry: FakeScene = { pins: opts.pinFirstLevel ? 1 : 0, loaded: false, shown: 0, levels: opts.geometry.levels, urlFor: opts.source.fn, onLoad: [] };
+      const entry: FakeScene = { pins: opts.pinFirstLevel ? 1 : 0, loaded: false, shown: 0, viewSets: 0, levels: opts.geometry.levels, urlFor: opts.source.fn, onLoad: [] };
       pano.scenes.push(entry);
-      return {
-        switchTo: () => { entry.shown += 1; pano.viewChange.forEach(l => l()); },
-        hotspotContainer: () => ({ createHotspot(el: HTMLElement) { pano.hotspots.push(el); } }),
-        view: () => ({ yaw: () => 0, pitch: () => 0, setParameters() {} }),
+      const params = { yaw: 0, pitch: 0, fov: Math.PI / 2 };
+      const hotspotEl = document.createElement('div');
+      const obj = {
+        switchTo: (o?: { transitionUpdate?: (t: number, n: unknown, old: unknown) => void }, done?: () => void) => {
+          entry.shown += 1;
+          pano.current = entry;
+          o?.transitionUpdate?.(1, obj, null);
+          pano.viewChange.forEach(l => l());
+          done?.();
+        },
+        hotspotContainer: () => ({ createHotspot(el: HTMLElement) { pano.hotspots.push(el); }, domElement: () => hotspotEl }),
+        listLayers: () => [{ setEffects() {} }],
+        view: () => ({
+          yaw: () => params.yaw,
+          pitch: () => params.pitch,
+          fov: () => params.fov,
+          setParameters(p: Partial<typeof params>) { Object.assign(params, p); entry.viewSets += 1; },
+        }),
         layer: () => ({
           pinFirstLevel() { entry.pins += 1; if (pano.autoLoad) pano.load(entry); },
           unpinFirstLevel() { if (!entry.pins) throw new Error('no fijada'); entry.pins -= 1; },
@@ -49,10 +67,16 @@ vi.mock('marzipano', () => {
           }),
         }),
       };
+      entry.obj = obj;
+      return obj;
     }
+    scene() { return pano.current?.obj ?? null; }
+    destroyScene() {}
     view() { return { yaw: () => pano.yaw }; }
     setIdleMovement() {}
     startMovement() {}
+    stopMovement() {}
+    breakIdleMovement() {}
     updateSize() {}
     destroy() { pano.live -= 1; }
   }
@@ -63,6 +87,13 @@ vi.mock('marzipano', () => {
 });
 
 import VirtualTour from './VirtualTour';
+import { TourTransitionsProvider } from '@/lib/tour-transitions-context';
+import { preloadQueue, preloadPlan } from './preload-queue';
+
+/** Movimiento reducido: el cambio es solo el fundido (rápido y sin animación), para los tests que no miran la transición. */
+const reduceMotion = (on: boolean) => {
+  window.matchMedia = ((q: string) => ({ matches: on && q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+};
 
 const moveCamera = (yawRad: number) => act(() => {
   pano.yaw = yawRad;
@@ -81,6 +112,9 @@ describe('VirtualTour: seguimiento de la cámara', () => {
     pano.scenes = [];
     pano.hotspots = [];
     pano.autoLoad = true;
+    pano.current = null;
+    reduceMotion(true);
+    vi.restoreAllMocks();
   });
 
   it('el indicador de sol se mueve cuando cambia la vista (sin bucle por frame)', async () => {
@@ -173,22 +207,148 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       await waitFor(() => expect(onNodeChange).toHaveBeenLastCalledWith('b'));
     });
 
-    it('if it takes a while, it says it is loading; a newer request wins over the pending one', async () => {
+    it('if it takes a while (2.5 s, not before), it says it is loading; a newer request wins over the pending one', async () => {
       const three = { initialNodeId: 'a', nodes: ['a', 'b', 'c'].map(id => ({ id, name: id, imageUrl: `${id}.jpg` })) };
       const controlRef = { current: null as { goTo: (id: string) => void } | null };
       render(<VirtualTour tourData={three} hideNodeNav controlRef={controlRef} />);
       await waitFor(() => expect(controlRef.current).not.toBeNull());
       pano.autoLoad = false;
       act(() => controlRef.current!.goTo('b'));
-      expect(await screen.findByText('Cargando 360°...')).toBeTruthy();
+      await new Promise(r => setTimeout(r, 400));
+      expect(screen.queryByText('Cargando 360°...')).toBeNull();
+      expect(await screen.findByText('Cargando 360°...', {}, { timeout: 3000 })).toBeTruthy();
       act(() => controlRef.current!.goTo('c'));
-      expect(pano.scenes[1].pins).toBe(0);
+      await waitFor(() => expect(pano.scenes[1].pins).toBe(0));
       act(() => pano.load(pano.scenes[1]));
       await new Promise(r => setTimeout(r, 20));
       expect(pano.scenes[1].shown).toBe(0);
       act(() => pano.load(pano.scenes[2]));
       await waitFor(() => expect(pano.scenes[2].shown).toBe(1));
       await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+    }, 10_000);
+
+    it('tapping an arrow moves the camera right away, before the destination arrives', async () => {
+      reduceMotion(false);
+      render(<VirtualTour tourData={tour} />);
+      await waitFor(() => expect(pano.hotspots).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      pano.autoLoad = false;
+      const before = pano.scenes[0].viewSets;
+      act(() => pano.hotspots[0].click());
+      await new Promise(r => setTimeout(r, 150));
+      expect(pano.scenes[0].viewSets).toBeGreaterThan(before);
+      expect(pano.scenes[1].shown).toBe(0);
+    });
+
+    it('with transitions turned off for the project, an arrow waits for the image and changes plainly (no camera move)', async () => {
+      reduceMotion(false);
+      const onNodeChange = vi.fn();
+      render(<TourTransitionsProvider animated={false}><VirtualTour tourData={tour} onNodeChange={onNodeChange} /></TourTransitionsProvider>);
+      await waitFor(() => expect(pano.hotspots).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      pano.autoLoad = false;
+      const before = pano.scenes[0].viewSets;
+      act(() => pano.hotspots[0].click());
+      await new Promise(r => setTimeout(r, 150));
+      expect(pano.scenes[0].viewSets).toBe(before);
+      expect(pano.scenes[1].shown).toBe(0);
+      act(() => pano.load(pano.scenes[1]));
+      await waitFor(() => expect(onNodeChange).toHaveBeenLastCalledWith('b'), { timeout: 3000 });
+      expect(pano.scenes[0].viewSets).toBe(before);
+    });
+
+    it('goTo a view two arrows away changes plainly (no walk through the one in between, no camera move)', async () => {
+      reduceMotion(false);
+      const line = {
+        initialNodeId: 'a',
+        nodes: [
+          { id: 'a', name: 'A', imageUrl: 'a.jpg', linkHotspots: [{ yaw: 0.5, pitch: 0, targetNodeId: 'b' }] },
+          { id: 'b', name: 'B', imageUrl: 'b.jpg', linkHotspots: [{ yaw: 0.7, pitch: 0, targetNodeId: 'c' }] },
+          { id: 'c', name: 'C', imageUrl: 'c.jpg' },
+        ],
+      };
+      const onNodeChange = vi.fn();
+      const controlRef = { current: null as { goTo: (id: string) => void } | null };
+      render(<VirtualTour tourData={line} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
+      await waitFor(() => expect(controlRef.current).not.toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      pano.scenes[1].loaded = true;
+      const before = pano.scenes[0].viewSets;
+      act(() => controlRef.current!.goTo('c'));
+      await waitFor(() => expect(onNodeChange).toHaveBeenLastCalledWith('c'), { timeout: 3000 });
+      expect(pano.scenes[1].shown).toBe(0);
+      expect(pano.scenes[0].viewSets).toBe(before);
+    });
+
+    it('goTo a neighbour view (one arrow away) still flies there', async () => {
+      reduceMotion(false);
+      const controlRef = { current: null as { goTo: (id: string) => void } | null };
+      render(<VirtualTour tourData={tour} hideNodeNav controlRef={controlRef} />);
+      await waitFor(() => expect(controlRef.current).not.toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      pano.autoLoad = false;
+      const before = pano.scenes[0].viewSets;
+      act(() => controlRef.current!.goTo('b'));
+      await new Promise(r => setTimeout(r, 150));
+      expect(pano.scenes[0].viewSets).toBeGreaterThan(before);
+    });
+
+    it('asking for the origin while a far view is loading stays on the origin', async () => {
+      reduceMotion(false);
+      const line = {
+        initialNodeId: 'a',
+        nodes: [
+          { id: 'a', name: 'A', imageUrl: 'a.jpg', linkHotspots: [{ yaw: 0.5, pitch: 0, targetNodeId: 'b' }] },
+          { id: 'b', name: 'B', imageUrl: 'b.jpg', linkHotspots: [{ yaw: 0.7, pitch: 0, targetNodeId: 'c' }] },
+          { id: 'c', name: 'C', imageUrl: 'c.jpg' },
+        ],
+      };
+      const onNodeChange = vi.fn();
+      const controlRef = { current: null as { goTo: (id: string) => void } | null };
+      render(<VirtualTour tourData={line} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
+      await waitFor(() => expect(controlRef.current).not.toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      pano.autoLoad = false;
+      act(() => controlRef.current!.goTo('c'));
+      await new Promise(r => setTimeout(r, 100));
+      act(() => controlRef.current!.goTo('a'));
+      await new Promise(r => setTimeout(r, 100));
+      act(() => pano.load(pano.scenes[2]));
+      await new Promise(r => setTimeout(r, 1500));
+      expect(pano.scenes[2].shown).toBe(0);
+      expect(pano.current).toBe(pano.scenes[0]);
+      expect(onNodeChange).toHaveBeenLastCalledWith('a');
+    }, 10_000);
+
+    it('asking again for the view it is already heading to does not restart or cancel the move', async () => {
+      reduceMotion(false);
+      const onNodeChange = vi.fn();
+      const controlRef = { current: null as { goTo: (id: string) => void } | null };
+      render(<VirtualTour tourData={tour} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
+      await waitFor(() => expect(controlRef.current).not.toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      pano.autoLoad = false;
+      act(() => controlRef.current!.goTo('b'));
+      await new Promise(r => setTimeout(r, 100));
+      const pins = pano.scenes[1].pins;
+      act(() => controlRef.current!.goTo('b'));
+      await new Promise(r => setTimeout(r, 50));
+      expect(pano.scenes[1].pins).toBe(pins);
+      act(() => pano.load(pano.scenes[1]));
+      await waitFor(() => expect(onNodeChange).toHaveBeenLastCalledWith('b'), { timeout: 3000 });
+    }, 10_000);
+
+    it('hands its preload plan to the page queue, and leaves it when unmounted', async () => {
+      const setPlan = vi.spyOn(preloadQueue, 'setPlan');
+      const remove = vi.spyOn(preloadQueue, 'remove');
+      const { unmount } = render(<VirtualTour tourData={tour} />);
+      await waitFor(() => expect(setPlan).toHaveBeenCalled());
+      const [owner, items] = setPlan.mock.calls.at(-1)!;
+      expect(items).toEqual(preloadPlan(tour, 'a', ['a', 'b'], { saveData: false }));
+      unmount();
+      expect(remove).toHaveBeenCalledWith(owner);
+      await new Promise(r => setTimeout(r, 20));
+      expect(pano.live).toBe(0);
     });
 
     it('pill hotspots show the destination (or the label the admin wrote)', async () => {

@@ -64,6 +64,21 @@ describe('SiteDisplaySection', () => {
     expect(screen.getByRole('switch', { name: 'Listado de unidades' }).getAttribute('aria-checked')).toBe('false');
   });
 
+  it('las transiciones del 360 arrancan prendidas y apagarlas manda { siteDisplay: { tourTransitions: false } }', async () => {
+    mount(base({ resolved: { projectTour: true, combinedPlan: null, unitsList: true, plansBuildingId: 'b1', tourTransitions: true } }));
+    const sw = await screen.findByRole('switch', { name: 'Transiciones animadas en el 360°' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sw);
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toEqual({ siteDisplay: { tourTransitions: false } });
+    expect(screen.getByRole('switch', { name: 'Transiciones animadas en el 360°' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('guardadas apagadas, el interruptor de transiciones arranca apagado', async () => {
+    mount(base({ resolved: { projectTour: true, combinedPlan: null, unitsList: true, plansBuildingId: 'b1', tourTransitions: false } }));
+    expect((await screen.findByRole('switch', { name: 'Transiciones animadas en el 360°' })).getAttribute('aria-checked')).toBe('false');
+  });
+
   it('sin plano el interruptor del listado está deshabilitado con su aviso', async () => {
     mount(base({ hasPlan: false, resolved: { projectTour: true, combinedPlan: null, unitsList: true, plansBuildingId: null } }));
     const sw = await screen.findByRole('switch', { name: 'Listado de unidades' });

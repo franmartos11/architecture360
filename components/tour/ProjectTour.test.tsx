@@ -19,6 +19,7 @@ vi.mock('next/dynamic', () => ({
     hotspotStyle?: string;
     miniMapVariant?: string;
     controlRef?: { current: { goTo: (id: string) => void } | null };
+    stepOrder?: string[];
   }) {
     const start = props.focusNodeId ?? props.tourData.initialNodeId;
     const [current, setCurrent] = useState(start);
@@ -37,6 +38,7 @@ vi.mock('next/dynamic', () => ({
         data-hide={String(!!props.hideNodeNav)}
         data-hotspots={props.hotspotStyle ?? ''}
         data-minimap={props.miniMapVariant ?? ''}
+        data-steps={(props.stepOrder ?? []).join(',')}
       >
         {props.tourData.nodes.map(n => (
           <button key={n.id} type="button" onClick={() => move(n.id)}>ir {n.id}</button>
@@ -514,14 +516,23 @@ describe('ProjectTour', () => {
     });
   });
 
-  it('does not preload the 1024 px previews anymore (the viewer no longer shows them)', async () => {
+  it('the viewer gets the step order of the whole tour, across chapters (it orders the preload)', async () => {
+    mount();
+    await flush();
+    expect(screen.getByTestId('vt').dataset.steps).toBe(
+      'espacios-comunes::c-1,espacios-comunes::c-2,amenities-torre-a::am-1,studio::s-1,studio::s-2,studio::s-3',
+    );
+  });
+
+  it('the tour does not preload on its own anymore, not even the next chapter: the page queue of the viewer does it', async () => {
     vi.useFakeTimers();
     const srcs: string[] = [];
     const RealImage = window.Image;
     vi.stubGlobal('Image', class { set src(v: string) { srcs.push(v); } decoding = ''; crossOrigin = ''; });
-    mount();
+    // Última vista de Espacios comunes: antes precargaba la primera de Amenities.
+    mount({ initialNodeId: 'c-2' });
     await act(async () => { vi.advanceTimersByTime(5000); });
-    expect(srcs.filter(s => s.includes('preview'))).toHaveLength(0);
+    expect(srcs).toEqual([]);
     vi.stubGlobal('Image', RealImage);
     vi.unstubAllGlobals();
   });

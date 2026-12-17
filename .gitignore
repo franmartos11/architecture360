@@ -53,3 +53,6 @@ next-env.d.ts
 
 # el gestor del proyecto es pnpm (ver pnpm-lock.yaml y .github/workflows/ci.yml)
 package-lock.json
+
+# Script de compresión de panorámicas (anota lo que falta borrar)
+.compress-panoramas-manifest.json

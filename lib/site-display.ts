@@ -13,6 +13,8 @@ export interface ResolvedSiteDisplay {
   unitsList: boolean;
   /** Edificio al que lleva "Plano de unidades" / "Unidades" sin listado; null si no hay plano. */
   plansBuildingId: string | null;
+  /** Apagado, el visor 360 cambia de vista con un fundido simple, sin vuelo. */
+  tourTransitions: boolean;
 }
 
 /** ¿Se ofrece un plano conjunto? Solo en proyectos sin pisos y con unidades propias (dúplex, no casas) con más de un edificio. */
@@ -57,7 +59,9 @@ export function resolveSiteDisplay(p: SiteDisplaySource): ResolvedSiteDisplay {
   // Sin ningún plano al que llevar, el listado no se puede apagar.
   const unitsList = (saved?.unitsList ?? true) || plansBuildingId === null;
 
-  return { projectTour, combinedPlan, unitsList, plansBuildingId };
+  const tourTransitions = saved?.tourTransitions ?? true;
+
+  return { projectTour, combinedPlan, unitsList, plansBuildingId, tourTransitions };
 }
 
 /** Adónde lleva "Unidades": el listado, o el plano de unidades si el listado está apagado. */

@@ -722,6 +722,8 @@ export interface SiteDisplay {
   unitsPlan?: 'per-building' | 'combined';
   unitsList?: boolean;
   combinedPlan?: CombinedPlan | null;
+  /** Transiciones animadas entre vistas del 360 (vuelo a la vecina). Sin guardar = prendidas. */
+  tourTransitions?: boolean;
 }
 
 /** project.project_tour_settings */

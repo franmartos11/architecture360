@@ -9,7 +9,7 @@ import { useTrack } from '@/components/analytics/SiteTracker';
 import { useContactModal } from '@/hooks/useContactModal';
 import LeadCaptureModal from '@/components/ui/LeadCaptureModal';
 import { useT } from '@/lib/i18n/client';
-import { chapterRooms, chapterStartNode, chapterSteps, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourRoom, type TourStop } from '@/lib/project-tour';
+import { chapterRooms, chapterStartNode, mergeChapterTours, prefixMiniMap, sceneKey, splitSceneKey, stopIndex, tourStops, type ChapterView, type TourRoom, type TourStop } from '@/lib/project-tour';
 import type { SunAzimuths } from '@/lib/sun-position';
 import type { TourLook } from '@/types';
 import type { TourControl } from './VirtualTour';
@@ -63,14 +63,6 @@ function chapterMeta(t: ReturnType<typeof useT>, rooms: TourRoom[]): string {
   return isUntitled(rooms) ? views : `${t('sitio.recorrido.ambientes', { count: rooms.length })} · ${views}`;
 }
 
-function preload(url: string) {
-  const img = new Image();
-  // Igual que la pide Marzipano: si no, el navegador no reusa la descarga.
-  img.crossOrigin = 'anonymous';
-  img.decoding = 'async';
-  img.src = url;
-}
-
 /** El link de la barra de direcciones refleja siempre dónde está el visitante (para compartir). */
 function writeUrl(chapterId: string, nodeId: string) {
   const params = new URLSearchParams(window.location.search);
@@ -122,9 +114,6 @@ export default function ProjectTour({
   // En un capítulo suelto, el recorrido es solo ese capítulo.
   const tourChapters = useMemo(() => (mode === 'full' ? chapters : [chapter]), [mode, chapters, chapter]);
   const tourIndex = mode === 'full' ? index : 0;
-  const next = mode === 'full' ? chapters[index + 1] : undefined;
-  const order = useMemo(() => chapterSteps(chapter), [chapter]);
-  const atLastStep = order.length > 0 && currentNodeId === order[order.length - 1];
 
   // Un solo visor con todos los capítulos: cambiar de capítulo es el mismo
   // fundido que cambiar de ambiente (las escenas van con el capítulo en el id).
@@ -155,6 +144,9 @@ export default function ProjectTour({
   // Una sola fila con todas las vistas, ambiente por ambiente: ‹ y › la
   // recorren de punta a punta, cruzando capítulos.
   const stops = useMemo(() => tourStops(tourChapters), [tourChapters]);
+  // El orden de toda la fila también ordena la precarga del visor: la
+  // siguiente de la última vista de un capítulo es la primera del próximo.
+  const stepOrder = useMemo(() => stops.map(s => sceneKey(s.chapterId, s.nodeId)), [stops]);
   const rooms = useMemo(() => tourChapters.map(c => chapterRooms(c)), [tourChapters]);
   const go = useCallback((stop: TourStop) => {
     controlRef.current?.goTo(sceneKey(stop.chapterId, stop.nodeId));
@@ -210,13 +202,6 @@ export default function ProjectTour({
       progress: stops.length ? (at + 1) / stops.length : 0,
     };
   }, [stops, rooms, tourChapters, tourIndex, chapter.id, currentNodeId, t]);
-
-  // En la última vista del capítulo, la completa de la primera del siguiente.
-  useEffect(() => {
-    if (!atLastStep || !next) return;
-    const start = next.tour.nodes.find(n => n.id === chapterStartNode(next.tour));
-    if (start) preload(start.imageUrl);
-  }, [atLastStep, next]);
 
   // Pantalla completa: la del navegador donde se puede (escritorio, Android),
   // que saca también las pestañas y la barra de direcciones. En el iPhone,
@@ -331,6 +316,7 @@ export default function ProjectTour({
           hotspotStyle={embed ? 'classic' : 'pill'}
           miniMapVariant={embed ? undefined : 'glass'}
           controlRef={controlRef}
+          stepOrder={stepOrder}
           chromeBottom={embed || !layout ? undefined : layout.over}
           chromeLeft={embed || !layout ? undefined : layout.left}
           chromeRight={embed || !layout ? undefined : layout.right + (hasChat ? CHAT_LIFT : 0)}

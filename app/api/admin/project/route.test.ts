@@ -505,6 +505,19 @@ describe('PATCH /api/admin/project', () => {
     expect(supabase.from.mock.results[1].value.update.mock.calls[0][0].site_display).toEqual({ unitsList: false, projectTour: true });
   });
 
+  it('siteDisplay.tourTransitions se guarda y conserva lo demás', async () => {
+    vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
+    const supabase = mockSupabase({ results: [
+      { data: { site_display: { unitsList: false } }, error: null },
+      { data: { id: 'project-1', slug: 'torre' }, error: null },
+    ] });
+    vi.mocked(requireProjectAccess).mockResolvedValue({ supabase, user: { id: 'user-1' }, role: 'dueño' } as never);
+
+    const res = await PATCH(jsonRequest('http://localhost/api/admin/project', { siteDisplay: { tourTransitions: false } }));
+    expect(res.status).toBe(200);
+    expect(supabase.from.mock.results[1].value.update.mock.calls[0][0].site_display).toEqual({ unitsList: false, tourTransitions: false });
+  });
+
   it('siteDisplay: combinedPlan null borra el plano y conserva el resto', async () => {
     vi.mocked(resolveRequestedProjectId).mockResolvedValue('project-1');
     const supabase = mockSupabase({ results: [

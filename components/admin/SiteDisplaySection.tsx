@@ -6,19 +6,20 @@ import { withActiveProject } from '@/lib/active-project-context';
 import { useToast } from '@/components/ui/ToastProvider';
 import type { SiteDisplay } from '@/types';
 
-// "Cómo se muestra el sitio": los tres interruptores por proyecto (recorrido,
-// plano de unidades, listado). Cada cambio manda solo su clave y se guarda en
+// "Cómo se muestra el sitio": los interruptores por proyecto (recorrido,
+// plano de unidades, listado, transiciones del 360). Cada cambio manda solo su clave y se guarda en
 // el momento; el servidor la mezcla con lo que ya estaba guardado.
 
 interface Values {
   projectTour: boolean;
   unitsPlan: 'per-building' | 'combined';
   unitsList: boolean;
+  tourTransitions: boolean;
 }
 
 interface Payload {
   siteDisplay: SiteDisplay | null;
-  resolved: { projectTour: boolean; unitsList: boolean };
+  resolved: { projectTour: boolean; unitsList: boolean; tourTransitions?: boolean };
   status: { offered: boolean; missingImage: boolean; unplaced: { dbId: string; code: string; buildingName: string }[] };
   buildingLabel: string;
   hasPlan: boolean;
@@ -62,6 +63,7 @@ export default function SiteDisplaySection({ activeProjectId }: { activeProjectI
           projectTour: d.resolved.projectTour,
           unitsPlan: d.siteDisplay?.unitsPlan === 'combined' ? 'combined' : 'per-building',
           unitsList: d.resolved.unitsList,
+          tourTransitions: d.resolved.tourTransitions ?? true,
         };
         valuesRef.current = v;
         savedRef.current = v;
@@ -175,6 +177,14 @@ export default function SiteDisplaySection({ activeProjectId }: { activeProjectI
               {!data.hasPlan && <span className="text-[12px] text-gray-500">Hace falta un plano cargado para poder apagarlo.</span>}
             </div>
             <Switch checked={values.unitsList} disabled={!data.hasPlan} label="Listado de unidades" onChange={() => save('unitsList', !values.unitsList)} />
+          </div>
+
+          <div className="flex items-start gap-3">
+            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-sm font-semibold text-gray-900">Transiciones animadas en el 360°</span>
+              <span className="text-[13px] text-gray-600">Al pasar a una vista vecina, la cámara gira y avanza hacia ella. Apagado, cada cambio espera la imagen y hace un fundido simple.</span>
+            </div>
+            <Switch checked={values.tourTransitions} label="Transiciones animadas en el 360°" onChange={() => save('tourTransitions', !values.tourTransitions)} />
           </div>
         </>
       )}

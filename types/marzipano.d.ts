@@ -13,8 +13,8 @@ declare module 'marzipano' {
     fov: number;
   }
 
-  // opaque limiter
-  type ViewLimiter = object;
+  /** Limitador de la vista: recibe y devuelve los parámetros (con width/height). */
+  type ViewLimiter = (params: ViewParams) => ViewParams;
 
   interface AutorotateOpts {
     yawSpeed: number;
@@ -31,9 +31,12 @@ declare module 'marzipano' {
       pinFirstLevel?: boolean;
     }): Scene;
     switchScene(scene: Scene, opts?: Record<string, unknown>): void;
+    destroyScene(scene: Scene): void;
     setIdleMovement(timeout: number, movement: Autorotate): void;
     startMovement(movement: Autorotate): void;
     stopMovement(): void;
+    /** Frena la vuelta sola y vuelve a contar el tiempo para que arranque. */
+    breakIdleMovement(): void;
     destroy(): void;
     /** 'viewChange' sale cada vez que se mueve la cámara de la escena actual (y al cambiar de escena). */
     addEventListener(event: 'viewChange' | 'sceneChange', listener: () => void): void;
@@ -49,7 +52,7 @@ declare module 'marzipano' {
   export class RectilinearView {
     constructor(params?: Partial<ViewParams>, limiter?: ViewLimiter);
     static limit: {
-      traditional(maxResolution: number, maxFov: number): ViewLimiter;
+      traditional(maxResolution: number, maxVFov: number, maxHFov?: number): ViewLimiter;
     };
     yaw(): number;
     pitch(): number;
@@ -67,15 +70,24 @@ declare module 'marzipano' {
   }
 
   export class Scene {
-    switchTo(opts?: { transitionDuration?: number }): void;
+    switchTo(
+      opts?: {
+        transitionDuration?: number;
+        /** Cada cuadro del cambio, con t de 0 a 1 (por defecto, la opacidad de la escena nueva). */
+        transitionUpdate?: (t: number, newScene: Scene, oldScene: Scene | null) => void;
+      },
+      done?: () => void
+    ): void;
     hotspotContainer(): HotspotContainer;
     view(): RectilinearView;
     layer(): Layer;
+    listLayers(): Layer[];
   }
 
   export class Layer {
     pinFirstLevel(): void;
     unpinFirstLevel(): void;
+    setEffects(effects: { opacity?: number }): void;
     textureStore(): TextureStore;
     geometry(): Geometry;
   }
@@ -100,6 +112,7 @@ declare module 'marzipano' {
   export function autorotate(opts: AutorotateOpts): Autorotate;
 
   export class HotspotContainer {
+    domElement(): HTMLElement;
     createHotspot(
       domElement: HTMLElement,
       position: { yaw: number; pitch: number },

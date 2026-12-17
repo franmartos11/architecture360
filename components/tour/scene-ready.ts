@@ -24,12 +24,18 @@ export interface SceneReady {
   release: () => void;
 }
 
-export function whenSceneReady(scene: Scene, timeoutMs = SCENE_READY_TIMEOUT_MS): SceneReady {
+/** ¿La panorámica de la escena ya está en la GPU? (sin fijarla ni esperar) */
+export function isSceneReady(scene: Scene): boolean {
   const layer = scene.layer();
   const store = layer.textureStore();
   const geometry = layer.geometry();
-  const tiles = geometry.levelTiles(geometry.levelList[0]);
-  const loaded = () => tiles.every(tile => store.query(tile).hasTexture);
+  return geometry.levelTiles(geometry.levelList[0]).every(tile => store.query(tile).hasTexture);
+}
+
+export function whenSceneReady(scene: Scene, timeoutMs = SCENE_READY_TIMEOUT_MS): SceneReady {
+  const layer = scene.layer();
+  const store = layer.textureStore();
+  const loaded = () => isSceneReady(scene);
 
   if (loaded()) return { ready: Promise.resolve(), release: () => {} };
 

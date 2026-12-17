@@ -498,6 +498,16 @@ html[data-nav-pending] [data-site-nav]::after {
   display: block;
 }
 
+/* Visor 360: mientras se ve la versión liviana de una escena (en movimiento),
+   un leve desenfoque esconde que es de baja resolución. Solo el lienzo: las
+   flechas y carteles van aparte y no se desenfocan. 6px = PREVIEW_BLUR_PX. */
+.pano-container canvas {
+  transition: filter 300ms ease;
+}
+.pano-container.vt-blur canvas {
+  filter: blur(6px);
+}
+
 /* Marzipano Hotspots */
 .link-hotspot {
   display: flex;

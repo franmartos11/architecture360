@@ -34,6 +34,12 @@ describe('resolveSiteDisplay', () => {
     expect(resolveSiteDisplay(project({ projectType: 'edificio', siteDisplay: { projectTour: false } })).projectTour).toBe(false);
   });
 
+  it('tourTransitions: prendido por defecto; el valor guardado gana', () => {
+    expect(resolveSiteDisplay(project()).tourTransitions).toBe(true);
+    expect(resolveSiteDisplay(project({ siteDisplay: { tourTransitions: false } })).tourTransitions).toBe(false);
+    expect(resolveSiteDisplay(project({ siteDisplay: { tourTransitions: true } })).tourTransitions).toBe(true);
+  });
+
   it('combinedPlan: null con per-building, sin imagen, con unidad sin ubicar o con un solo edificio; el plan si todas tienen entrada (aunque sobre una clave borrada)', () => {
     const combined = (over: Partial<SiteDisplaySource> = {}, cp = plan(['u1', 'u2'])) =>
       resolveSiteDisplay(project({ siteDisplay: { unitsPlan: 'combined', combinedPlan: cp }, ...over })).combinedPlan;
