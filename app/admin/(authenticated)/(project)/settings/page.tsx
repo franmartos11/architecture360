@@ -211,7 +211,7 @@ export default function SettingsPage() {
 
       {project && (
         <BotonConsulta
-          key={project.id}
+          key={`boton-consulta-${project.id}`}
           projectId={project.id}
           modo={project.contacto_modo === 'whatsapp' ? 'whatsapp' : 'formulario'}
           origen={project.contacto_whatsapp_origen === 'manual' ? 'manual' : 'bot'}
@@ -222,7 +222,7 @@ export default function SettingsPage() {
         />
       )}
 
-      {project && <SiteDisplaySection key={project.id} activeProjectId={activeProjectId} />}
+      {project && <SiteDisplaySection key={`site-display-${project.id}`} activeProjectId={activeProjectId} />}
 
       {isOwner && project && <CustomDomainsSection projectId={project.id} />}
 
