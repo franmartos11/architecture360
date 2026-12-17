@@ -8,11 +8,13 @@ vi.mock('framer-motion', async (importOriginal) => {
   const actual = await importOriginal<typeof import('framer-motion')>();
   return { ...actual, useReducedMotion: () => true };
 });
-vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => vi.fn() }));
+const toastMock = vi.fn();
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => toastMock }));
 
 const GUARDADO = { interestRate: 6, rateType: 'TNA', maxInstallments: 240, downPaymentMode: 'pct', minDownPayment: 30, minDownPaymentAmount: 0, currency: null, financingPlans: [] };
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+  toastMock.mockReset();
   fetchMock = vi.fn((_url: string, init?: RequestInit) => Promise.resolve({
     ok: true,
     json: () => Promise.resolve(init?.method === 'POST' ? { success: true } : GUARDADO),
@@ -76,5 +78,18 @@ describe('CalculatorEditor — configuración del simulador', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar calculadora' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].rateType).toBe('TEA');
+  });
+
+  it('si el servidor devuelve error (ej. 403) lo muestra en el aviso', async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => Promise.resolve(
+      init?.method === 'POST'
+        ? { ok: false, status: 403, json: () => Promise.resolve({ error: 'Origen no permitido' }) }
+        : { ok: true, json: () => Promise.resolve(GUARDADO) }
+    ));
+    render(<Wrap />);
+    await screen.findByText('Calculadora financiera');
+    fireEvent.change(screen.getByLabelText('Tasa'), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar calculadora' }));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('Origen no permitido', 'error'));
   });
 });

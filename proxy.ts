@@ -8,6 +8,7 @@ import { LOCALE_HEADER, type Locale } from '@/lib/i18n/locales';
 import { FEATURES } from '@/lib/features';
 import { SESSION_MARK_HEADER, signSessionMark } from '@/lib/supabase/session-mark';
 import { isSocialRoute } from '@/lib/social-routes';
+import { configuredSiteUrl } from '@/lib/site-url';
 import { resolveHostProject, canonicalDomainForSlug, isActiveCustomDomainOrigin, isCustomDomainWithoutSite, isPlatformHost, normalizeHost } from '@/lib/project-host';
 
 // Nota: mientras no exista un proyecto Supabase configurado (ver
@@ -182,8 +183,8 @@ export async function proxy(request: NextRequest) {
       return withCors(NextResponse.json({ error: 'No encontrado' }, { status: 404 }));
     }
     try {
-      const destino = new URL(`${pathname}${request.nextUrl.search}`, process.env.NEXT_PUBLIC_SITE_URL);
-      if (!isPlatformHost(normalizeHost(destino.host))) throw new Error('NEXT_PUBLIC_SITE_URL no es de la plataforma');
+      const destino = new URL(`${pathname}${request.nextUrl.search}`, configuredSiteUrl() ?? undefined);
+      if (!isPlatformHost(normalizeHost(destino.host))) throw new Error('La dirección de la plataforma no es de la plataforma');
       return NextResponse.redirect(destino, 307);
     } catch {
       return new NextResponse(null, { status: 404 });

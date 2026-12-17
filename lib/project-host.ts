@@ -12,6 +12,7 @@
 // visitante — dominios con status 'active' de proyectos publicados.
 import { createClient } from '@supabase/supabase-js';
 import { resolveProjectSlugFromHost } from './project-subdomain';
+import { configuredSiteHostname } from './site-url';
 
 // El proxy corre en CADA pedido de página, así que la consulta se cachea en
 // memoria de la instancia. 60 s = un dominio recién activado tarda a lo sumo
@@ -42,10 +43,13 @@ export function isPlatformHost(hostname: string): boolean {
   if (hostname.endsWith('.localhost') || hostname.endsWith('.vercel.app')) return true;
   const root = process.env.NEXT_PUBLIC_ROOT_DOMAIN?.toLowerCase();
   if (root && (hostname === root || hostname.endsWith(`.${root}`))) return true;
-  try {
-    const site = process.env.NEXT_PUBLIC_SITE_URL;
-    if (site && new URL(site).hostname.toLowerCase() === hostname) return true;
-  } catch { /* NEXT_PUBLIC_SITE_URL mal formada: se ignora */ }
+  // El dominio de la plataforma, con y sin www (Vercel redirige uno al otro,
+  // pero el proxy no tiene por qué saber cuál es el principal).
+  const site = configuredSiteHostname();
+  if (site) {
+    const apex = site.replace(/^www\./, '');
+    if (hostname === apex || hostname === `www.${apex}`) return true;
+  }
   return false;
 }
 

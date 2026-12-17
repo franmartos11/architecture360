@@ -37,8 +37,8 @@ export default function CalculatorEditor({ onSaved, showSiteToggle }: { onSaved?
   const typeConfig = useProjectTypeConfig();
 
   useEffect(() => {
-    fetch('/api/settings')
-      .then(res => res.json())
+    fetch(withActiveProject('/api/settings', activeProjectId))
+      .then(res => (res.ok ? res.json() : null))
       .then(data => {
         if (data && typeof data.interestRate === 'number') {
           const next: Settings = { ...SIMULATOR_DEFAULTS };
@@ -49,7 +49,7 @@ export default function CalculatorEditor({ onSaved, showSiteToggle }: { onSaved?
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, []);
+  }, [activeProjectId]);
 
   useEffect(() => {
     if (!showSiteToggle) return;
@@ -68,12 +68,20 @@ export default function CalculatorEditor({ onSaved, showSiteToggle }: { onSaved?
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch('/api/settings', {
+      const res = await fetch(withActiveProject('/api/settings', activeProjectId), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.fromEntries(KEYS.map(k => [k, settings[k]]))),
       });
-      if (res.ok) { setSaved(settings); invalidateCalculatorSettings(); toast('Calculadora guardada.'); onSaved?.(); } else toast('Error al guardar.', 'error');
+      if (res.ok) {
+        setSaved(settings);
+        invalidateCalculatorSettings();
+        toast('Calculadora guardada.');
+        onSaved?.();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast(data.error ?? 'Error al guardar.', 'error');
+      }
     } catch {
       toast('Error de conexión.', 'error');
     } finally {
@@ -93,7 +101,10 @@ export default function CalculatorEditor({ onSaved, showSiteToggle }: { onSaved?
     });
     setTogglingSection(false);
     if (res.ok) setSectionConfig(next);
-    else toast('No se pudo cambiar la sección.', 'error');
+    else {
+      const data = await res.json().catch(() => ({}));
+      toast(data.error ?? 'No se pudo cambiar la sección.', 'error');
+    }
   };
 
   type NumberKey = 'interestRate' | 'maxInstallments' | 'minDownPayment' | 'minDownPaymentAmount';

@@ -112,6 +112,24 @@ describe('proxy: CORS de /api con dominio propio', () => {
     const res = await api('https://atacante.com');
     expect(res.status).toBe(403);
   });
+
+  it('deja pasar POST /api/settings desde el dominio de la plataforma (con y sin www)', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://www.atrium360.app');
+    vi.stubEnv('NEXT_PUBLIC_ROOT_DOMAIN', '');
+    try {
+      for (const origin of ['https://www.atrium360.app', 'https://atrium360.app']) {
+        const res = await proxy(get(`${origin}/api/settings`, {
+          method: 'POST',
+          headers: { origin, host: new URL(origin).host },
+        }));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe('proxy: el panel no se sirve en el dominio de un cliente', () => {
@@ -146,8 +164,22 @@ describe('proxy: el panel no se sirve en el dominio de un cliente', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
-  it('sin NEXT_PUBLIC_SITE_URL no hay a dónde mandarlo: 404', async () => {
+  it('sin NEXT_PUBLIC_SITE_URL, el dominio de producción de Vercel es de la plataforma (con y sin www)', async () => {
     vi.stubEnv('NEXT_PUBLIC_SITE_URL', '');
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'www.plataforma.app');
+    for (const host of ['www.plataforma.app', 'plataforma.app']) {
+      const res = await proxy(get(`https://${host}/admin/login`, { headers: { host } }));
+      expect(res.status).not.toBe(404);
+      expect(res.status).not.toBe(307);
+    }
+    const cliente = await proxy(get('https://www.torre.com/admin', { headers: { host: 'www.torre.com' } }));
+    expect(cliente.status).toBe(307);
+    expect(cliente.headers.get('location')).toBe('https://www.plataforma.app/admin');
+  });
+
+  it('sin NEXT_PUBLIC_SITE_URL ni dominio de Vercel no hay a dónde mandarlo: 404', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', '');
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', '');
     const res = await proxy(get('https://www.torre.com/admin', { headers: { host: 'www.torre.com' } }));
     expect(res.status).toBe(404);
   });

@@ -17,6 +17,7 @@ import { clientIp } from '@/lib/request-ip';
 import { isLocale, type Locale } from '@/lib/i18n/locales';
 import { conIdioma } from '@/lib/i18n/path';
 import { localizarPlanes } from '@/lib/i18n/contenido/localizar';
+import { configuredSiteUrl } from '@/lib/site-url';
 
 // GET /api/ficha/<slug>/<uuid de la unidad>?ref=&lang= — ficha PDF de una
 // unidad, armada en el momento con los datos de ahora (como el CV del
@@ -36,7 +37,7 @@ export const maxDuration = 60;
 // Origen de la app para las imágenes con ruta relativa (archivos de public/).
 // La URL configurada antes que el Host del pedido, que podría venir armado.
 function appOrigin(request: Request): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL;
+  const configured = configuredSiteUrl();
   try {
     if (configured) return new URL(configured).origin;
   } catch { /* URL mal configurada: se usa la del pedido */ }

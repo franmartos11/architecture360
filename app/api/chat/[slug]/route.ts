@@ -13,6 +13,7 @@ import { responderTurno } from '@/lib/whatsapp-bot/ia/turno';
 import { charlaWeb, LIMITES_CHAT_WEB, turnoChatWeb } from '@/lib/whatsapp-bot/web/chat';
 import { TRIAL_CHAT_TURNS_PER_DAY } from '@/lib/trial';
 import type { WaBot } from '@/types/whatsapp-bot';
+import { configuredSiteUrl } from '@/lib/site-url';
 
 // Chat del sitio público: el cerebro del bot de WhatsApp atendiendo en la web.
 // Solo en proyectos publicados con el chat encendido en la pestaña del bot.
@@ -44,7 +45,8 @@ const charlaInexistente = () => json({ error: 'La charla no existe', motivo: 'ch
 /** Base del panel para los links "Ver chat" del aviso (la configurada antes que el Host del pedido). */
 function urlPanel(request: Request): string {
   try {
-    if (process.env.NEXT_PUBLIC_SITE_URL) return new URL(process.env.NEXT_PUBLIC_SITE_URL).origin;
+    const configurada = configuredSiteUrl();
+    if (configurada) return new URL(configurada).origin;
   } catch { /* mal configurada: la del pedido */ }
   return new URL(request.url).origin;
 }

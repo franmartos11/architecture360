@@ -1,4 +1,5 @@
 import { isPlatformHost } from './project-host';
+import { configuredSiteHostname } from './site-url';
 
 // Mismo formato que el check de project_domains.hostname en schema.sql.
 const HOSTNAME_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
@@ -18,15 +19,11 @@ export function isExpiredPending(row: { status: string; created_at: string }, no
 }
 
 // El dominio de la plataforma con y sin www, y cualquier subdominio suyo
-// (isPlatformHost solo cubre el hostname exacto de NEXT_PUBLIC_SITE_URL y
+// (isPlatformHost solo cubre el dominio de la plataforma con y sin www y
 // NEXT_PUBLIC_ROOT_DOMAIN, que puede no estar seteada).
 function isUnderSiteDomain(hostname: string): boolean {
-  let site: string;
-  try {
-    site = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? '').hostname.toLowerCase();
-  } catch {
-    return false;
-  }
+  const site = configuredSiteHostname();
+  if (!site) return false;
   const apex = site.replace(/^www\./, '');
   return !!apex && (hostname === apex || hostname.endsWith(`.${apex}`));
 }
