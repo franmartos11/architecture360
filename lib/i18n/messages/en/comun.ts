@@ -6,9 +6,9 @@ export const comun: Record<keyof typeof es, string> = {
   'nav.amenities': 'Amenities',
   'nav.ubicacion': 'Location',
   'nav.fachada': 'Facade',
-  'nav.recorrido360': '360° Tour',
+  'nav.recorrido360': '360 Tour',
   'nav.plantas': 'Floor plans',
-  'nav.explorar3d': 'Explore 3D',
+  'nav.explorar3d': 'Explore 360',
   'nav.espaciosComunes_one': '{count} shared space',
   'nav.espaciosComunes_other': '{count} shared spaces',
 

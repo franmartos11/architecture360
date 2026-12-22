@@ -41,6 +41,9 @@ interface PillProps {
   variant?: PillVariant;
   /** Círculo con flecha a la derecha — los CTA principales lo llevan. */
   arrow?: boolean;
+  /** Flecha suelta junto al texto, sin círculo: el círculo en un botón
+   *  ancho parece la perilla de un «deslizá para…». */
+  arrowInline?: boolean;
   size?: 'md' | 'lg';
   /** Ocupa todo el ancho y separa texto y flecha. */
   block?: boolean;
@@ -48,14 +51,19 @@ interface PillProps {
   children: ReactNode;
 }
 
-export function Pill({ href, onClick, type = 'button', disabled, variant = 'dark', arrow = false, size = 'md', block = false, className = '', children }: PillProps) {
+export function Pill({ href, onClick, type = 'button', disabled, variant = 'dark', arrow = false, arrowInline = false, size = 'md', block = false, className = '', children }: PillProps) {
   const height = size === 'lg' ? 'h-[52px]' : 'h-12';
-  const pad = arrow ? (size === 'lg' ? 'pl-6 pr-1.5' : 'pl-[22px] pr-1.5') : 'px-[22px]';
+  const pad = arrow && !arrowInline ? (size === 'lg' ? 'pl-6 pr-1.5' : 'pl-[22px] pr-1.5') : 'px-[22px]';
   const cls = `${PILL_BASE} ${PILL_VARIANT[variant]} ${height} ${pad} ${block ? 'w-full justify-between' : ''} ${className}`;
   const content = (
     <>
       <span>{children}</span>
-      {arrow && (
+      {arrow && arrowInline && (
+        <span className="-ml-1 shrink-0 flex items-center transition-transform duration-[450ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover/pill:translate-x-1">
+          <ArrowIcon size={size === 'lg' ? 16 : 14} />
+        </span>
+      )}
+      {arrow && !arrowInline && (
         <span className={`${size === 'lg' ? 'w-10 h-10' : 'w-9 h-9'} shrink-0 rounded-full flex items-center justify-center transition-transform duration-[450ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover/pill:translate-x-1 ${ARROW_VARIANT[variant]}`}>
           <ArrowIcon size={size === 'lg' ? 16 : 14} />
         </span>

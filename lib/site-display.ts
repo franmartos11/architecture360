@@ -15,6 +15,8 @@ export interface ResolvedSiteDisplay {
   plansBuildingId: string | null;
   /** Apagado, el visor 360 cambia de vista con un fundido simple, sin vuelo. */
   tourTransitions: boolean;
+  /** Prendido, el Asistente IA también muestra sus botones en el celular. */
+  chatMobile: boolean;
 }
 
 /** ¿Se ofrece un plano conjunto? Solo en proyectos sin pisos y con unidades propias (dúplex, no casas) con más de un edificio. */
@@ -60,8 +62,9 @@ export function resolveSiteDisplay(p: SiteDisplaySource): ResolvedSiteDisplay {
   const unitsList = (saved?.unitsList ?? true) || plansBuildingId === null;
 
   const tourTransitions = saved?.tourTransitions ?? true;
+  const chatMobile = saved?.chatMobile ?? false;
 
-  return { projectTour, combinedPlan, unitsList, plansBuildingId, tourTransitions };
+  return { projectTour, combinedPlan, unitsList, plansBuildingId, tourTransitions, chatMobile };
 }
 
 /** Adónde lleva "Unidades": el listado, o el plano de unidades si el listado está apagado. */

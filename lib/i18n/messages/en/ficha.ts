@@ -58,8 +58,8 @@ export const ficha: Record<keyof typeof es, string> = {
   'ficha.plan.nota': 'Amounts calculated as of {fecha}. Installments are adjusted by the index shown.',
 
   // Aviso junto al QR
-  'ficha.qr.3dRecorridoPrecio': 'Scan to see the unit in 3D, the 360° tour and the current price',
-  'ficha.qr.3dRecorrido': 'Scan to see the unit in 3D and the 360° tour',
+  'ficha.qr.3dRecorridoPrecio': 'Scan to see the unit in 3D, the 360 tour and the current price',
+  'ficha.qr.3dRecorrido': 'Scan to see the unit in 3D and the 360 tour',
   'ficha.qr.onlinePrecio': 'Scan to see the unit online and the current price',
   'ficha.qr.online': 'Scan to see the unit online',
 

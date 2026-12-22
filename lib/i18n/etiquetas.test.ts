@@ -109,8 +109,8 @@ describe('dónde está el visitante (barra)', () => {
     expect(projectSectionFor('/proyecto/t/en', '/proyecto/t/en', info, 'en')).toEqual({ label: 'Project' });
     expect(projectSectionFor('/proyecto/t/en/unidades', '/proyecto/t/en', info, 'en')).toEqual({ label: 'Units', detail: '21 available' });
     expect(projectSectionFor('/proyecto/t/en/ubicacion', '/proyecto/t/en', info, 'en')).toEqual({ label: 'Location' });
-    expect(projectSectionFor('/proyecto/t/en/masterplan', '/proyecto/t/en', info, 'en')).toEqual({ group: 'Explore 3D', label: 'Facade' });
-    expect(exploreGroup('en')).toBe('Explore 3D');
+    expect(projectSectionFor('/proyecto/t/en/masterplan', '/proyecto/t/en', info, 'en')).toEqual({ group: 'Explore 360', label: 'Facade' });
+    expect(exploreGroup('en')).toBe('Explore 360');
   });
   it('en castellano, igual que siempre', () => {
     expect(projectSectionFor('/proyecto/t/unidades', '/proyecto/t', info)).toEqual({ label: 'Units', detail: '21 disponibles' });

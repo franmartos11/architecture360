@@ -473,8 +473,9 @@ function InmersivaHero({ name, image, imageMobile, tagline, meta, primary, secon
                   <Pill
                     href={primary.href}
                     arrow
+                    arrowInline
                     size="lg"
-                    className="max-sm:col-span-2 max-sm:w-full max-sm:justify-between max-sm:h-[56px] max-sm:text-[16px] max-sm:[&>span:last-child]:w-11 max-sm:[&>span:last-child]:h-11"
+                    className="max-sm:col-span-2 max-sm:w-full max-sm:justify-center max-sm:h-[56px] max-sm:text-[16px]"
                   >
                     {primary.label}
                   </Pill>

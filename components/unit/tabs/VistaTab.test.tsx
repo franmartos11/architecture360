@@ -44,9 +44,9 @@ describe('VistaTab', () => {
     expect(screen.getByText('Vista aproximada al Este desde Piso 3')).toBeTruthy();
   });
 
-  it('con panorámica: alterna Fotos y 360°', () => {
+  it('con panorámica: alterna Fotos y 360', () => {
     render(<VistaTab view={view({ panorama: 'https://x.supabase.co/p.jpg' })} />);
-    fireEvent.click(screen.getByRole('button', { name: '360°' }));
+    fireEvent.click(screen.getByRole('button', { name: '360' }));
     expect(screen.getByTestId('pano').textContent).toBe('https://x.supabase.co/p.jpg');
     fireEvent.click(screen.getByRole('button', { name: 'Fotos' }));
     expect(mainImage()).toBeTruthy();
@@ -57,13 +57,13 @@ describe('VistaTab', () => {
     expect(screen.getByText('Vista al Norte desde Piso 5')).toBeTruthy();
   });
 
-  it('en 360° el cartel no nombra una orientación', () => {
+  it('en 360 el cartel no nombra una orientación', () => {
     render(<VistaTab view={view({ panorama: 'https://x.supabase.co/p.jpg' })} />);
-    fireEvent.click(screen.getByRole('button', { name: '360°' }));
-    expect(screen.getByText('Vista 360° desde Piso 5')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '360' }));
+    expect(screen.getByText('Vista 360 desde Piso 5')).toBeTruthy();
   });
 
-  it('solo panorámica: va directo al 360°, sin selector', () => {
+  it('solo panorámica: va directo al 360, sin selector', () => {
     render(<VistaTab view={view({ photos: [], initialIndex: 0, panorama: 'https://x.supabase.co/p.jpg' })} />);
     expect(screen.getByTestId('pano')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Fotos' })).toBeNull();

@@ -82,6 +82,7 @@ const projectPatchSchema = z.object({
     unitsPlan: z.enum(['per-building', 'combined']).optional(),
     unitsList: z.boolean().optional(),
     tourTransitions: z.boolean().optional(),
+    chatMobile: z.boolean().optional(),
     combinedPlan: z.object({
       imageUrl: safeUrl,
       units: z.record(z.string().max(100), z.object({

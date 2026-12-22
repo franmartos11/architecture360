@@ -15,6 +15,9 @@ export interface MobileAction {
   label: string;
   onClick: () => void;
   icon?: 'arrow';
+  /** Sin la flecha que la secundaria lleva siempre — para textos largos
+   *  como «Recorrido 360», que con flecha no entran. */
+  sinFlecha?: boolean;
 }
 
 export interface MobileActions {
@@ -192,9 +195,9 @@ function ActionRow({ actions, equal = false }: { actions: MobileActions; equal?:
     // izquierda y "Ver unidad" a la derecha.
     <div className={`flex gap-2 ${equal ? 'flex-row-reverse' : ''}`}>
       {secondary && (
-        <button type="button" onClick={secondary.onClick} className="m-btn m-btn--secondary flex-[1_1_0]">
+        <button type="button" onClick={secondary.onClick} className={`m-btn m-btn--secondary flex-[1_1_0] ${secondary.sinFlecha ? 'px-3' : ''}`}>
           <span className="truncate">{secondary.label}</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 opacity-60"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          {!secondary.sinFlecha && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 opacity-60"><path d="M5 12h14M13 6l6 6-6 6" /></svg>}
         </button>
       )}
       {primary && (

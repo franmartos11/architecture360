@@ -68,7 +68,7 @@ function dormRank(u: Unit): number {
 function unitTags(u: Unit, t: T): string[] {
   const tags: string[] = [];
   if (unitHasFeat(u, 'plano')) tags.push(t('plano.lista.tag.plano'));
-  if (unitHasFeat(u, 'tour')) tags.push('360°');
+  if (unitHasFeat(u, 'tour')) tags.push('360');
   return tags.slice(0, 2);
 }
 

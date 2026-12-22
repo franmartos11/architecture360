@@ -18,6 +18,8 @@ export interface ProjectNavInfo {
   showLeads: boolean;
   /** El sitio tiene el chat con el asistente — en la ficha del celular reemplaza al botón de WhatsApp. */
   hasChat?: boolean;
+  /** Los botones del asistente también van en el celular (site_display.chatMobile). */
+  chatMobile?: boolean;
   /** PDF del brief del proyecto — si hay, el menú ofrece "Descargar brief". */
   briefUrl?: string;
   /** Unidades disponibles — solo cuando el proyecto muestra estado de venta. */

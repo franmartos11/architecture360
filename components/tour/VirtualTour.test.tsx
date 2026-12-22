@@ -160,9 +160,9 @@ describe('VirtualTour: seguimiento de la cámara', () => {
     render(<VirtualTour imageUrl="https://a.com/p.jpg" />);
     await waitFor(() => expect(pano.scenes).toHaveLength(1));
     await new Promise(r => setTimeout(r, 20));
-    expect(screen.getByText('Cargando 360°...')).toBeTruthy();
+    expect(screen.getByText('Cargando 360...')).toBeTruthy();
     act(() => pano.load(pano.scenes[0]));
-    await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
   });
 
   it('calls onNodeChange with the initial node', async () => {
@@ -215,8 +215,8 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       pano.autoLoad = false;
       act(() => controlRef.current!.goTo('b'));
       await new Promise(r => setTimeout(r, 400));
-      expect(screen.queryByText('Cargando 360°...')).toBeNull();
-      expect(await screen.findByText('Cargando 360°...', {}, { timeout: 3000 })).toBeTruthy();
+      expect(screen.queryByText('Cargando 360...')).toBeNull();
+      expect(await screen.findByText('Cargando 360...', {}, { timeout: 3000 })).toBeTruthy();
       act(() => controlRef.current!.goTo('c'));
       await waitFor(() => expect(pano.scenes[1].pins).toBe(0));
       act(() => pano.load(pano.scenes[1]));
@@ -224,14 +224,14 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       expect(pano.scenes[1].shown).toBe(0);
       act(() => pano.load(pano.scenes[2]));
       await waitFor(() => expect(pano.scenes[2].shown).toBe(1));
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
     }, 10_000);
 
     it('tapping an arrow moves the camera right away, before the destination arrives', async () => {
       reduceMotion(false);
       render(<VirtualTour tourData={tour} />);
       await waitFor(() => expect(pano.hotspots).toHaveLength(2));
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
       pano.autoLoad = false;
       const before = pano.scenes[0].viewSets;
       act(() => pano.hotspots[0].click());
@@ -245,7 +245,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       const onNodeChange = vi.fn();
       render(<TourTransitionsProvider animated={false}><VirtualTour tourData={tour} onNodeChange={onNodeChange} /></TourTransitionsProvider>);
       await waitFor(() => expect(pano.hotspots).toHaveLength(2));
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
       pano.autoLoad = false;
       const before = pano.scenes[0].viewSets;
       act(() => pano.hotspots[0].click());
@@ -271,7 +271,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       const controlRef = { current: null as { goTo: (id: string) => void } | null };
       render(<VirtualTour tourData={line} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
       await waitFor(() => expect(controlRef.current).not.toBeNull());
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
       pano.scenes[1].loaded = true;
       const before = pano.scenes[0].viewSets;
       act(() => controlRef.current!.goTo('c'));
@@ -285,7 +285,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       const controlRef = { current: null as { goTo: (id: string) => void } | null };
       render(<VirtualTour tourData={tour} hideNodeNav controlRef={controlRef} />);
       await waitFor(() => expect(controlRef.current).not.toBeNull());
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
       pano.autoLoad = false;
       const before = pano.scenes[0].viewSets;
       act(() => controlRef.current!.goTo('b'));
@@ -307,7 +307,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       const controlRef = { current: null as { goTo: (id: string) => void } | null };
       render(<VirtualTour tourData={line} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
       await waitFor(() => expect(controlRef.current).not.toBeNull());
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
       pano.autoLoad = false;
       act(() => controlRef.current!.goTo('c'));
       await new Promise(r => setTimeout(r, 100));
@@ -326,7 +326,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
       const controlRef = { current: null as { goTo: (id: string) => void } | null };
       render(<VirtualTour tourData={tour} hideNodeNav controlRef={controlRef} onNodeChange={onNodeChange} />);
       await waitFor(() => expect(controlRef.current).not.toBeNull());
-      await waitFor(() => expect(screen.queryByText('Cargando 360°...')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Cargando 360...')).toBeNull());
       pano.autoLoad = false;
       act(() => controlRef.current!.goTo('b'));
       await new Promise(r => setTimeout(r, 100));

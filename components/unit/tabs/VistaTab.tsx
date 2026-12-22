@@ -70,7 +70,7 @@ export default function VistaTab({ view }: { view: UnitView }) {
             {showToggle && (
               <div className="pointer-events-auto flex gap-1.5">
                 <button type="button" aria-pressed={enFotos} onClick={() => setMode('fotos')} className={pill(enFotos)}>{t('unidad.media.fotos')}</button>
-                <button type="button" aria-pressed={en360} onClick={() => setMode('360')} className={pill(en360)}>360°</button>
+                <button type="button" aria-pressed={en360} onClick={() => setMode('360')} className={pill(en360)}>360</button>
               </div>
             )}
           </div>

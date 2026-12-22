@@ -54,11 +54,14 @@ export default function ChatWidget({
   projectSlug,
   nombreBot,
   formulario = false,
+  enCelular = false,
 }: {
   projectSlug: string;
   nombreBot: string | null;
   /** El sitio tiene formulario de contacto (sección #contacto de la portada). */
   formulario?: boolean;
+  /** La burbuja también va en el celular (site_display.chatMobile). */
+  enCelular?: boolean;
 }) {
   const track = useTrack();
   const t = useT();
@@ -256,7 +259,8 @@ export default function ChatWidget({
         // Acento "fuerte" + texto claro: con el acento común un beige
         // quedaba al límite del contraste. Sin el punto verde de "en
         // línea", que se confundía con el de "disponible" del plano.
-        className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[110] flex h-11 w-11 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-3 items-center justify-center rounded-full bg-[var(--theme-accent-strong,var(--theme-accent))] text-[var(--theme-text-on-accent-strong,var(--theme-text-on-accent))] shadow-[0_6px_18px_rgba(0,0,0,0.2)] transition-[opacity,transform] duration-200 hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${campoEnUso ? 'opacity-0 translate-y-3 pointer-events-none' : ''}`}
+        // En el celular solo si el proyecto lo prende: tapaba las acciones de abajo.
+        className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[110] ${enCelular ? 'flex' : 'hidden sm:flex'} h-11 w-11 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-3 items-center justify-center rounded-full bg-[var(--theme-accent-strong,var(--theme-accent))] text-[var(--theme-text-on-accent-strong,var(--theme-text-on-accent))] shadow-[0_6px_18px_rgba(0,0,0,0.2)] transition-[opacity,transform] duration-200 hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${campoEnUso ? 'opacity-0 translate-y-3 pointer-events-none' : ''}`}
       >
         <BotMessageSquare className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
         <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">{t('resto.chat.asistenteIA')}</span>

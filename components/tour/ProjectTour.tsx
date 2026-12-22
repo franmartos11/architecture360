@@ -19,6 +19,7 @@ import TourTopBar from './TourTopBar';
 import TourChatButton from './TourChatButton';
 import TourLoading from './TourLoading';
 import { MENU_ATTR, TOUR_GLASS, type TourNav, type TourNavChapter } from './tour-nav';
+import { useChatVisible } from '@/lib/chat/chat-en-celular';
 
 // Mientras llega el código del visor, la misma pantalla de carga que él.
 const VirtualTour = dynamic(() => import('./VirtualTour'), { ssr: false, loading: () => <TourLoading /> });
@@ -292,7 +293,7 @@ export default function ProjectTour({
   // Con el encabezado del sitio a la vista, su "Contactar" es la consulta.
   const headerContact = !!nav?.showLeads && !fullscreen;
   const introChapter = intro != null ? chapters[intro] : undefined;
-  const hasChat = !!nav?.hasChat && !embed;
+  const hasChat = useChatVisible() && !embed;
   const right = layout?.right ?? 12;
   const pick = (stop: TourStop) => { setMenuOpen(false); go(stop); };
 

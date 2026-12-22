@@ -724,6 +724,8 @@ export interface SiteDisplay {
   combinedPlan?: CombinedPlan | null;
   /** Transiciones animadas entre vistas del 360 (vuelo a la vecina). Sin guardar = prendidas. */
   tourTransitions?: boolean;
+  /** Botones del Asistente IA en el celular. Sin guardar = apagados. */
+  chatMobile?: boolean;
 }
 
 /** project.project_tour_settings */

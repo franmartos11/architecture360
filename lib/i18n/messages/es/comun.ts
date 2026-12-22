@@ -8,7 +8,7 @@ export const comun = {
   'nav.fachada': 'Fachada',
   'nav.recorrido360': 'Recorrido 360',
   'nav.plantas': 'Plantas',
-  'nav.explorar3d': 'Explorar 3D',
+  'nav.explorar3d': 'Explorar 360',
   'nav.espaciosComunes_one': '{count} espacio común',
   'nav.espaciosComunes_other': '{count} espacios comunes',
 

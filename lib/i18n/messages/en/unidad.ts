@@ -17,7 +17,7 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.monoambiente': 'Studio',
   'unidad.dormCorto': '{n} bd',
   'unidad.porMes': '{precio}/mo',
-  'unidad.verEn360': 'View in 360°',
+  'unidad.verEn360': 'View in 360',
   'unidad.consultarPrecio': 'Request price',
   'unidad.compartir': 'Share',
   'unidad.comodidades': 'Features',
@@ -25,7 +25,7 @@ export const unidad: Record<keyof typeof es, string> = {
 
   // Pestañas y vistas
   'unidad.tab.planta3d': '3D plan',
-  'unidad.tab.tour360': '360°',
+  'unidad.tab.tour360': '360',
   'unidad.tab.planos': 'Floor plans',
   'unidad.tab.galeria': 'Gallery',
   'unidad.tab.vista': 'View',
@@ -81,7 +81,7 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.solicitarInfo.whatsapp': 'Request information via WhatsApp',
   'unidad.comparador': 'Compare',
   'unidad.cambiarPlanta': 'Change floor',
-  'unidad.sinMaterial': 'No visual content yet — floor plans, 360° tour, 3D plan or gallery.',
+  'unidad.sinMaterial': 'No visual content yet — floor plans, 360 tour, 3D plan or gallery.',
   'unidad.verEnPlantaN': 'View {nombre} on the floor {n} plan',
   'unidad.ubicacionEnPlanta': 'Location on floor',
 
@@ -163,7 +163,7 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.comparar.fotoAnterior': 'Previous photo',
   'unidad.comparar.fotoSiguiente': 'Next photo',
   'unidad.comparar.verFotoDe': 'View photo {n} of {total}',
-  'unidad.comparar.sinTour': 'This unit has no 360° tour yet.',
+  'unidad.comparar.sinTour': 'This unit has no 360 tour yet.',
   'unidad.comparar.sinPlanta3d': 'This unit has no 3D plan yet.',
   'unidad.comparar.sinPlanoTecnico': 'This unit has no technical plan yet.',
   'unidad.picker.titulo': 'Choose a unit to compare',
@@ -173,7 +173,7 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.picker.banos_other': '{count} ba',
   'unidad.picker.limpiar': 'Clear',
   'unidad.picker.ordenadas': 'Sorted by similarity to {nombre}',
-  'unidad.picker.sinOtras': 'No other units with a 360° tour yet.',
+  'unidad.picker.sinOtras': 'No other units with a 360 tour yet.',
   'unidad.picker.sinCoincidencias': 'No units match your search.',
 
   // Planos
@@ -194,7 +194,7 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.planta3d.sinPlanta': 'No 3D plan for this unit yet.',
   'unidad.planta3d.altNivel': '3D plan — {planta}',
 
-  // 360°
+  // 360
   'unidad.tour.salirPantallaCompleta': 'Exit full screen',
   'unidad.tour.pantallaCompleta': 'Full screen',
 
@@ -204,8 +204,8 @@ export const unidad: Record<keyof typeof es, string> = {
   // Vista desde el piso
   'unidad.vista.hacia': '{direccion} view from {piso}',
   'unidad.vista.haciaAprox': 'Approximate {direccion} view from {piso}',
-  'unidad.vista.360': '360° view from {piso}',
-  'unidad.vista.360Aprox': 'Approximate 360° view from {piso}',
+  'unidad.vista.360': '360 view from {piso}',
+  'unidad.vista.360Aprox': 'Approximate 360 view from {piso}',
   'unidad.vista.desde': 'View from {piso}',
   'unidad.vista.desdeAprox': 'Approximate view from {piso}',
   'unidad.vista.alt': 'View to the {direccion} from {piso}',
@@ -234,7 +234,7 @@ export const unidad: Record<keyof typeof es, string> = {
   'unidad.amenities.siguiente': 'Next',
   'unidad.amenities.sinRenders': 'No renders yet',
   'unidad.amenities.verFotoDe': 'View photo {n} of {nombre}',
-  'unidad.amenities.recorrido': '360° tour',
+  'unidad.amenities.recorrido': '360 tour',
   'unidad.amenities.pantallaCompleta': 'View full screen',
   'unidad.amenities.seleccionar': 'Select an amenity to see its details',
 };

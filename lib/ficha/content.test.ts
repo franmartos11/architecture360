@@ -161,9 +161,9 @@ describe('QR, contacto, acento, imágenes, borrador', () => {
 
   it('texto del QR: no promete lo que la unidad no tiene', () => {
     const tour = { tourImageUrl: 'https://abc.supabase.co/p.jpg' };
-    expect(buildFichaContent(input({ unit: unit(tour) })).qrLead).toBe('Escaneá para ver la unidad en 3D, el recorrido 360° y el precio actualizado');
-    expect(buildFichaContent(input({ unit: unit({ ...tour, price: undefined }) })).qrLead).toBe('Escaneá para ver la unidad en 3D, el recorrido 360° y el precio actualizado');
-    expect(buildFichaContent(input({ unit: unit(tour), project: project({ saleMode: 'showcase' }) })).qrLead).toBe('Escaneá para ver la unidad en 3D y el recorrido 360°');
+    expect(buildFichaContent(input({ unit: unit(tour) })).qrLead).toBe('Escaneá para ver la unidad en 3D, el recorrido 360 y el precio actualizado');
+    expect(buildFichaContent(input({ unit: unit({ ...tour, price: undefined }) })).qrLead).toBe('Escaneá para ver la unidad en 3D, el recorrido 360 y el precio actualizado');
+    expect(buildFichaContent(input({ unit: unit(tour), project: project({ saleMode: 'showcase' }) })).qrLead).toBe('Escaneá para ver la unidad en 3D y el recorrido 360');
     expect(buildFichaContent(input()).qrLead).toBe('Escaneá para ver la unidad online y el precio actualizado');
     expect(buildFichaContent(input({ project: project({ saleMode: 'showcase' }) })).qrLead).toBe('Escaneá para ver la unidad online');
   });
@@ -453,7 +453,7 @@ describe('idioma', () => {
         "progress": "45% de avance · Estructura · Entrega estimada diciembre 2027",
         "projectName": "Torre Sol",
         "projectSummary": "Viví frente al parque",
-        "qrLead": "Escaneá para ver la unidad en 3D, el recorrido 360° y el precio actualizado",
+        "qrLead": "Escaneá para ver la unidad en 3D, el recorrido 360 y el precio actualizado",
         "qrUrl": "https://torre-sol.atrium.app/edificio/b1/unidad/N01-07",
         "rooms": [
           {
@@ -584,7 +584,7 @@ describe('idioma', () => {
     });
     expect(c.generatedOn).toBe('11/24/2026');
     expect(c.price?.label).toBe('Price as of 11/24/2026');
-    expect(c.qrLead).toBe('Scan to see the unit in 3D, the 360° tour and the current price');
+    expect(c.qrLead).toBe('Scan to see the unit in 3D, the 360 tour and the current price');
     expect(c.status?.label).toBe('Available');
     expect(c.progress).toMatch(/^45% complete/);
     expect(c.specs).toEqual([
@@ -628,7 +628,7 @@ describe('idioma', () => {
     const en = (over: Partial<FichaInput>) => buildFichaContent(input({ locale: 'en', ...over }));
     expect(en({}).qrLead).toBe('Scan to see the unit online and the current price');
     expect(en({ project: project({ saleMode: 'showcase' }) }).qrLead).toBe('Scan to see the unit online');
-    expect(en({ unit: unit({ tourImageUrl: 'x' }), project: project({ saleMode: 'showcase' }) }).qrLead).toBe('Scan to see the unit in 3D and the 360° tour');
+    expect(en({ unit: unit({ tourImageUrl: 'x' }), project: project({ saleMode: 'showcase' }) }).qrLead).toBe('Scan to see the unit in 3D and the 360 tour');
     expect(en({ unit: unit({ price: undefined }) }).askPrice).toBe(true);
 
     const lines = unitSpecLines(ricaUnit, { unitIsLand: false, hasUnitStep: false, hasFloorStep: true, buildingName: 'Torre A', locale: 'en' });

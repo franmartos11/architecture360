@@ -393,7 +393,7 @@ function AmenityCard({ amenity, place, onClick }: { amenity: Amenity; place: str
           {amenity.tourNodeId && (
             <div className="h-[24px] px-[9px] flex items-center gap-[5px] bg-white/[.94] rounded-full text-[10px] font-semibold text-trevo-dark">
               <EyeIcon className="w-[11px] h-[11px]" strokeWidth={2} />
-              360°
+              360
             </div>
           )}
         </div>
@@ -428,7 +428,7 @@ function AmenityRow({ amenity, place, hasLocations, onClick }: { amenity: Amenit
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-[9px] flex-wrap">
           <div className="font-medium text-[14px] text-white">{amenity.name}</div>
-          {amenity.tourNodeId && <div className="h-[20px] px-[8px] flex items-center bg-white/[.14] rounded-full text-[9.5px] font-semibold text-white">360°</div>}
+          {amenity.tourNodeId && <div className="h-[20px] px-[8px] flex items-center bg-white/[.14] rounded-full text-[9.5px] font-semibold text-white">360</div>}
         </div>
         <div className="font-light text-[11.5px] leading-[1.5] text-white/55 mt-[3px] overflow-hidden text-ellipsis whitespace-nowrap">{amenity.description}</div>
       </div>

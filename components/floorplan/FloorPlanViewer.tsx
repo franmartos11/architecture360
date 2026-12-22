@@ -577,7 +577,7 @@ export default function FloorPlanViewer({
   // Entra a la unidad directo en el tab de Amenities/Ubicación — misma
   // experiencia inmersiva que ya tiene el visor de la unidad, en vez de
   // un popup aparte acá.
-  const handleEnterUnitTab = useCallback((tab: 'amenities' | 'ubicacion') => {
+  const handleEnterUnitTab = useCallback((tab: 'amenities' | 'ubicacion' | 'tour360') => {
     if (!selectedUnit) return;
     router.push(`${basePath}/edificio/${selectedUnit.buildingId}/unidad/${unitPathSegment(selectedUnit, allUnits)}?tab=${tab}`);
   }, [selectedUnit, allUnits, basePath, router]);
@@ -690,12 +690,17 @@ export default function FloorPlanViewer({
           }
         : null;
   const isSold = selectedUnit?.status === 'sold';
+  // Si la unidad tiene 360, la secundaria abre la unidad directo en el
+  // recorrido; si no, entra a la unidad.
+  const selHasTour = !!(selectedUnit?.tourImageUrl || selectedUnit?.tourData);
   // Con formulario de contacto: "Consultar" es la acción principal y "Ver
   // ficha" (entrar a la página de la unidad) la secundaria. Sin él, entrar
   // es la única.
   const mobileActions: MobileActions = selectedUnit
     ? {
-        secondary: showLeads ? { label: t('plano.verUnidad'), onClick: handleEnterUnit } : undefined,
+        secondary: !showLeads ? undefined
+          : selHasTour ? { label: t('plano.recorrido360'), sinFlecha: true, onClick: () => handleEnterUnitTab('tour360') }
+          : { label: t('plano.verUnidad'), onClick: handleEnterUnit },
         primary: !showLeads
           ? { label: isSold ? t('plano.verLaUnidad') : t('plano.ingresarUnidad'), icon: 'arrow', onClick: handleEnterUnit }
           : isSold && nextAvailableUnit

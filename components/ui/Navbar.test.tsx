@@ -58,13 +58,13 @@ describe('Navbar', () => {
 
 describe('con el listado de unidades apagado', () => {
   const plans = { buildingId: 'b1', label: 'Plano de unidades' };
-  it('sin "Unidades" en la barra; Explorar 3D lleva al plano', () => {
+  it('sin "Unidades" en la barra; Explorar 360 lleva al plano', () => {
     const i = info({ hasUnits: true, unitsList: false, explore: { hasFacade: false, plans } });
     nav.pathname = '/edificio/b1';
     render(<Navbar info={i} />);
     expect(screen.queryByRole('link', { name: /Unidades/ })).toBeNull();
     expect(exploreCardsFor(i, '').map(c => c.href)).toEqual(['/edificio/b1']);
-    expect(screen.getByRole('link', { name: /Explorar 3D/ }).getAttribute('href')).toBe('/edificio/b1');
+    expect(screen.getByRole('link', { name: /Explorar 360/ }).getAttribute('href')).toBe('/edificio/b1');
   });
 });
 

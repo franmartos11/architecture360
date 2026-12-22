@@ -16,7 +16,7 @@ export const unidad = {
   'unidad.monoambiente': 'Monoambiente',
   'unidad.dormCorto': '{n} dorm.',
   'unidad.porMes': '{precio}/mes',
-  'unidad.verEn360': 'Ver en 360°',
+  'unidad.verEn360': 'Ver en 360',
   'unidad.consultarPrecio': 'Consultar precio',
   'unidad.compartir': 'Compartir',
   'unidad.comodidades': 'Comodidades',
@@ -24,7 +24,7 @@ export const unidad = {
 
   // Pestañas y vistas
   'unidad.tab.planta3d': 'Planta 3D',
-  'unidad.tab.tour360': '360°',
+  'unidad.tab.tour360': '360',
   'unidad.tab.planos': 'Planos',
   'unidad.tab.galeria': 'Galería',
   'unidad.tab.vista': 'Vista',
@@ -80,7 +80,7 @@ export const unidad = {
   'unidad.solicitarInfo.whatsapp': 'Solicitar información por WhatsApp',
   'unidad.comparador': 'Comparador',
   'unidad.cambiarPlanta': 'Cambiar planta',
-  'unidad.sinMaterial': 'Todavía no hay material visual cargado — planos, recorrido 360°, planta 3D o galería.',
+  'unidad.sinMaterial': 'Todavía no hay material visual cargado — planos, recorrido 360, planta 3D o galería.',
   'unidad.verEnPlantaN': 'Ver {nombre} en el plano de la planta {n}',
   'unidad.ubicacionEnPlanta': 'Ubicación en planta',
 
@@ -162,7 +162,7 @@ export const unidad = {
   'unidad.comparar.fotoAnterior': 'Foto anterior',
   'unidad.comparar.fotoSiguiente': 'Foto siguiente',
   'unidad.comparar.verFotoDe': 'Ver foto {n} de {total}',
-  'unidad.comparar.sinTour': 'Esta unidad todavía no tiene recorrido 360° cargado.',
+  'unidad.comparar.sinTour': 'Esta unidad todavía no tiene recorrido 360 cargado.',
   'unidad.comparar.sinPlanta3d': 'Esta unidad no tiene planta 3D cargada.',
   'unidad.comparar.sinPlanoTecnico': 'Esta unidad no tiene plano técnico cargado.',
   'unidad.picker.titulo': 'Elegir unidad para comparar',
@@ -172,7 +172,7 @@ export const unidad = {
   'unidad.picker.banos_other': '{count} baños',
   'unidad.picker.limpiar': 'Limpiar',
   'unidad.picker.ordenadas': 'Ordenadas por similitud con {nombre}',
-  'unidad.picker.sinOtras': 'No hay otras unidades con recorrido 360° cargado todavía.',
+  'unidad.picker.sinOtras': 'No hay otras unidades con recorrido 360 cargado todavía.',
   'unidad.picker.sinCoincidencias': 'Ninguna unidad coincide con la búsqueda.',
 
   // Planos
@@ -193,7 +193,7 @@ export const unidad = {
   'unidad.planta3d.sinPlanta': 'Todavía no hay planta 3D cargada para esta unidad.',
   'unidad.planta3d.altNivel': 'Planta 3D — {planta}',
 
-  // 360°
+  // 360
   'unidad.tour.salirPantallaCompleta': 'Salir de pantalla completa',
   'unidad.tour.pantallaCompleta': 'Pantalla completa',
 
@@ -203,8 +203,8 @@ export const unidad = {
   // Vista desde el piso
   'unidad.vista.hacia': 'Vista al {direccion} desde {piso}',
   'unidad.vista.haciaAprox': 'Vista aproximada al {direccion} desde {piso}',
-  'unidad.vista.360': 'Vista 360° desde {piso}',
-  'unidad.vista.360Aprox': 'Vista aproximada 360° desde {piso}',
+  'unidad.vista.360': 'Vista 360 desde {piso}',
+  'unidad.vista.360Aprox': 'Vista aproximada 360 desde {piso}',
   'unidad.vista.desde': 'Vista desde {piso}',
   'unidad.vista.desdeAprox': 'Vista aproximada desde {piso}',
   'unidad.vista.alt': 'Vista hacia el {direccion} desde {piso}',
@@ -233,7 +233,7 @@ export const unidad = {
   'unidad.amenities.siguiente': 'Siguiente',
   'unidad.amenities.sinRenders': 'Sin renders todavía',
   'unidad.amenities.verFotoDe': 'Ver foto {n} de {nombre}',
-  'unidad.amenities.recorrido': 'Recorrido 360°',
+  'unidad.amenities.recorrido': 'Recorrido 360',
   'unidad.amenities.pantallaCompleta': 'Ver en pantalla completa',
   'unidad.amenities.seleccionar': 'Seleccioná un amenity para ver los detalles',
 } as const;

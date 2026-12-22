@@ -126,6 +126,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
           projectLocation={project.location?.split(',')[0]?.trim() || undefined}
           showLeads={typeConfig.showLeads}
           hasChat={!!project.chat && !isDraftPreview}
+          chatMobile={display.chatMobile}
           briefUrl={project.briefPdfUrl}
           unitsAvailable={typeConfig.showStatus ? project.units.filter(u => u.status === 'available').length : undefined}
           amenitiesCount={project.amenities.length}
@@ -155,7 +156,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
           {children}
         </ProjectChrome>
         {isDraftPreview && <DraftPreviewBar projectId={project.id} canPublish={canPublish} />}
-        {project.chat && !isDraftPreview && <ChatWidgetLoader projectSlug={project.slug} nombreBot={project.chat.nombreBot} formulario={typeConfig.showLeads} />}
+        {project.chat && !isDraftPreview && <ChatWidgetLoader projectSlug={project.slug} nombreBot={project.chat.nombreBot} formulario={typeConfig.showLeads} enCelular={display.chatMobile} />}
       </div>
       </SiteTracker>
       </TourTransitionsProvider>

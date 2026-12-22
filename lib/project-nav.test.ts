@@ -32,9 +32,9 @@ describe('projectSectionFor con el listado apagado', () => {
     explore: { hasFacade: false, plans: { buildingId: 'b1', label: 'Plano de unidades' } },
   } as unknown as ProjectNavInfo;
 
-  it('el plano de unidades sigue siendo Explorar 3D (Unidades no está en la barra)', () => {
+  it('el plano de unidades sigue siendo Explorar 360 (Unidades no está en la barra)', () => {
     const s = projectSectionFor('/p/edificio/b1', '/p', info);
-    expect(s?.group).toBe('Explorar 3D');
+    expect(s?.group).toBe('Explorar 360');
     expect(s?.label).toBe('Plano de unidades');
   });
 });

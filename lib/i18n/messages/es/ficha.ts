@@ -58,8 +58,8 @@ export const ficha = {
   'ficha.plan.nota': 'Montos calculados al {fecha}. Las cuotas se ajustan según el índice indicado.',
 
   // Aviso junto al QR: solo promete lo que el sitio tiene
-  'ficha.qr.3dRecorridoPrecio': 'Escaneá para ver la unidad en 3D, el recorrido 360° y el precio actualizado',
-  'ficha.qr.3dRecorrido': 'Escaneá para ver la unidad en 3D y el recorrido 360°',
+  'ficha.qr.3dRecorridoPrecio': 'Escaneá para ver la unidad en 3D, el recorrido 360 y el precio actualizado',
+  'ficha.qr.3dRecorrido': 'Escaneá para ver la unidad en 3D y el recorrido 360',
   'ficha.qr.onlinePrecio': 'Escaneá para ver la unidad online y el precio actualizado',
   'ficha.qr.online': 'Escaneá para ver la unidad online',
 

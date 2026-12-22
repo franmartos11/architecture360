@@ -18,6 +18,7 @@ import { useLocale, useT } from '@/lib/i18n/client';
 import type { ClaveMensaje } from '@/lib/i18n/t';
 import { etiquetaCatalogo } from '@/lib/i18n/catalogo';
 import { orientacionTexto } from './orientacion';
+import { useChatVisible } from '@/lib/chat/chat-en-celular';
 
 // Ficha de la unidad en pantallas angostas: una sola página que scrollea
 // — barra con volver/compartir, la imagen con su selector (Plano · 3D ·
@@ -95,7 +96,7 @@ export default function UnitMobileView(props: UnitMobileViewProps) {
   // Sin bot de WhatsApp conectado al proyecto no se ofrece WhatsApp.
   const whatsappNumber = useProjectContacto().whatsapp;
   // Con el chat del sitio, ese lugar de la barra es del asistente.
-  const hasChat = !!useProjectNav()?.hasChat;
+  const hasChat = useChatVisible();
   const pisoTexto = (n: number) => (n === 0 ? t('unidad.plantaBaja') : t('unidad.pisoN', { n }));
 
   const price = showPrice && unit.price ? unit.price : undefined;

@@ -7,7 +7,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import type { SiteDisplay } from '@/types';
 
 // "Cómo se muestra el sitio": los interruptores por proyecto (recorrido,
-// plano de unidades, listado, transiciones del 360). Cada cambio manda solo su clave y se guarda en
+// plano de unidades, listado, transiciones del 360, asistente en el celular). Cada cambio manda solo su clave y se guarda en
 // el momento; el servidor la mezcla con lo que ya estaba guardado.
 
 interface Values {
@@ -15,11 +15,12 @@ interface Values {
   unitsPlan: 'per-building' | 'combined';
   unitsList: boolean;
   tourTransitions: boolean;
+  chatMobile: boolean;
 }
 
 interface Payload {
   siteDisplay: SiteDisplay | null;
-  resolved: { projectTour: boolean; unitsList: boolean; tourTransitions?: boolean };
+  resolved: { projectTour: boolean; unitsList: boolean; tourTransitions?: boolean; chatMobile?: boolean };
   status: { offered: boolean; missingImage: boolean; unplaced: { dbId: string; code: string; buildingName: string }[] };
   buildingLabel: string;
   hasPlan: boolean;
@@ -64,6 +65,7 @@ export default function SiteDisplaySection({ activeProjectId }: { activeProjectI
           unitsPlan: d.siteDisplay?.unitsPlan === 'combined' ? 'combined' : 'per-building',
           unitsList: d.resolved.unitsList,
           tourTransitions: d.resolved.tourTransitions ?? true,
+          chatMobile: d.resolved.chatMobile ?? false,
         };
         valuesRef.current = v;
         savedRef.current = v;
@@ -185,6 +187,14 @@ export default function SiteDisplaySection({ activeProjectId }: { activeProjectI
               <span className="text-[13px] text-gray-600">Al pasar a una vista vecina, la cámara gira y avanza hacia ella. Apagado, cada cambio espera la imagen y hace un fundido simple.</span>
             </div>
             <Switch checked={values.tourTransitions} label="Transiciones animadas en el 360°" onChange={() => save('tourTransitions', !values.tourTransitions)} />
+          </div>
+
+          <div className="flex items-start gap-3">
+            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-sm font-semibold text-gray-900">Asistente IA en el celular</span>
+              <span className="text-[13px] text-gray-600">El botón del asistente en el celular. Apagado, solo aparece en computadora y tablet.</span>
+            </div>
+            <Switch checked={values.chatMobile} label="Asistente IA en el celular" onChange={() => save('chatMobile', !values.chatMobile)} />
           </div>
         </>
       )}
