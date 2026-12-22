@@ -1,7 +1,7 @@
 import { preparePanorama, makePanoramaPreview } from './panorama';
 import { uploadViaSignedUrl } from './signed-upload';
 
-// Subida de panorámicas 360° con su versión liviana. La liviana se sube al
+// Subida de panorámicas 360 con su versión liviana. La liviana se sube al
 // lado de la completa y queda anotada acá (en memoria, por URL completa) para
 // que el código que arma el nodo del recorrido la tome con previewFor(url),
 // sin que cada uploader tenga que pasarla por sus props.

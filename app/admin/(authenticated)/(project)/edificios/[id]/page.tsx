@@ -188,7 +188,7 @@ export default function AdminBuildingDetailPage({ params }: { params: Promise<{ 
         description={<span className="font-mono text-[13px] text-gray-500">/{building.slug}</span>}
         actions={hasFloorStep ? (
           <Link href={`/admin/edificios/${id}/recorrido`} className={btnPrimary}>
-            Recorrido 360° de la torre →
+            Recorrido 360 de la torre →
           </Link>
         ) : undefined}
       />

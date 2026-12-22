@@ -22,10 +22,10 @@ export default function UnitAmbientesPage({ params }: { params: Promise<{ id: st
   const nodeCount = liveTourData?.nodes?.length ?? 0;
 
   const tabs: { id: VisualTab; label: string; count?: number }[] = [
-    { id: 'ambientes', label: 'Ambientes y 360°', count: unit.rooms?.length ?? 0 },
+    { id: 'ambientes', label: 'Ambientes y 360', count: unit.rooms?.length ?? 0 },
     { id: 'portada', label: 'Portada y galería', count: photoCount },
     { id: 'planos', label: 'Planos 2D/3D', count: planCount },
-    { id: 'tour', label: 'Recorrido 360° (avanzado)', count: nodeCount },
+    { id: 'tour', label: 'Recorrido 360 (avanzado)', count: nodeCount },
   ];
 
   const handleTourDataFromRooms = (td: TourData | null) => {
@@ -95,7 +95,7 @@ export default function UnitAmbientesPage({ params }: { params: Promise<{ id: st
           unitExtrasOnly
           uploadsHint={
             <p className="m-0 text-xs text-gray-500 leading-relaxed">
-              Conectá con flechas las vistas 360° y elegí la escena de inicio.{' '}
+              Conectá con flechas las vistas 360 y elegí la escena de inicio.{' '}
               <button type="button" onClick={() => setTab('ambientes')} className="font-semibold text-gray-900 underline underline-offset-2">
                 Las panorámicas se suben en Ambientes, cada una en su ambiente.
               </button>

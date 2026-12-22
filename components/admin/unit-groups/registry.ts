@@ -44,10 +44,10 @@ export const UNIT_GROUP_NAV: UnitGroupNavItem[] = [
     status: (u) => (u.price != null ? 'complete' : 'empty'),
   },
   {
-    key: 'ambientes', label: 'Ambientes, fotos y 360°', slug: 'ambientes',
+    key: 'ambientes', label: 'Ambientes, fotos y 360', slug: 'ambientes',
     applies: (tc) => !tc.unitIsLand,
     // Lo que necesita el minimapa del visor: plano de cada planta con
-    // ambientes, y cada ambiente con forma y al menos una vista 360°.
+    // ambientes, y cada ambiente con forma y al menos una vista 360.
     status: (u) => {
       const hasRooms = (u.rooms ?? []).length > 0 || (u.levels ?? []).some(l => (l.rooms ?? []).length > 0);
       if (!hasRooms) return 'empty';
@@ -74,7 +74,7 @@ export const UNIT_GROUP_NAV: UnitGroupNavItem[] = [
     },
   },
   {
-    key: 'tour', label: 'Editor 360° (avanzado)', slug: 'tour', secondary: true,
+    key: 'tour', label: 'Editor 360 (avanzado)', slug: 'tour', secondary: true,
     applies: (tc) => !tc.unitIsLand,
     status: (u) => {
       const { nodeCount, orphanCount, hasStart } = getTourStats(u.tour_data);

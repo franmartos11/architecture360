@@ -23,8 +23,8 @@ export const WEB_TEMPLATES: WebTemplatePreset[] = [
   {
     key: 'inmersiva',
     label: 'Inmersiva',
-    tagline: '360° y experiencia visual',
-    description: 'Portada con zoom al scrollear, galería en chevrones y foco en recorrido 360° y masterplan.',
+    tagline: '360 y experiencia visual',
+    description: 'Portada con zoom al scrollear, galería en chevrones y foco en recorrido 360 y masterplan.',
     defaultSections: [
       { key: 'about', enabled: true },
       { key: 'gallery', enabled: true },

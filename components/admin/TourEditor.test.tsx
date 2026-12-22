@@ -34,7 +34,7 @@ describe('TourEditor en pantallas de unidad', () => {
 
   it('con unitExtrasOnly y sin escenas muestra solo el aviso', () => {
     render(<TourEditor initialTourData={null} onPersist={async () => true} unitExtrasOnly uploadsHint={<p>Las panorámicas se suben en Ambientes</p>} />);
-    expect(screen.getByText('Todavía no hay vistas 360°.')).toBeTruthy();
+    expect(screen.getByText('Todavía no hay vistas 360.')).toBeTruthy();
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 

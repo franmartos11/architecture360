@@ -486,7 +486,7 @@ function AmbientesStep({ unit, reload, onBack, onNext }: { unit: GUnit; reload: 
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))' }}>
         <MultiImageUploader values={r.images ?? []} onChange={urls => update(r.id, { images: urls })} folder="units" label="Fotos" />
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-gray-700">Panorámica 360° <span className="font-normal text-gray-500">— opcional</span></span>
+          <span className="text-xs font-medium text-gray-700">Panorámica 360 <span className="font-normal text-gray-500">— opcional</span></span>
           <ImageUploader value={panos[r.id] ?? ''} onChange={url => setPanos(prev => ({ ...prev, [r.id]: url }))} folder="tours" />
         </div>
       </div>
@@ -498,7 +498,7 @@ function AmbientesStep({ unit, reload, onBack, onNext }: { unit: GUnit; reload: 
       <div className="max-w-[1160px] mx-auto flex flex-col gap-6">
         <div className="flex items-end justify-between gap-6 flex-wrap">
           <StepIntro eyebrow="Paso 2 de 3" title="Recorré la casa por ambientes">
-            Armamos la lista con lo que cargaste: {counts} Soltá las fotos de cada ambiente; si tenés panorámicas, se arma el recorrido 360°.
+            Armamos la lista con lo que cargaste: {counts} Soltá las fotos de cada ambiente; si tenés panorámicas, se arma el recorrido 360.
           </StepIntro>
           <input ref={bulkInput} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1}
             onChange={e => { uploadAll(e.target.files); e.target.value = ''; }} />
@@ -562,7 +562,7 @@ function AmbientesStep({ unit, reload, onBack, onNext }: { unit: GUnit; reload: 
                     <img src={r.images[0]} alt="" className="absolute inset-0 w-full h-full object-cover" />
                   )}
                   {empty && <span className="text-xs text-gray-600">+ Fotos</span>}
-                  {panos[r.id] && <span className="absolute left-2 top-2 text-[10px] font-bold px-[7px] py-[3px] rounded-[5px] bg-gray-900 text-white">360°</span>}
+                  {panos[r.id] && <span className="absolute left-2 top-2 text-[10px] font-bold px-[7px] py-[3px] rounded-[5px] bg-gray-900 text-white">360</span>}
                   {!empty && <span className="absolute right-2 bottom-2 text-[11px] font-semibold px-[7px] py-[3px] rounded-[5px] bg-white/90 text-gray-900">{photos} foto{photos === 1 ? '' : 's'}</span>}
                 </span>
                 <span className="px-3.5 py-3 flex justify-between items-baseline gap-2">
@@ -602,7 +602,7 @@ function AmbientesStep({ unit, reload, onBack, onNext }: { unit: GUnit; reload: 
                       {KIND_OPTIONS.find(k => k.value === (r.kind ?? 'other'))?.label ?? 'Ambiente'} · {photos ? `${photos} foto${photos === 1 ? '' : 's'}` : 'Sin fotos'}
                     </span>
                   </span>
-                  {panos[r.id] && <span className="text-[10px] font-bold px-[7px] py-[3px] rounded-[5px] bg-gray-900 text-white">360°</span>}
+                  {panos[r.id] && <span className="text-[10px] font-bold px-[7px] py-[3px] rounded-[5px] bg-gray-900 text-white">360</span>}
                   <span aria-hidden className="text-gray-500">{open ? '−' : '+'}</span>
                 </button>
                 <Collapse open={open}><div id={`room-${r.id}`} className="px-4 pb-4">{editor(r)}</div></Collapse>

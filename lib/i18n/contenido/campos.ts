@@ -80,7 +80,7 @@ export function recorrerTraducibles(p: Project, visitar: Visitar): void {
     campo(video, 'caption', 'sitio:video:caption', 'sitio', 'Video · Bajada');
   }
 
-  // ── Recorridos 360° ──
+  // ── Recorridos 360 ──
   const tour = (t: TourData | undefined, prefijo: string, donde: string) => {
     lista<TourData['nodes'][number]>(objeto<TourData>(t)?.nodes).forEach((n0) => {
       const n = objeto<typeof n0>(n0);

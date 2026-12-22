@@ -22,7 +22,7 @@ const TRIAL_PUBLISH_ERROR = 'Tu prueba venció: no se puede publicar. Escribinos
 const SALE_MODE_KEYS = Object.keys(PROJECT_SALE_MODES) as [string, ...string[]];
 
 // sectionConfig/themeConfig/commonAreasTour/processGallery/beforeAfter son
-// blobs JSON con forma propia (config del sitio, tema, tour 360°, galería de
+// blobs JSON con forma propia (config del sitio, tema, tour 360, galería de
 // proceso): su forma y sus topes viven en lib/project-schemas.ts. Antes eran
 // z.unknown() y entraba cualquier cosa de cualquier tamaño, que después se
 // servía (con caché) a cada visitante — en el tema, además, los valores

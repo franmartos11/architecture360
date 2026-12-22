@@ -80,7 +80,7 @@ describe('UNIT_GROUP_NAV.status', () => {
     }), dwelling)).toBe('partial');
   });
 
-  it('ambientes: depende de rooms (sin forma ni 360° queda a medias)', () => {
+  it('ambientes: depende de rooms (sin forma ni 360 queda a medias)', () => {
     const item = find('ambientes');
     expect(item.status(makeRow({ rooms: null }), dwelling)).toBe('empty');
     expect(item.status(makeRow({ rooms: [{ id: 'r1', kind: 'bedroom', name: 'Dorm 1' } as never] }), dwelling)).toBe('partial');
@@ -117,11 +117,11 @@ describe('UNIT_GROUP_NAV.status ambientes', () => {
     expect(status({})).toBe('empty');
   });
 
-  it('un ambiente sin forma ni 360° queda a medias', () => {
+  it('un ambiente sin forma ni 360 queda a medias', () => {
     expect(status({ room_plan_image: 'p.png', rooms: [{ id: 'c', name: 'Cocina', polygon: [] }] })).toBe('partial');
   });
 
-  it('completo con plano, forma y 360° en cada ambiente', () => {
+  it('completo con plano, forma y 360 en cada ambiente', () => {
     expect(status({
       room_plan_image: 'p.png',
       rooms: [{ id: 'c', name: 'Cocina', polygon: sq, tourNodeId: 'n' }],

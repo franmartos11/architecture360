@@ -318,7 +318,7 @@ export default function AmenitiesEditor({ onSaved }: { onSaved?: () => void }) {
                 {amenities.length === 0 ? 'Todavía no hay amenidades cargadas' : 'Ninguna amenidad en este filtro'}
               </p>
               <p className="max-w-sm text-xs text-gray-500 leading-relaxed">
-                Pileta, gimnasio, SUM: cada una con su galería de renders y, si querés, un punto de entrada al recorrido 360°.
+                Pileta, gimnasio, SUM: cada una con su galería de renders y, si querés, un punto de entrada al recorrido 360.
               </p>
               <button
                 type="button" onClick={startCreate}
@@ -368,7 +368,7 @@ export default function AmenitiesEditor({ onSaved }: { onSaved?: () => void }) {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <Pill tone={photoCount ? 'default' : 'warn'}>{photoCount ? `${photoCount} foto${photoCount === 1 ? '' : 's'}` : 'sin fotos'}</Pill>
                           {a.category && <Pill>{a.category}</Pill>}
-                          {node && <Pill tone="accent">360° · {node.name}</Pill>}
+                          {node && <Pill tone="accent">360 · {node.name}</Pill>}
                           {a.tour_3d_url && <Pill>3D</Pill>}
                           {!a.visible && <Pill tone="warn">oculta</Pill>}
                         </div>
@@ -571,12 +571,12 @@ export default function AmenitiesEditor({ onSaved }: { onSaved?: () => void }) {
                     Recorridos vinculados <span className="font-normal text-gray-400">— opcional</span>
                   </p>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-gray-600">Nodo del recorrido 360°</label>
+                    <label className="text-[11px] text-gray-600">Nodo del recorrido 360</label>
                     <select
                       value={form.tourNodeId} onChange={e => setForm({ ...form, tourNodeId: e.target.value })}
                       className="h-9 px-2.5 rounded-lg border border-gray-300 text-xs outline-none focus:ring-2 focus:ring-brand-500"
                     >
-                      <option value="">Sin recorrido 360°</option>
+                      <option value="">Sin recorrido 360</option>
                       {availableNodes.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
                     </select>
                   </div>
@@ -587,7 +587,7 @@ export default function AmenitiesEditor({ onSaved }: { onSaved?: () => void }) {
                       </svg>
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] text-amber-800 leading-relaxed">
-                          {form.buildingId ? 'Esta torre todavía no tiene su recorrido 360° cargado.' : 'El proyecto todavía no tiene un recorrido de espacios comunes cargado.'}
+                          {form.buildingId ? 'Esta torre todavía no tiene su recorrido 360 cargado.' : 'El proyecto todavía no tiene un recorrido de espacios comunes cargado.'}
                         </p>
                         <Link
                           href={form.buildingId ? `/admin/edificios/${form.buildingId}/recorrido` : '/admin/proyecto/recorrido'}

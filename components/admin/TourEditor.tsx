@@ -396,7 +396,7 @@ export default function TourEditor({ initialTourData, onPersist, unitExtrasOnly 
       {uploadsHint}
       {tour.nodes.length === 0 && unitExtrasOnly ? (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500">
-          Todavía no hay vistas 360°.
+          Todavía no hay vistas 360.
         </div>
       ) : tour.nodes.length === 0 ? (
         <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 flex flex-col gap-3">

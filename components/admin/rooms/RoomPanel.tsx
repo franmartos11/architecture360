@@ -7,7 +7,7 @@ import type { Room, TourNode } from '@/types';
 import type { RoomReadiness } from '@/lib/tour-minimap';
 
 // Todo lo de un ambiente en un panel, al lado del plano: nombre, forma,
-// fotos y sus vistas 360° (cada una se ubica en el mismo plano).
+// fotos y sus vistas 360 (cada una se ubica en el mismo plano).
 export default function RoomPanel(props: {
   room: Room;
   color: string;
@@ -73,10 +73,10 @@ export default function RoomPanel(props: {
           )}
         </section>
 
-        {/* Vistas 360° */}
+        {/* Vistas 360 */}
         <section className="space-y-2">
-          <h4 className="m-0 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Vistas 360°</h4>
-          {views.length === 0 && <p className="m-0 text-xs text-amber-800">Todavía no tiene 360°. Subí su panorámica acá abajo.</p>}
+          <h4 className="m-0 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Vistas 360</h4>
+          {views.length === 0 && <p className="m-0 text-xs text-amber-800">Todavía no tiene 360. Subí su panorámica acá abajo.</p>}
           {views.map((n, i) => {
             const isSel = n.id === selectedViewId;
             const isPrimary = n.id === primaryId;
@@ -132,7 +132,7 @@ export default function RoomPanel(props: {
               </div>
             );
           })}
-          <ImageUploader value="" onChange={url => url && props.onUploadView(url)} folder="tours" label="+ Subir 360°" commitUrlOnBlur />
+          <ImageUploader value="" onChange={url => url && props.onUploadView(url)} folder="tours" label="+ Subir 360" commitUrlOnBlur />
           {views.length > 0 && <p className="m-0 text-[11px] text-gray-400">Quitar la deja en «Panorámicas sin ambiente», no la borra.</p>}
         </section>
 

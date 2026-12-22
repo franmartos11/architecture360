@@ -22,7 +22,7 @@ describe('RoomChips', () => {
     render(<RoomChips rooms={items} activeId="living" onSelect={() => {}} />);
     expect(screen.getByRole('button', { name: /Living/ }).textContent).toContain('✓');
     expect(screen.getByRole('button', { name: /Cocina/ }).textContent).toContain('sin forma');
-    expect(screen.getByRole('button', { name: /Baño/ }).textContent).toContain('sin 360°');
+    expect(screen.getByRole('button', { name: /Baño/ }).textContent).toContain('sin 360');
     expect(screen.getByRole('button', { name: /Dormitorio/ }).textContent).toContain('vista sin ubicar');
     expect(screen.getByRole('button', { name: /Living/ }).getAttribute('aria-pressed')).toBe('true');
   });
@@ -48,7 +48,7 @@ describe('MinimapStatus', () => {
 
   it('dice qué falta para el minimapa', () => {
     render(<MinimapStatus readiness={base} />);
-    expect(screen.getByText('Falta para el minimapa: 1 ambiente sin forma · 2 ambientes sin 360°')).toBeTruthy();
+    expect(screen.getByText('Falta para el minimapa: 1 ambiente sin forma · 2 ambientes sin 360')).toBeTruthy();
   });
 
   it('avisa si todavía no se ve en el sitio', () => {

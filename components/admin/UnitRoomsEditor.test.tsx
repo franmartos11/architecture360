@@ -73,7 +73,7 @@ describe('UnitRoomsEditor — carga del minimapa', () => {
   it('muestra qué falta para el minimapa', async () => {
     mockFetch(baseUnit);
     renderEditor();
-    expect(await screen.findByText('Falta para el minimapa: 1 ambiente sin forma · 1 ambiente sin 360°')).toBeTruthy();
+    expect(await screen.findByText('Falta para el minimapa: 1 ambiente sin forma · 1 ambiente sin 360')).toBeTruthy();
   });
 
   it('asignar una suelta desde la bandeja la vincula sin pisar', async () => {
@@ -109,7 +109,7 @@ describe('UnitRoomsEditor — carga del minimapa', () => {
   it('avisa sobre el plano qué vista falta ubicar y deja ubicarla de ahí', async () => {
     mockFetch(baseUnit);
     renderEditor();
-    expect(await screen.findByText(/tiene 1 vista 360° sin ubicar/)).toBeTruthy();
+    expect(await screen.findByText(/tiene 1 vista 360 sin ubicar/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ubicar ahora' }));
     expect(screen.getByText(/tocá el plano donde estaba la cámara/)).toBeTruthy();
     expect(screen.getByAltText('Plano de ambientes')).toBeTruthy();
@@ -127,11 +127,11 @@ describe('UnitRoomsEditor — carga del minimapa', () => {
     const patches = mockFetch(baseUnit, { hold: true });
     renderEditor();
     await screen.findByText(/· 3 puntos/);
-    fireEvent.click(screen.getByRole('button', { name: '+ Subir 360°' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Subir 360' }));
     fireEvent.click(screen.getByRole('button', { name: /^Cocina/ }));
     await waitFor(() => expect(patches).toHaveLength(1));
     patches.release();
-    expect(await screen.findByText(/tiene 2 vistas 360° sin ubicar/)).toBeTruthy();
+    expect(await screen.findByText(/tiene 2 vistas 360 sin ubicar/)).toBeTruthy();
     expect(screen.queryByText(/Ubicando/)).toBeNull();
   });
 

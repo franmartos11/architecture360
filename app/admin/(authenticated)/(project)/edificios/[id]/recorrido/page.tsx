@@ -77,7 +77,7 @@ export default function AdminBuildingTourPage({ params }: { params: Promise<{ id
       <div>
         <Link href={`/admin/edificios/${id}`} className="inline-flex items-center min-h-[28px] text-[13px] text-gray-600 hover:text-gray-900">← {buildingName}</Link>
         <p className="m-0 mt-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-gray-500">{buildingName}</p>
-        <h1 className="m-0 mt-1.5 text-[34px] sm:text-[44px] leading-[1.05] font-semibold text-gray-900">Recorrido 360°</h1>
+        <h1 className="m-0 mt-1.5 text-[34px] sm:text-[44px] leading-[1.05] font-semibold text-gray-900">Recorrido 360</h1>
         <p className="m-0 mt-2.5 text-sm leading-relaxed text-gray-600 max-w-[680px]">
           Amenities exclusivas de esta torre (ej: cancha de tenis, rooftop propio) — separado del recorrido general de áreas comunes del complejo.
         </p>
@@ -88,7 +88,7 @@ export default function AdminBuildingTourPage({ params }: { params: Promise<{ id
       <Card>
         <CardHeader className="block">
           <h3 className="text-lg font-semibold text-gray-900">Orientación del recorrido</h3>
-          <p className="text-sm text-gray-500">Para mostrar por dónde sale y se pone el sol dentro del visor 360°.</p>
+          <p className="text-sm text-gray-500">Para mostrar por dónde sale y se pone el sol dentro del visor 360.</p>
         </CardHeader>
         <div className="p-6">
           <TourOrientationControl

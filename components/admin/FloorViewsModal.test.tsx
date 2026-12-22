@@ -80,9 +80,9 @@ describe('FloorViewsModal', () => {
     expect(screen.getByTestId('up-Sur').getAttribute('data-value')).toBe('');
   });
 
-  it('la panorámica pasa por el mismo control que las del recorrido 360°', () => {
+  it('la panorámica pasa por el mismo control que las del recorrido 360', () => {
     setup({});
-    expect(screen.getByTestId('up-Panorámica 360°').getAttribute('data-folder')).toBe('tours');
+    expect(screen.getByTestId('up-Panorámica 360').getAttribute('data-folder')).toBe('tours');
   });
 
   it('subir la foto Norte guarda la lista con esa orientación', async () => {
@@ -106,10 +106,10 @@ describe('FloorViewsModal', () => {
 
   it('panorámica: se guarda y se quita con null', async () => {
     const { bodies } = setup({});
-    fireEvent.click(screen.getByText('subir Panorámica 360°'));
+    fireEvent.click(screen.getByText('subir Panorámica 360'));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ viewPanorama: 'https://x.supabase.co/Panorámica 360°.jpg' });
-    fireEvent.click(screen.getByText('quitar Panorámica 360°'));
+    expect(bodies[0]).toEqual({ viewPanorama: 'https://x.supabase.co/Panorámica 360.jpg' });
+    fireEvent.click(screen.getByText('quitar Panorámica 360'));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toEqual({ viewPanorama: null });
   });

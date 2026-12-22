@@ -12,7 +12,7 @@ export const TOUR_NODE_DRAG_TYPE = 'application/x-tour-node';
 
 function roomStatus(r: RoomReadiness): { text: string; done: boolean } {
   if (!r.hasShape) return { text: 'sin forma', done: false };
-  if (!r.hasView) return { text: 'sin 360°', done: false };
+  if (!r.hasView) return { text: 'sin 360', done: false };
   if (r.viewsPlaced < r.viewsTotal) return { text: 'vista sin ubicar', done: false };
   return { text: '✓', done: true };
 }

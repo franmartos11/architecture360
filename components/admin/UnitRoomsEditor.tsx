@@ -118,7 +118,7 @@ export default function UnitRoomsEditor({
   const [activeLevelIdx, setActiveLevelIdx] = useState(0);
   const [points, setPoints] = useState<Record<string, { x: number; y: number }[]>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
-  // Vista 360° que se está ubicando en el plano (null: el plano dibuja formas).
+  // Vista 360 que se está ubicando en el plano (null: el plano dibuja formas).
   const [selectedViewId, setSelectedViewId] = useState<string | null>(null);
   const [mode, setMode] = useState<'point' | 'rectangle'>('rectangle');
   const [loading, setLoading] = useState(true);
@@ -141,7 +141,7 @@ export default function UnitRoomsEditor({
   // cambio parte de acá (no de lo que había cuando se tocó el botón).
   const dataRef = useRef<UnitSnapshot>({ tour: null, baseImage: '', baseRooms: [], extraLevels: [], floorsCount: 1 });
   // Los guardados van de a uno, en orden: si no, dos cambios seguidos (subir
-  // dos 360°, nombrar una vista y ubicarla) se pisan y uno se pierde.
+  // dos 360, nombrar una vista y ubicarla) se pisan y uno se pierde.
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   // El ambiente elegido ahora (una subida que termina tarde lo consulta).
   const activeIdRef = useRef<string | null>(null);
@@ -222,7 +222,7 @@ export default function UnitRoomsEditor({
   };
 
   // Unidades candidatas para "copiar diseño": cualquier otra unidad del
-  // proyecto que ya tenga ambientes o recorrido 360° cargado.
+  // proyecto que ya tenga ambientes o recorrido 360 cargado.
   useEffect(() => {
     fetch(withActiveProject('/api/admin/units', activeProjectId))
       .then(res => res.json())
@@ -242,7 +242,7 @@ export default function UnitRoomsEditor({
   const handleCopyFromUnit = async () => {
     const source = otherUnits.find(u => u.id === copySourceId);
     if (!source) return;
-    const ok = await confirmDialog({ message: `Esto reemplaza los planos de ambientes (todas las plantas) y el recorrido 360° actuales por los de "${source.code}". ¿Continuar?`, confirmLabel: 'Reemplazar' });
+    const ok = await confirmDialog({ message: `Esto reemplaza los planos de ambientes (todas las plantas) y el recorrido 360 actuales por los de "${source.code}". ¿Continuar?`, confirmLabel: 'Reemplazar' });
     if (!ok) return;
     setCopying(true);
     await queueRef.current;
@@ -347,8 +347,8 @@ export default function UnitRoomsEditor({
       return next;
     });
 
-  // Vistas 360° de los ambientes: todo pasa por lib/unit-room-views, que
-  // nunca pisa ni borra de costado (una 360° que llega a un ambiente con
+  // Vistas 360 de los ambientes: todo pasa por lib/unit-room-views, que
+  // nunca pisa ni borra de costado (una 360 que llega a un ambiente con
   // principal entra como vista extra; quitarla la deja en la bandeja).
   const commitViews = (fn: (level: EditableLevel, tour: TourData | null) => RoomViewsResult | null) =>
     changeLevel((l, t) => {
@@ -358,10 +358,10 @@ export default function UnitRoomsEditor({
 
   const handleAttachNode = async (roomId: string, nodeId: string) => {
     const ok = await commitViews((l, t) => attachViewToRoom(t, l.rooms, roomId, l.key, { nodeId }));
-    if (ok) toast('360° vinculada al ambiente.');
+    if (ok) toast('360 vinculada al ambiente.');
   };
 
-  // Subir una 360° desde el panel del ambiente: entra al recorrido ya
+  // Subir una 360 desde el panel del ambiente: entra al recorrido ya
   // vinculada y queda elegida para ubicarla en el plano.
   const handleUploadRoomView = async (room: Room, url: string) => {
     const added: { id?: string } = {};
@@ -408,7 +408,7 @@ export default function UnitRoomsEditor({
 
   const handleUploadLoose = async (url: string) => {
     const ok = await changeTour(t => addLooseNode(t, url));
-    if (ok) toast('360° agregada al recorrido.');
+    if (ok) toast('360 agregada al recorrido.');
   };
 
   // Lo único que saca una panorámica del recorrido. Si otras escenas tienen
@@ -422,7 +422,7 @@ export default function UnitRoomsEditor({
       ? links === 1
         ? `¿Borrar "${node.name}"? 1 escena tiene una flecha hacia esta; se va a quitar.`
         : `¿Borrar "${node.name}"? ${links} escenas tienen flechas hacia esta; se van a quitar.`
-      : `¿Borrar "${node.name}"? Se saca del recorrido 360°.`;
+      : `¿Borrar "${node.name}"? Se saca del recorrido 360.`;
     const confirmed = await confirmDialog({ message, confirmLabel: 'Borrar', danger: true });
     if (!confirmed) return;
     const ok = await changeTour(t => (t?.nodes.some(n => n.id === nodeId) ? deleteTourNode(t, nodeId) : undefined));
@@ -514,7 +514,7 @@ export default function UnitRoomsEditor({
       }));
     }
 
-    // 360°: a un ambiente sin principal le pone la principal; a uno que ya
+    // 360: a un ambiente sin principal le pone la principal; a uno que ya
     // tiene, se la suma como vista extra (no le pisa la imagen).
     return commitViews((l, t) => {
       let acc: RoomViewsResult = { tour: t ?? { initialNodeId: '', nodes: [] }, rooms: l.rooms };
@@ -545,7 +545,7 @@ export default function UnitRoomsEditor({
           const avg = Math.round(pcts.reduce((a, b) => a + b, 0) / files.length);
           setBatchUpload(prev => (prev ? { ...prev, pct: avg } : prev));
         };
-        // Las 360° suben con su versión liviana (queda anotada para el nodo nuevo).
+        // Las 360 suben con su versión liviana (queda anotada para el nodo nuevo).
         const res = uploadMode === 'tours'
           ? await uploadPanorama(file, { onProgress })
           : await uploadViaSignedUrl<{ url: string }>('/api/admin/upload', await compressImage(file), { folder }, { onProgress })
@@ -586,12 +586,12 @@ export default function UnitRoomsEditor({
     const ok = await applyRoomAssignments(item.mode, [{ roomId, url: item.url }]);
     if (ok) {
       setBatchUnmatched(prev => prev.filter(x => x.url !== item.url));
-      toast(item.mode === 'tours' ? '360° vinculada al ambiente.' : 'Foto asignada al ambiente.');
+      toast(item.mode === 'tours' ? '360 vinculada al ambiente.' : 'Foto asignada al ambiente.');
     }
   };
 
   const handleDeleteRoom = async (id: string) => {
-    const confirmed = await confirmDialog({ message: '¿Borrar este ambiente? Sus vistas 360° quedan en «Panorámicas sin ambiente».', confirmLabel: 'Borrar ambiente', danger: true });
+    const confirmed = await confirmDialog({ message: '¿Borrar este ambiente? Sus vistas 360 quedan en «Panorámicas sin ambiente».', confirmLabel: 'Borrar ambiente', danger: true });
     if (!confirmed) return;
     const next = rooms.filter(r => r.id !== id);
     // Las vistas extra del ambiente quedan en el recorrido, pero sueltas
@@ -693,7 +693,7 @@ export default function UnitRoomsEditor({
 
   const activeIdx = rooms.findIndex(r => r.id === activeId);
   const activeRoom = activeIdx >= 0 ? rooms[activeIdx] : null;
-  // Aviso sobre el plano: vistas 360° que faltan ubicar, primero las del
+  // Aviso sobre el plano: vistas 360 que faltan ubicar, primero las del
   // ambiente elegido (si no tiene, las del primero que tenga).
   const unplaced = placerViews.filter(v => !v.planPoint);
   const pendingRoomId = unplaced.some(v => viewRoom.get(v.nodeId) === activeId)
@@ -712,16 +712,16 @@ export default function UnitRoomsEditor({
             <MinimapStatus readiness={readiness} />
           </div>
           <p className="text-sm text-gray-500 mt-1">
-            Elegí un ambiente: dibujá su forma sobre el plano {uAgree.del} {unitLabelLower} y, en el panel, subí sus fotos y sus vistas 360°. Cada vista se ubica tocando el plano donde se sacó; así se arma el minimapa del recorrido.
+            Elegí un ambiente: dibujá su forma sobre el plano {uAgree.del} {unitLabelLower} y, en el panel, subí sus fotos y sus vistas 360. Cada vista se ubica tocando el plano donde se sacó; así se arma el minimapa del recorrido.
           </p>
         </div>
         {onOpenTourEditor ? (
           <button type="button" onClick={onOpenTourEditor} className={tourLinkClass}>
-            Recorrido 360° (avanzado) →
+            Recorrido 360 (avanzado) →
           </button>
         ) : (
           <Link href={`/admin/edificios/${buildingId}/pisos/${floorId}/unidades/${unitId}/tour`} className={tourLinkClass}>
-            Recorrido 360° (avanzado) →
+            Recorrido 360 (avanzado) →
           </Link>
         )}
       </div>
@@ -743,7 +743,7 @@ export default function UnitRoomsEditor({
       {otherUnits.length > 0 && (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
           <p className="text-sm text-gray-600 flex-1">
-            ¿{uAgree.Esta} {unitLabel} tiene el mismo diseño que otra ya cargada? Copiá su plano de ambientes (todas las plantas) y recorrido 360° en vez de rehacerlo.
+            ¿{uAgree.Esta} {unitLabel} tiene el mismo diseño que otra ya cargada? Copiá su plano de ambientes (todas las plantas) y recorrido 360 en vez de rehacerlo.
           </p>
           <div className="flex gap-2 w-full sm:w-auto">
             <select
@@ -782,10 +782,10 @@ export default function UnitRoomsEditor({
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
         <div className="space-y-4 min-w-0">
           {/* El plano: dibujar la forma del ambiente elegido, o ubicar una de
-              sus vistas 360° (mismo plano, otro modo). */}
+              sus vistas 360 (mismo plano, otro modo). */}
           {!roomPlanImage ? (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-10 text-center text-gray-400">
-              Cargá el plano de ambientes de arriba para poder delimitarlos. Mientras tanto, podés crear los ambientes y subirles fotos y 360°.
+              Cargá el plano de ambientes de arriba para poder delimitarlos. Mientras tanto, podés crear los ambientes y subirles fotos y 360.
             </div>
           ) : selectedView ? (
             <div className="space-y-3">
@@ -819,7 +819,7 @@ export default function UnitRoomsEditor({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={pendingViews[0].imageUrl} alt="" className="w-20 h-10 shrink-0 rounded-lg object-cover bg-gray-100" />
                   <p className="m-0 flex-1 min-w-0 text-sm text-amber-900 leading-snug">
-                    <strong className="font-semibold">{pendingRoom.name}</strong> tiene {pendingViews.length} {pendingViews.length === 1 ? 'vista 360° sin ubicar' : 'vistas 360° sin ubicar'}.{' '}
+                    <strong className="font-semibold">{pendingRoom.name}</strong> tiene {pendingViews.length} {pendingViews.length === 1 ? 'vista 360 sin ubicar' : 'vistas 360 sin ubicar'}.{' '}
                     {pendingViews.length === 1 ? 'Ubicala' : 'Ubicalas'} en el plano para que {pendingViews.length === 1 ? 'aparezca' : 'aparezcan'} en el minimapa.
                   </p>
                   <button
@@ -948,8 +948,8 @@ export default function UnitRoomsEditor({
                     }`}
                   >
                     {batchUpload?.mode === 'tours'
-                      ? `360° ${batchUpload.done}/${batchUpload.total}${batchUpload.pct > 0 ? ` (${batchUpload.pct}%)` : ''}…`
-                      : 'Soltar 360° por nombre'}
+                      ? `360 ${batchUpload.done}/${batchUpload.total}${batchUpload.pct > 0 ? ` (${batchUpload.pct}%)` : ''}…`
+                      : 'Soltar 360 por nombre'}
                   </button>
                 </div>
                 {batchUpload && (
@@ -978,7 +978,7 @@ export default function UnitRoomsEditor({
                       <img src={item.url} alt="" className="w-9 h-9 rounded object-cover shrink-0" />
                       <div className="min-w-0 flex-1">
                         <p className="m-0 text-[11px] text-gray-700 truncate" title={item.name}>{item.name}</p>
-                        <p className="m-0 text-[10px] text-gray-400">{item.mode === 'tours' ? 'Panorámica 360°' : 'Foto'}</p>
+                        <p className="m-0 text-[10px] text-gray-400">{item.mode === 'tours' ? 'Panorámica 360' : 'Foto'}</p>
                       </div>
                       <select
                         value=""
@@ -1036,7 +1036,7 @@ export default function UnitRoomsEditor({
           />
         ) : (
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center text-sm text-gray-500">
-            Elegí un ambiente para cargar su forma, fotos y vistas 360°.
+            Elegí un ambiente para cargar su forma, fotos y vistas 360.
           </div>
         )}
       </div>

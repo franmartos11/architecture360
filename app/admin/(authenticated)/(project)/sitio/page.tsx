@@ -417,7 +417,7 @@ export default function AdminSitioPage() {
                   {project.location && <span className="text-[11px] text-gray-500">{project.location}</span>}
                   <div className="flex gap-1.5 pt-1">
                     <span className="px-3 py-1 rounded-full bg-gray-900 text-white text-[10px] font-semibold">Ver disponibilidad</span>
-                    <span className="px-3 py-1 rounded-full border border-gray-300 text-gray-800 text-[10px] font-semibold">Tour 360°</span>
+                    <span className="px-3 py-1 rounded-full border border-gray-300 text-gray-800 text-[10px] font-semibold">Tour 360</span>
                   </div>
                 </div>
                 <div className="relative aspect-[16/11] rounded-xl overflow-hidden bg-gray-200 border border-gray-200">

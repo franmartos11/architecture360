@@ -9,7 +9,7 @@ const cocina: Room = { id: 'cocina', name: 'Cocina', polygon: [] };
 const find = (t: TourData, id: string) => t.nodes.find(n => n.id === id)!;
 
 describe('attachViewToRoom', () => {
-  it('la primera 360° de un ambiente queda como principal', () => {
+  it('la primera 360 de un ambiente queda como principal', () => {
     const { tour, rooms } = attachViewToRoom(null, [cocina], 'cocina', BASE_LEVEL, { url: 'a.jpg' });
     expect(rooms[0].tourNodeId).toBe('cocina');
     expect(find(tour, 'cocina')).toMatchObject({ name: 'Cocina', imageUrl: 'a.jpg' });
@@ -99,7 +99,7 @@ describe('detachViewFromRoom', () => {
     expect(find(tour, 'e1').viewLabel).toBeUndefined();
   });
 
-  it('quitar la única vista deja el ambiente sin 360° y el nodo suelto', () => {
+  it('quitar la única vista deja el ambiente sin 360 y el nodo suelto', () => {
     const solo: TourData = { initialNodeId: 'p', nodes: [node('p')] };
     const { tour, rooms } = detachViewFromRoom(solo, [room], 'cocina', BASE_LEVEL, 'p');
     expect(rooms[0].tourNodeId).toBeUndefined();

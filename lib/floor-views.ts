@@ -4,7 +4,7 @@ import type { Floor, FloorViewPhoto, Unit, ViewDirection } from '@/types';
 import { safeUrl } from '@/lib/schema-parts';
 
 // Vista por piso: fotos de lo que se ve desde cada piso, una por orientación
-// (relevamiento con drone), y una panorámica 360° opcional. La unidad muestra
+// (relevamiento con drone), y una panorámica 360 opcional. La unidad muestra
 // la de su piso y su orientación, o la del piso más cercano que tenga.
 // Spec: docs/superpowers/specs/2026-11-24-vista-por-piso-design.md
 

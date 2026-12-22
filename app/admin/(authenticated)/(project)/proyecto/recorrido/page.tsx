@@ -82,7 +82,7 @@ export default function AdminCommonAreasTourPage() {
       <section className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="m-0 text-[15px] font-semibold text-gray-900">Orientación del recorrido</h2>
-          <p className="m-0 text-[13px] text-gray-600">Para mostrar por dónde sale y se pone el sol dentro del visor 360°.</p>
+          <p className="m-0 text-[13px] text-gray-600">Para mostrar por dónde sale y se pone el sol dentro del visor 360.</p>
         </div>
         <TourOrientationControl
           hint='Arrastrá la aguja (o tipeá el grado) hasta que apunte al norte real, tomando como referencia el primer ambiente del recorrido — el que se ve apenas entrás, mirando derecho al frente sin girar la cámara.'

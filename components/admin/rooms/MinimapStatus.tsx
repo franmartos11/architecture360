@@ -9,7 +9,7 @@ export function minimapStatusText(r: MinimapReadiness): string {
   const parts = [
     r.missing.plan > 0 ? plural(r.missing.plan, 'plano de planta', 'planos de planta') : null,
     r.missing.shape > 0 ? plural(r.missing.shape, 'ambiente sin forma', 'ambientes sin forma') : null,
-    r.missing.view > 0 ? plural(r.missing.view, 'ambiente sin 360°', 'ambientes sin 360°') : null,
+    r.missing.view > 0 ? plural(r.missing.view, 'ambiente sin 360', 'ambientes sin 360') : null,
   ].filter(Boolean);
   const head = parts.length > 0 ? `Falta para el minimapa: ${parts.join(' · ')}` : 'Falta para el minimapa: cargar ambientes';
   return r.ready ? head : `${head} — todavía no se ve en el sitio`;

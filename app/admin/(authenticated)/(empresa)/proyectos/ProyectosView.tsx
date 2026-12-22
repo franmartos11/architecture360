@@ -701,7 +701,7 @@ function willLoad(type: ProjectType, saleMode: ProjectSaleMode): string {
   const byType: Record<ProjectType, string[]> = {
     edificio: ['Torres, pisos y unidades', 'Tipologías', 'Planta tipo'],
     duplex: ['Dúplex y sus unidades', 'Modelo de unidad', 'Plano del conjunto'],
-    casa: ['Datos de la casa', 'Ambientes y recorrido 360°'],
+    casa: ['Datos de la casa', 'Ambientes y recorrido 360'],
     loteo: saleMode === 'venta' ? ['Plano del loteo', 'Manzanas y lotes', 'Precios por m²'] : ['Plano del loteo', 'Manzanas y lotes'],
     unico: ['Niveles y plantas', 'Espacios'],
   };

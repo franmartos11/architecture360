@@ -16,7 +16,7 @@
 // dibujado devuelve el archivo original: comprimir es una optimización,
 // nunca una razón para que una foto no suba.
 //
-// No es para todo: las panorámicas 360° y los planos necesitan la
+// No es para todo: las panorámicas 360 y los planos necesitan la
 // resolución completa, por eso los uploaders lo traen apagado por defecto.
 
 export interface CompressOptions {

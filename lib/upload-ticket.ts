@@ -6,7 +6,7 @@ import { parseJsonBody } from '@/lib/api-validate';
 import { uploadTicketSchema } from '@/lib/signed-upload-schema';
 import { serverError } from '@/lib/api-errors';
 
-const MAX_IMAGE_SIZE = 15 * 1024 * 1024; // 15MB — las panorámicas 360° pesan bastante
+const MAX_IMAGE_SIZE = 15 * 1024 * 1024; // 15MB — las panorámicas 360 pesan bastante
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024; // 100MB — clips cortos en loop, no hay que subir un documental
 const MAX_AUDIO_SIZE = 20 * 1024 * 1024; // 20MB — de sobra para una nota de voz de varios minutos
 const MAX_DOCUMENT_SIZE = 20 * 1024 * 1024;

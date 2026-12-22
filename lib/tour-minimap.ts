@@ -1,11 +1,11 @@
 import type { Room, TourData, TourNode, UnitLevel } from '@/types';
 
-// Minimapa del visor 360°: arma, a partir de los planos de ambientes de la
+// Minimapa del visor 360: arma, a partir de los planos de ambientes de la
 // unidad (una por planta) y de su recorrido, qué se dibuja en el plano
 // chico — qué plantas, qué ambientes se pueden tocar y dónde va el punto de
 // cada vista. Lógica pura, sin React, para poder testearla aparte.
 //
-// Un ambiente puede tener varias vistas 360°: la principal es la de
+// Un ambiente puede tener varias vistas 360: la principal es la de
 // Room.tourNodeId (como siempre) y las extras son nodos con
 // roomId/roomLevel apuntando a ese ambiente.
 
@@ -238,7 +238,7 @@ export interface MinimapReadiness {
   looseCount: number;
   /** El minimapa se ve en el sitio (al menos un ambiente con punto). */
   ready: boolean;
-  /** Cada planta con ambientes tiene plano, y cada ambiente forma y 360°. */
+  /** Cada planta con ambientes tiene plano, y cada ambiente forma y 360. */
   complete: boolean;
   missing: { plan: number; shape: number; view: number };
 }

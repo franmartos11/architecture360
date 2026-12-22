@@ -216,7 +216,7 @@ export default function WebTemplatePreviewModal({
                       : content.facade
                         ? { href: '#masterplan', label: typeConfig.hasUnitStep ? 'Ver masterplan' : 'Ver vista frontal' }
                         : undefined}
-                    secondary={content.tour ? { href: '#tour', label: 'Tour 360°' } : undefined}
+                    secondary={content.tour ? { href: '#tour', label: 'Tour 360' } : undefined}
                     progress={progressText ? { href: '#avance', text: progressText } : undefined}
                     briefUrl={previewProject.briefPdfUrl}
                   />

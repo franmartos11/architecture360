@@ -65,8 +65,8 @@ export const UNIT_COPY_FIELDS = [
   { col: 'floor_plan_3d_url', key: 'floorPlan3dUrl', label: 'Planta 3D' },
   { col: 'plan_3d_url', key: 'plan3dUrl', label: 'Plano 3D' },
   { col: 'technical_plan_url', key: 'technicalPlanUrl', label: 'Plano técnico' },
-  { col: 'tour_data', key: 'tourData', label: 'Recorrido 360°' },
-  { col: 'tour_image_url', key: 'tourImageUrl', label: 'Imagen 360°' },
+  { col: 'tour_data', key: 'tourData', label: 'Recorrido 360' },
+  { col: 'tour_image_url', key: 'tourImageUrl', label: 'Imagen 360' },
 ] as const;
 
 // Defaults de alta de la tabla `units` (supabase/schema.sql) — un valor

@@ -143,6 +143,6 @@ describe('ProjectTourSettingsSection', () => {
     fetchMock = vi.fn(async () => new Response(JSON.stringify({ settings: null, chapters: [] }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     render(<ProjectTourSettingsSection activeProjectId="p1" publicHref="/x" />);
-    expect(await screen.findByText('Todavía no hay recorridos 360° cargados.')).toBeTruthy();
+    expect(await screen.findByText('Todavía no hay recorridos 360 cargados.')).toBeTruthy();
   });
 });

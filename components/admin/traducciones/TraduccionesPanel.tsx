@@ -24,7 +24,7 @@ const SECCIONES: { key: Seccion; titulo: string }[] = [
   { key: 'amenities', titulo: 'Amenities' },
   { key: 'unidades', titulo: 'Unidades' },
   { key: 'pisos', titulo: 'Pisos' },
-  { key: 'recorridos', titulo: 'Recorridos 360°' },
+  { key: 'recorridos', titulo: 'Recorridos 360' },
   { key: 'ubicacion', titulo: 'Ubicación' },
   { key: 'otros', titulo: 'Otros' },
 ];

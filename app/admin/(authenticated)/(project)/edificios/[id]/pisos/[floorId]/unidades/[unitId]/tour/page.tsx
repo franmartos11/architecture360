@@ -17,7 +17,7 @@ export default function AdminUnitTourPage({ params }: { params: Promise<{ id: st
         unitExtrasOnly
         uploadsHint={
           <p className="m-0 text-sm text-gray-500 leading-relaxed">
-            Conectá con flechas las vistas 360° y elegí la escena de inicio.{' '}
+            Conectá con flechas las vistas 360 y elegí la escena de inicio.{' '}
             <Link href={`/admin/edificios/${buildingId}/pisos/${floorId}/unidades/${unitId}/ambientes`} className="font-semibold text-gray-900 underline underline-offset-2">
               Las panorámicas se suben en Ambientes, cada una en su ambiente.
             </Link>

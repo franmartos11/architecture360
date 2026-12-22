@@ -15,7 +15,7 @@ export const REPLICATE_GROUPS: { id: ReplicateGroup; label: string; cols: readon
   },
   {
     id: 'tour',
-    label: 'Recorrido 360°',
+    label: 'Recorrido 360',
     cols: ['tour_data', 'tour_image_url'],
   },
   {

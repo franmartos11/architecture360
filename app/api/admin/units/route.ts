@@ -154,7 +154,7 @@ export async function POST(request: Request) {
       plan_3d_url: body.plan3dUrl ?? null,
       technical_plan_url: body.technicalPlanUrl ?? null,
       // Solo llegan cuando la unidad se crea a partir de "Duplicar" —
-      // deptos idénticos comparten ambientes y recorrido 360°.
+      // deptos idénticos comparten ambientes y recorrido 360.
       room_plan_image: body.roomPlanImage ?? null,
       rooms: body.rooms ?? null,
       levels: body.levels ?? null,

@@ -43,7 +43,7 @@ type UnitRow = Pick<DbUnitRow,
 >;
 
 // Lo que "Duplicar" arrastra de la unidad de origen pero que no se ve en el
-// form (los ambientes y el recorrido 360° del depto) — se manda aparte en el
+// form (los ambientes y el recorrido 360 del depto) — se manda aparte en el
 // payload de creación en vez de mezclarse con los campos visibles.
 type DuplicateExtras = {
   roomPlanImage: string | null;
@@ -201,8 +201,8 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
   const [rooms, setRooms] = useState<Room[]>([]);
   const [levels, setLevels] = useState<UnitLevel[]>([]);
   const [activePlanta, setActivePlanta] = useState(0); // 0 = planta baja
-  // Recorrido 360° del depto que se está editando — solo para el resumen
-  // de "360° y minimapa" (se carga en Ambientes).
+  // Recorrido 360 del depto que se está editando — solo para el resumen
+  // de "360 y minimapa" (se carga en Ambientes).
   const [editUnitTourData, setEditUnitTourData] = useState<TourData | null>(null);
   const toast = useToast();
   const confirmDialog = useConfirm();
@@ -383,7 +383,7 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
   // Precarga el formulario de "Nueva unidad" con los datos de una unidad
   // existente (todo menos el código, que tiene que ser único) — para no
   // retipear los 18 campos cuando el mismo modelo se repite en el piso.
-  // Los deptos idénticos también comparten ambientes y recorrido 360°, así
+  // Los deptos idénticos también comparten ambientes y recorrido 360, así
   // que eso viaja aparte en duplicateExtras y se suma recién al crear —
   // NO el polígono, que es la posición de este depto en el plano del piso
   // y por eso es única de cada unidad.
@@ -804,9 +804,9 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
                               setTimeout(() => document.getElementById('depto-tour-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
                             }}
                             className="text-sm font-medium text-brand-600 hover:text-brand-700"
-                            title={u.tour_data?.nodes.length ? `${u.tour_data.nodes.length} panorámica${u.tour_data.nodes.length === 1 ? '' : 's'} cargada${u.tour_data.nodes.length === 1 ? '' : 's'}` : 'Todavía sin recorrido 360°'}
+                            title={u.tour_data?.nodes.length ? `${u.tour_data.nodes.length} panorámica${u.tour_data.nodes.length === 1 ? '' : 's'} cargada${u.tour_data.nodes.length === 1 ? '' : 's'}` : 'Todavía sin recorrido 360'}
                           >
-                            Recorrido 360°{u.tour_data?.nodes.length ? ` (${u.tour_data.nodes.length})` : ''}
+                            Recorrido 360{u.tour_data?.nodes.length ? ` (${u.tour_data.nodes.length})` : ''}
                           </button>
                         </>
                       )}
@@ -974,7 +974,7 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
             folder="units"
           />
 
-          {/* 360° y minimapa del depto: se cargan en Ambientes (cada vista
+          {/* 360 y minimapa del depto: se cargan en Ambientes (cada vista
               en su ambiente); acá solo el resumen y los accesos. */}
           {!unitIsLand && editingId && (() => {
             const row = units.find(u => u.id === editingId);
@@ -983,14 +983,14 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
             const unitBase = buildingId ? `/admin/edificios/${buildingId}/pisos/${floorId}/unidades/${editingId}` : null;
             return (
               <div id="depto-tour-section" className="pt-4 border-t border-gray-100 space-y-2 scroll-mt-4">
-                <h4 className="m-0 text-sm font-semibold text-gray-900">360° y minimapa — {form.code}</h4>
+                <h4 className="m-0 text-sm font-semibold text-gray-900">360 y minimapa — {form.code}</h4>
                 <p className="m-0 text-xs text-gray-500">
-                  {viewCount} {viewCount === 1 ? 'vista 360°' : 'vistas 360°'} · {status}
+                  {viewCount} {viewCount === 1 ? 'vista 360' : 'vistas 360'} · {status}
                 </p>
                 {unitBase && (
                   <div className="flex items-center gap-4 flex-wrap">
                     <Link href={`${unitBase}/ambientes`} className="text-sm font-medium text-brand-600 hover:text-brand-700">Cargar en Ambientes →</Link>
-                    <Link href={`${unitBase}/tour`} className="text-sm font-medium text-gray-600 hover:text-gray-900">Recorrido 360° (avanzado)</Link>
+                    <Link href={`${unitBase}/tour`} className="text-sm font-medium text-gray-600 hover:text-gray-900">Recorrido 360 (avanzado)</Link>
                   </div>
                 )}
               </div>
@@ -1164,7 +1164,7 @@ export default function FloorUnitsEditor({ buildingId, floorId, onUnitsChange }:
                 <div className="p-5 flex flex-col gap-3">
                   <div>
                     <h4 className="text-sm font-semibold text-gray-900">Orientación del frente</h4>
-                    <p className="text-xs text-gray-400 mt-0.5">Elegí el rumbo al que mira el frente — calibra por dónde sale y se pone el sol en el recorrido 360°.</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Elegí el rumbo al que mira el frente — calibra por dónde sale y se pone el sol en el recorrido 360.</p>
                   </div>
                   <TourOrientationControl
                     hint={`Arrastrá la aguja hacia dónde mira el frente de ${uAgree.esta} ${unitLabelLower}${orientationCardinal ? ` — mira al ${orientationCardinal}` : ''}.`}

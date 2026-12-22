@@ -132,7 +132,7 @@ describe('minimapReadiness', () => {
     expect(r.levels[0].rooms[0]).toMatchObject({ roomId: 'living', hasShape: true, hasView: true, viewsTotal: 1, viewsPlaced: 0 });
   });
 
-  it('un tourNodeId a un nodo que ya no existe cuenta como sin 360°', () => {
+  it('un tourNodeId a un nodo que ya no existe cuenta como sin 360', () => {
     const r = minimapReadiness({ roomPlanImage: 'p.png', rooms: [{ id: 'r', name: 'R', polygon: square(0, 0), tourNodeId: 'gone' }] }, { initialNodeId: '', nodes: [] });
     expect(r.levels[0].rooms[0].hasView).toBe(false);
   });
@@ -144,7 +144,7 @@ describe('minimapReadiness', () => {
     expect(vacia.levels.map(l => l.key)).toEqual([BASE_LEVEL]);
   });
 
-  it('completa cuando cada ambiente tiene forma y 360°', () => {
+  it('completa cuando cada ambiente tiene forma y 360', () => {
     const r = minimapReadiness({ roomPlanImage: 'p.png', rooms: [living] }, t1);
     expect(r.complete).toBe(true);
     expect(r.missing).toEqual({ plan: 0, shape: 0, view: 0 });

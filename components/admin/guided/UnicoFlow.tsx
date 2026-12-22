@@ -465,7 +465,7 @@ function UnicoListo({ project, tree, goTo }: { project: FlowProps['project']; tr
       optional={[
         { label: 'Relato', text: 'La idea, el programa, el lugar.', href: '/admin/proyecto/relato' },
         { label: 'Proceso y antes / después', text: 'Maquetas, bocetos y obra.', href: '/admin/proyecto/avance' },
-        { label: 'Recorrido 360° y BIM', text: 'Escenas por espacio y modelo IFC.', href: '/admin/proyecto/recorrido' },
+        { label: 'Recorrido 360 y BIM', text: 'Escenas por espacio y modelo IFC.', href: '/admin/proyecto/recorrido' },
         { label: 'Ubicación', text: 'El edificio en su contexto.', href: '/admin/proyecto/entorno' },
       ]}
       hiddenInShowcase="Precios, estados y leads"

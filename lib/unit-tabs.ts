@@ -1,5 +1,5 @@
 /**
- * Con "tourFirst" (el 360° de la unidad es lo primero que se ve) el tab
+ * Con "tourFirst" (el 360 de la unidad es lo primero que se ve) el tab
  * `tour360` pasa al frente; el resto conserva su orden. Sirve para las
  * pestañas del escritorio y para las vistas de medios del celular.
  */

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { TourPlanPoint, TourView } from '@/types';
 import { normalizeDegrees } from '@/lib/tour-minimap';
 
-// Ubicar y orientar una vista 360° sobre el plano de ambientes, para el
+// Ubicar y orientar una vista 360 sobre el plano de ambientes, para el
 // minimapa del visor: dónde se sacó la panorámica y hacia dónde mira. La
 // dirección se calibra mirando la vista previa: el cono del plano gira junto
 // con su cámara, así que alcanza con mirar algo reconocible (una ventana, la

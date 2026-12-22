@@ -9,7 +9,7 @@ import { DIRECTION_LABEL, VIEW_DIRECTIONS, parseStoredViewPhotos } from '@/lib/f
 import type { FloorViewPhoto, ViewDirection } from '@/types';
 
 // Vista desde un piso: una foto por orientación (relevamiento con drone) y una
-// panorámica 360° opcional. Cada cambio se guarda solo, como el plano.
+// panorámica 360 opcional. Cada cambio se guarda solo, como el plano.
 // La unidad del sitio muestra la foto de su orientación (lib/floor-views).
 // Spec: docs/superpowers/specs/2026-11-24-vista-por-piso-design.md
 
@@ -105,8 +105,8 @@ export default function FloorViewsModal({ floor, onClose, onChanged }: {
           ))}
         </div>
         <div className="flex flex-col gap-1.5">
-          <ImageUploader value={panorama} onChange={savePanorama} folder="tours" label="Panorámica 360°" />
-          <span className="text-xs text-gray-500">Opcional. Imagen equirectangular (2:1), como las del recorrido 360°: se revisa igual al subirla.</span>
+          <ImageUploader value={panorama} onChange={savePanorama} folder="tours" label="Panorámica 360" />
+          <span className="text-xs text-gray-500">Opcional. Imagen equirectangular (2:1), como las del recorrido 360: se revisa igual al subirla.</span>
         </div>
       </div>
     </Dialog>

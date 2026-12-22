@@ -172,7 +172,7 @@ export function bearingToCardinal(deg: number): string {
   return CARDINALS_8[Math.round(norm / 45) % 8];
 }
 
-// Devuelve los grados de mira (para el visor 360° / indicador de sol) y el
+// Devuelve los grados de mira (para el visor 360 / indicador de sol) y el
 // cardinal para mostrar. Un valor viejo no numérico se toma como cardinal.
 export function parseOrientation(raw: string | null | undefined): { degrees?: number; cardinal?: string } {
   if (!raw) return {};

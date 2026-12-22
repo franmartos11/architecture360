@@ -486,7 +486,7 @@ function DuplexListo({ project, tree, onBackToStart }: { project: FlowProps['pro
         done: units.length > 0 && units.every(u => u.price),
       }]}
       optional={[
-        { label: 'Ambientes y recorrido 360°', text: `Cargalos en una unidad y copialos a las otras ${Math.max(0, units.length - 1)}.`, href: '/admin/edificios' },
+        { label: 'Ambientes y recorrido 360', text: `Cargalos en una unidad y copialos a las otras ${Math.max(0, units.length - 1)}.`, href: '/admin/edificios' },
         { label: 'Plano y render de cada planta', text: `${withPlantas} de ${units.length} unidades con todas las plantas cargadas.`, href: '/admin/edificios' },
         { label: 'Entorno', text: 'Ubicación y amenidades.', href: '/admin/proyecto/entorno' },
         { label: 'Relato', text: 'Texto, atributos y cifras.', href: '/admin/proyecto/relato' },

@@ -3,7 +3,7 @@ import { requireProjectAccess, resolveRequestedProjectId } from '@/lib/supabase/
 import { serverError } from '@/lib/api-errors';
 
 // Conteos para las tarjetas de resumen del capítulo Inmersivo (vistas
-// aéreas con hotspots, unidades con recorrido 360°). Solo conteos: antes la
+// aéreas con hotspots, unidades con recorrido 360). Solo conteos: antes la
 // pantalla bajaba el proyecto entero y todas las unidades con su tour_data
 // completo para calcular cuatro números.
 export async function GET(request: Request) {

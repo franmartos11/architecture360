@@ -29,7 +29,7 @@ describe('RoomPanel', () => {
 
   it('sin vistas ofrece subir la primera y no muestra Quitar', () => {
     render(<RoomPanel {...base} views={[]} primaryId={undefined} />);
-    expect(screen.getByText('+ Subir 360°')).toBeTruthy();
+    expect(screen.getByText('+ Subir 360')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Quitar/ })).toBeNull();
   });
 

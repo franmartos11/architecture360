@@ -82,7 +82,7 @@ export function panoramaTargetSize(width: number, height: number): { width: numb
 }
 
 const NOT_360_WARNING =
-  'Esta imagen no parece una panorámica 360° (debería ser el doble de ancha que de alta). Se subió igual, pero puede verse deformada.';
+  'Esta imagen no parece una panorámica 360 (debería ser el doble de ancha que de alta). Se subió igual, pero puede verse deformada.';
 
 // Prepara una panorámica para subir: recorta el estéreo, achica/re-encodea si
 // es muy ancha o pesada, y avisa (sin bloquear) si el resultado no es 2:1 —

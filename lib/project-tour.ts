@@ -4,7 +4,7 @@ import { buildMiniMap, buildTourSteps, minimapReadiness, type MiniMapModel } fro
 import { getProjectTypeConfig } from '@/lib/project-types';
 import { slugify } from '@/lib/slug';
 
-// El recorrido 360° completo del proyecto: espacios comunes, amenities de
+// El recorrido 360 completo del proyecto: espacios comunes, amenities de
 // cada torre y una unidad por tipología, en capítulos. Se arma solo con lo
 // que ya está cargado; los ajustes del admin (project_tour_settings) solo
 // ocultan capítulos o cambian la unidad que se muestra.
@@ -31,7 +31,7 @@ export interface TypologyInfo {
   autoUnitDbId: string;
   /** Unidades de la tipología con recorrido, por código. */
   candidates: Unit[];
-  /** Unidades disponibles de la tipología en esa torre, tengan o no 360°. */
+  /** Unidades disponibles de la tipología en esa torre, tengan o no 360. */
   available: number;
   /** El precio más bajo de las que están en venta (todas, si el proyecto no muestra estado). */
   fromPrice?: { amount: number; currency: string };
@@ -320,7 +320,7 @@ export function toChapterView(c: TourChapter, ctx: ChapterViewContext): ChapterV
   return view;
 }
 
-/** Un ambiente del recorrido: una o varias vistas 360° del mismo lugar. */
+/** Un ambiente del recorrido: una o varias vistas 360 del mismo lugar. */
 export interface TourRoom {
   /** null = las que solo tienen nombre de archivo (Panorama15): "Otras vistas", o el capítulo si son todas. */
   name: string | null;

@@ -19,7 +19,7 @@ interface ImageUploaderProps {
   onUploadingChange?: (uploading: boolean) => void;
   /**
    * Achica la foto en el navegador antes de subirla (lib/image-compress).
-   * Apagado por defecto: las panorámicas 360° y los planos necesitan la
+   * Apagado por defecto: las panorámicas 360 y los planos necesitan la
    * resolución completa. Para fotos de celular (avance de obra) conviene.
    */
   compress?: boolean;
@@ -33,7 +33,7 @@ interface ImageUploaderProps {
   /**
    * La URL pegada se avisa una sola vez, al salir del campo o con Enter, y
    * solo si parece una URL. Para los que crean algo nuevo con cada cambio
-   * (una vista 360° por cambio): avisar por tecla crearía una por letra.
+   * (una vista 360 por cambio): avisar por tecla crearía una por letra.
    */
   commitUrlOnBlur?: boolean;
   /**

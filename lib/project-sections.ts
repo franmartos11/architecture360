@@ -143,8 +143,8 @@ export function sectionHint(key: SectionKey, typeConfig: ProjectTypeConfig): str
     team: 'Colaboradores acreditados y confirmados.',
     amenities: 'Pileta, gym, SUM y demás espacios comunes.',
     masterplan: typeConfig.hasUnitStep
-      ? 'Accesos grandes a masterplan, tour 360°, unidades y BIM (los que tengan contenido). La foto aérea se carga en Proyecto → Vistas aéreas.'
-      : 'Accesos grandes a la vista frontal y al tour 360° (si hay). La foto se carga en Proyecto → Vista frontal.',
+      ? 'Accesos grandes a masterplan, tour 360, unidades y BIM (los que tengan contenido). La foto aérea se carga en Proyecto → Vistas aéreas.'
+      : 'Accesos grandes a la vista frontal y al tour 360 (si hay). La foto se carga en Proyecto → Vista frontal.',
     bim: 'Modelo BIM del proyecto — imágenes y, más adelante, un modelo 3D navegable.',
     typologies: `${pluralize(typeConfig.unitLabel)} disponibles, con fotos${typeConfig.showPrice ? ' y precios' : ''}.`,
     location: 'Puntos de interés con foto (colegios, comercios, transporte, etc).',

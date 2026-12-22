@@ -8,19 +8,19 @@ import { useChapterEyebrow, ChapterFooter } from '@/components/admin/section-edi
 import { useActiveProjectId, withActiveProject } from '@/lib/active-project-context';
 import type { BimModel } from '@/types';
 
-// Capítulo Inmersivo (diseño): pestañas "Recorrido 360° · espacios comunes
+// Capítulo Inmersivo (diseño): pestañas "Recorrido 360 · espacios comunes
 // / Modelo BIM / Explorar 3D" y, abajo, tres tarjetas de resumen (modelo
-// BIM, Explorar 3D y 360° por unidad). Explorar 3D no es una pantalla de
+// BIM, Explorar 3D y 360 por unidad). Explorar 3D no es una pantalla de
 // este capítulo: son las vistas aéreas con edificios clicables, que viven
 // en el capítulo Galería — la pestaña lleva ahí.
 
 const TABS = [
-  { label: 'Recorrido 360° · espacios comunes', short: 'Recorrido 360°', href: '/admin/proyecto/recorrido' },
+  { label: 'Recorrido 360 · espacios comunes', short: 'Recorrido 360', href: '/admin/proyecto/recorrido' },
   { label: 'Modelo BIM', href: '/admin/proyecto/bim' },
   { label: 'Explorar 3D', href: '/admin/proyecto/galeria' },
 ];
 
-const DESCRIPTION = 'Recorrido 360°, modelo BIM y vista 3D en un mismo lugar.';
+const DESCRIPTION = 'Recorrido 360, modelo BIM y vista 3D en un mismo lugar.';
 
 export function InmersivoHeader() {
   const pathname = usePathname();
@@ -126,7 +126,7 @@ export function InmersivoSummary() {
       />
       <SummaryCard
         icon={icon('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18')}
-        title="360° por unidad"
+        title="360 por unidad"
         text={data.units > 0 ? `${data.unitsWithTour} de ${data.units} unidades tienen recorrido` : 'Sin unidades cargadas'}
         action={data.units > 0 ? <Link href="/admin/inventory" className={link}>Ver</Link> : undefined}
       />

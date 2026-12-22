@@ -16,7 +16,7 @@ const ReplicateSchema = z.object({
 
 /**
  * POST /api/admin/units/replicate
- * Copia los grupos elegidos (plano de ambientes, fotos/planos, 360°, datos)
+ * Copia los grupos elegidos (plano de ambientes, fotos/planos, 360, datos)
  * desde una unidad origen a muchas unidades destino del mismo proyecto en una
  * sola operación, sin tocar código, estado, precio ni ubicación en el plano.
  */

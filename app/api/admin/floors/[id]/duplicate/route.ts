@@ -6,7 +6,7 @@ import { readJsonObject, validateJson } from '@/lib/api-validate';
 import { floorDuplicateSchema } from '@/lib/structure-schemas';
 
 // Duplica un piso entero: clona cada unidad del piso de origen —incluyendo
-// polígono, ambientes, tour 360° y fotos— porque cuando el layout se repite,
+// polígono, ambientes, tour 360 y fotos— porque cuando el layout se repite,
 // esa geometría suele calzar pixel a pixel en el piso destino, y le pasa
 // también el plano (en la mayoría de los edificios los pisos repetidos
 // comparten la misma imagen).

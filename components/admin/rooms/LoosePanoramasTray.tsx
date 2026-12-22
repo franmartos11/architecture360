@@ -7,7 +7,7 @@ import { TOUR_NODE_DRAG_TYPE } from './RoomChips';
 // Panorámicas del recorrido que no son de ningún ambiente (subidas en otro
 // lado, o quitadas de un ambiente): se asignan a uno con el selector o
 // arrastrándolas a su ambiente. "Borrar" es lo único que las saca del
-// recorrido. También deja subir una 360° sin ambiente (un local, una
+// recorrido. También deja subir una 360 sin ambiente (un local, una
 // oficina, un espacio único).
 export default function LoosePanoramasTray({ nodes, rooms, onAssign, onDelete, onUpload }: {
   nodes: TourNode[];
@@ -19,7 +19,7 @@ export default function LoosePanoramasTray({ nodes, rooms, onAssign, onDelete, o
   return (
     <div className={`rounded-xl border p-3 space-y-2 ${nodes.length > 0 ? 'border-amber-200 bg-amber-50/60' : 'border-gray-200 bg-gray-50/60'}`}>
       <p className={`m-0 text-xs font-semibold ${nodes.length > 0 ? 'text-amber-900' : 'text-gray-600'}`}>
-        {nodes.length > 0 ? `Panorámicas sin ambiente (${nodes.length})` : '¿Una 360° sin ambiente?'}
+        {nodes.length > 0 ? `Panorámicas sin ambiente (${nodes.length})` : '¿Una 360 sin ambiente?'}
       </p>
       {nodes.length > 0 && (
         <p className="m-0 text-[11px] text-amber-800">Asignalas a su ambiente con el selector o arrastrándolas a un ambiente de arriba.</p>
@@ -49,7 +49,7 @@ export default function LoosePanoramasTray({ nodes, rooms, onAssign, onDelete, o
           </button>
         </div>
       ))}
-      <ImageUploader value="" onChange={url => url && onUpload(url)} folder="tours" label="+ Subir 360° sin ambiente" commitUrlOnBlur />
+      <ImageUploader value="" onChange={url => url && onUpload(url)} folder="tours" label="+ Subir 360 sin ambiente" commitUrlOnBlur />
     </div>
   );
 }

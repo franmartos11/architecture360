@@ -937,7 +937,7 @@ function ListoStep({ project, tree, onBackToStart }: Pick<FlowProps, 'project' |
           { label: 'Equipo', text: 'Se publica en el portfolio de cada persona.', href: '/admin/proyecto/equipo', tag: 'Recomendado' },
           { label: 'Galería y renders', text: 'Soltalos juntos; se ordenan solos.', href: '/admin/proyecto/galeria', tag: 'Recomendado' },
           { label: 'Proceso y antes / después', text: 'Bocetos, maquetas, obra.', href: '/admin/proyecto/avance', tag: 'Suma' },
-          { label: 'Recorrido 360° y BIM', text: 'Para recorrerlo sin visitarlo.', href: '/admin/proyecto/recorrido', tag: 'Suma' },
+          { label: 'Recorrido 360 y BIM', text: 'Para recorrerlo sin visitarlo.', href: '/admin/proyecto/recorrido', tag: 'Suma' },
           { label: 'Ficha académica', text: 'Si es un proyecto de facultad o concurso.', href: '/admin/proyecto/equipo', tag: 'Opcional' },
         ]}
         hiddenInShowcase="Precios · Estado de venta · Formulario de contacto y leads · Calculadora"
@@ -957,10 +957,10 @@ function ListoStep({ project, tree, onBackToStart }: Pick<FlowProps, 'project' |
       stats={[{ value: String(n), label: 'unidades' }, { value: String(typologies), label: 'tipologías' }, { value: String(plans), label: 'plantas marcadas' }]}
       required={[{ key: 'precios', title: 'Precios y estados', text: priced ? 'Listos' : 'Pegalos desde tu Excel en la tabla', href: '/admin/inventory', done: priced }]}
       optional={[
-        { label: 'Soltá todos los medios', text: 'Renders, fotos y 360°: se ordenan solos.', href: '/admin/proyecto/galeria', time: '5 min' },
+        { label: 'Soltá todos los medios', text: 'Renders, fotos y 360: se ordenan solos.', href: '/admin/proyecto/galeria', time: '5 min' },
         { label: 'Relato', text: 'Un texto corto y tres atributos.', href: '/admin/proyecto/relato', time: '5 min' },
         { label: 'Entorno', text: 'Ubicación y amenidades en una pantalla.', href: '/admin/proyecto/entorno', time: '3 min' },
-        { label: 'Recorrido 360°', text: 'Escenas de espacios comunes.', href: '/admin/proyecto/recorrido', time: '10 min' },
+        { label: 'Recorrido 360', text: 'Escenas de espacios comunes.', href: '/admin/proyecto/recorrido', time: '10 min' },
         { label: 'Avance de obra', text: 'Primera entrada de la bitácora.', href: '/admin/proyecto/avance', time: '2 min' },
         { label: 'Equipo', text: 'Quién hizo el proyecto.', href: '/admin/proyecto/equipo', time: '2 min' },
       ]}

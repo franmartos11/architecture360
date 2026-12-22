@@ -59,7 +59,7 @@ const DWELLING_CSV_TEMPLATE_ROW = [
 // superficie, estado, precio, fotos y si ya está delimitado en el plano
 // (derivado de units.polygon). Para el resto de tipos con lista de
 // unidades (edificio/dúplex/único) suma los campos de vivienda — modelo,
-// tipología, dormitorios/baños, orientación, planos 3D, recorrido 360° y
+// tipología, dormitorios/baños, orientación, planos 3D, recorrido 360 y
 // "copiar de otra unidad". Casa no pasa por acá (ver FloorUnitsEditor):
 // es un registro único, sin lista que mostrar. El polígono propio de la
 // unidad se sigue delimitando aparte, en /plano — eso no cambia acá.

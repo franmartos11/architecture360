@@ -373,7 +373,7 @@ describe('VirtualTour: seguimiento de la cámara', () => {
     });
 
     it('classic hotspots stay as they were (label only when the admin wrote one)', async () => {
-      render(<VirtualTour tourData={tour} />);
+      render(<VirtualTour tourData={tour} hotspotStyle="classic" />);
       await waitFor(() => expect(pano.hotspots).toHaveLength(2));
       expect(pano.hotspots[0].classList.contains('link-hotspot--pill')).toBe(false);
       expect(pano.hotspots[0].querySelector('.hotspot-label')).toBeNull();

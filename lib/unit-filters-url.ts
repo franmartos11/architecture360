@@ -15,7 +15,7 @@ export interface UnitFilters {
   m2Min: number;
   feats: string[];
   orden: string;
-  /** Tipología comercial (Unit.modelName), ej. desde "Ver unidades" del recorrido 360°. '' = sin filtro. */
+  /** Tipología comercial (Unit.modelName), ej. desde "Ver unidades" del recorrido 360. '' = sin filtro. */
   modelo: string;
 }
 

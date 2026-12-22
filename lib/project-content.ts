@@ -34,7 +34,7 @@ export function projectHasContent(project: ContentSource): ProjectContentFlags {
     location: (project.latitude != null && project.longitude != null) || project.pointsOfInterest.length > 0,
     units: project.units.length > 0,
     facade: project.aerialSlides.length > 0,
-    // "Recorrido 360°": el interruptor del proyecto está prendido (por defecto
+    // "Recorrido 360": el interruptor del proyecto está prendido (por defecto
     // apagado en dúplex) y hay al menos un capítulo visible del recorrido completo.
     tour: resolveSiteDisplay({ ...project, buildings: project.buildings ?? [] }).projectTour
       && visibleChapters(buildProjectTour({ ...project, buildings: project.buildings ?? [] })).length > 0,

@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/admin/panel-ui';
 
 // Navegación entre los 7 capítulos de la ficha (/admin/proyecto/*), con
 // la forma del diseño: pestañas cuando un capítulo agrupa dos pantallas
-// (Inmersivo = Recorrido 360° + Modelo BIM) y un pie "← anterior ·
+// (Inmersivo = Recorrido 360 + Modelo BIM) y un pie "← anterior ·
 // Siguiente →". Las rutas viejas /ubicacion y /amenities redirigen a Entorno.
 
 export const FICHA_CHAPTERS: { title: string; pages: { label: string; href: string }[] }[] = [
@@ -16,7 +16,7 @@ export const FICHA_CHAPTERS: { title: string; pages: { label: string; href: stri
   { title: 'Galería', pages: [{ label: 'Galería', href: '/admin/proyecto/galeria' }] },
   { title: 'Entorno', pages: [{ label: 'Entorno', href: '/admin/proyecto/entorno' }] },
   { title: 'Obra', pages: [{ label: 'Avance de obra', href: '/admin/proyecto/avance' }] },
-  { title: 'Inmersivo', pages: [{ label: 'Recorrido 360° · espacios comunes', href: '/admin/proyecto/recorrido' }, { label: 'Modelo BIM', href: '/admin/proyecto/bim' }] },
+  { title: 'Inmersivo', pages: [{ label: 'Recorrido 360 · espacios comunes', href: '/admin/proyecto/recorrido' }, { label: 'Modelo BIM', href: '/admin/proyecto/bim' }] },
   { title: 'Equipo', pages: [{ label: 'Equipo', href: '/admin/proyecto/equipo' }] },
 ];
 const CHAPTERS = FICHA_CHAPTERS;

@@ -2,10 +2,10 @@ import type { Room, TourData, TourNode } from '@/types';
 import { roomViewNodes } from './tour-minimap';
 import { previewFields } from './panorama-preview';
 
-// Vistas 360° de los ambientes de una unidad, para la carga en el admin
+// Vistas 360 de los ambientes de una unidad, para la carga en el admin
 // (página Ambientes). Funciones puras: devuelven objetos nuevos.
 //
-// Regla de la casa: nada se pisa ni se pierde de costado. Una 360° que se
+// Regla de la casa: nada se pisa ni se pierde de costado. Una 360 que se
 // asigna a un ambiente que ya tiene principal entra como vista extra;
 // quitar una vista la deja suelta en el recorrido (aparece en la bandeja de
 // "Panorámicas sin ambiente"); solo deleteTourNode borra de verdad.

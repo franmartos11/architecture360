@@ -52,7 +52,7 @@ const EDGE_ZONE_MAX = 90;
 const MAX_YAW_SPEED = 1.6; // rad/s
 const MAX_PITCH_SPEED = 0.9; // rad/s
 
-// Muestra una panorámica 360° editable. Fuera de modo "placing" se puede
+// Muestra una panorámica 360 editable. Fuera de modo "placing" se puede
 // arrastrar para mirar alrededor (control nativo de Marzipano). En modo
 // "placing" ese drag nativo se desactiva y el mousedown/drag/mouseup pasan
 // a mover un pin fantasma que sigue al cursor — si lo arrastrás cerca de un

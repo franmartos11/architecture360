@@ -133,7 +133,7 @@ export default function SiteDisplaySection({ activeProjectId }: { activeProjectI
           <div className="flex items-start gap-3">
             <div className="flex flex-col gap-0.5 min-w-0 flex-1">
               <span className="text-sm font-semibold text-gray-900">Recorrido del proyecto</span>
-              <span className="text-[13px] text-gray-600">Los capítulos 360° de espacios comunes y una unidad por tipología. Apagado, el sitio lleva directo al 360° de cada unidad.</span>
+              <span className="text-[13px] text-gray-600">Los capítulos 360 de espacios comunes y una unidad por tipología. Apagado, el sitio lleva directo al 360 de cada unidad.</span>
             </div>
             <Switch checked={values.projectTour} label="Recorrido del proyecto" onChange={() => save('projectTour', !values.projectTour)} />
           </div>
@@ -183,10 +183,10 @@ export default function SiteDisplaySection({ activeProjectId }: { activeProjectI
 
           <div className="flex items-start gap-3">
             <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-              <span className="text-sm font-semibold text-gray-900">Transiciones animadas en el 360°</span>
+              <span className="text-sm font-semibold text-gray-900">Transiciones animadas en el 360</span>
               <span className="text-[13px] text-gray-600">Al pasar a una vista vecina, la cámara gira y avanza hacia ella. Apagado, cada cambio espera la imagen y hace un fundido simple.</span>
             </div>
-            <Switch checked={values.tourTransitions} label="Transiciones animadas en el 360°" onChange={() => save('tourTransitions', !values.tourTransitions)} />
+            <Switch checked={values.tourTransitions} label="Transiciones animadas en el 360" onChange={() => save('tourTransitions', !values.tourTransitions)} />
           </div>
 
           <div className="flex items-start gap-3">

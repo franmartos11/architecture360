@@ -32,11 +32,11 @@ describe('LoosePanoramasTray', () => {
     expect(onDelete).toHaveBeenCalledWith('z');
   });
 
-  it('sin sueltas igual deja subir una 360° sin ambiente', () => {
+  it('sin sueltas igual deja subir una 360 sin ambiente', () => {
     const onUpload = vi.fn();
     render(<LoosePanoramasTray nodes={[]} rooms={rooms} onAssign={() => {}} onDelete={() => {}} onUpload={onUpload} />);
-    expect(screen.getByText('¿Una 360° sin ambiente?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '+ Subir 360° sin ambiente' }));
+    expect(screen.getByText('¿Una 360 sin ambiente?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Subir 360 sin ambiente' }));
     expect(onUpload).toHaveBeenCalledWith('https://a.com/nueva.jpg');
   });
 });

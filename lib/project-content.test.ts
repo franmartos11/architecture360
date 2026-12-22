@@ -56,7 +56,7 @@ describe('projectHasContent', () => {
     expect(conEscena.tour).toBe(true);
   });
 
-  describe('recorrido 360° (capítulos del recorrido completo)', () => {
+  describe('recorrido 360 (capítulos del recorrido completo)', () => {
     const tour = { initialNodeId: 'a', nodes: [{ id: 'a', name: 'A', imageUrl: 'a.jpg' }] };
     const unitWithTour = { id: '1A', dbId: 'u1', modelName: 'Studio', buildingId: 'b1', floor: 1, totalArea: 40, status: 'available', tourData: tour };
 
